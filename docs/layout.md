@@ -35,6 +35,7 @@ scripts/
   team-solve/           pi-native team-solve orchestrator
     team_solve.py       durable state machine, command checks, and run ledger
     prompts.py          fresh-context role instructions
+    harness.py          git snapshots and restores, scope report, test-failure parsing
   lib.sh                shared helpers, sourced by every script here
   setup.sh              prerequisites -> model -> build -> up -> verify
   update.sh             update everything, verify, roll back on failure

@@ -2,12 +2,16 @@
 
 `/team-solve` is a durable, command-checked workflow for work that benefits
 from several fresh Claude contexts. It ports the GVS5H/Memdoor
-plan → ideate → solve → verify loop from the Codex team-solve project into pi.
+plan → ideate → solve → verify loop from the Codex team-solve project into pi,
+with what Memdoor's built-in team-solve and team-solve-fanout measured after it
+(Nov 2026): direct attempts first, a reproduction beside the check, an
+independent judge, and a net that never ends on a tree worse than one the check
+already passed.
 
-The verification command is the only authority on completion. A planner,
-manager, or audit role can explain a result, but it cannot turn a nonzero exit
-status into success. The orchestrator stores and reruns the command without
-rewriting it.
+The verification command is the authority on completion. A planner, manager,
+reviewer, or judge can explain a result, but none can turn a nonzero exit
+status into success; the judge can fail a change the check passes. The
+orchestrator stores and reruns the command without rewriting it.
 
 ## Requirements
 
@@ -55,20 +59,121 @@ conversation; they communicate through the run ledger. The role processes also
 disable discovered extensions, skills, context files, and MCP servers so a
 team run is reproducible and does not recursively start another team.
 
-The sequence is:
+The method follows Memdoor's built-in team-solve (Nov 2026): start with the
+single call, and spend the team only when it does not pass.
 
-1. Run the check once to establish a baseline.
-2. Route the task to a workload profile.
-3. Plan, then ask two ideators for independent proposals in parallel.
-4. Implement, then run the check.
-5. Triage the check, review the diff, and let a manager choose the next action.
-6. Repair and check again for up to ten rounds by default.
-7. Capture a final diff, run the strict final check, and audit the handoff.
+```
+base snapshot ─ baseline check ─ route ─ plan ─ reproduce? ─ attempt a ─ attempt b ─ attempt c ─ pick ─ test-0
+                                                                                                         │
+                      ┌──────────────────────── passed ──────────────────────────────────────────────────┤
+                      ▼                                                                                   ▼ did not pass
+            review ─(FAIL)─ fix ─ recheck ─ judge ─ keep                 ideate A ‖ B ─ solve ─ check ─ triage ─ review ─ manager ─ repair … (rounds)
+                      │                                                                      └──────────── judge ─ keep ──┘
+                      └──────────────────────────────── final check ─ audit ─────────────────────────────┘
+```
 
-A passing baseline short-circuits the run unless `--improve` is supplied.
-Completed role markers are reused only when both the prompt and the evidence
-files that role read are unchanged. The check is always rerun because workspace
-state may have changed while the orchestrator was stopped.
+1. **Base snapshot and baseline.** The tree as found is snapshotted (see *The
+   keep net*) and the check runs once on it.
+2. **Route and plan.** Haiku picks the workload profile. The planner, one call
+   with no tools on an outline of the project, writes `plan.md`, and its first
+   sections become `contract.md`: the Deliverable, whether to reproduce, the
+   Scope (the paths the work may touch), and Done when. A section the planner
+   leaves out is filled safely: the Scope from the paths the task names, else
+   `.`; Done when from the prompt itself.
+3. **Reproduce.** When the planner reads a defect in the prompt, or the check
+   already passes before any change, one worker writes `repro`. It is an
+   executable in the run directory that exits non-zero while the defect is
+   there. It is run on the tree as found: one that passes there reproduces
+   nothing and is set aside. From then on it runs beside the check, and the
+   work passes only when both do.
+4. **Direct attempts.** Three agents (`--attempts`, default 3) each do the
+   task as the prompt is written, one after another on the tree as found. Each
+   also writes its own small check that fails on the tree as found. Each attempt
+   is snapshotted and the tree goes back to the start for the next.
+5. **Pick.** Every attempt runs under the check, and every attempt's own check
+   runs on every other attempt. The pick ranks by the operator's check, then by
+   points from the other attempts' checks, then by the smaller change. The
+   winner goes into the tree.
+6. **test-0.** The check, the scope report, and the replay of edited tests run
+   on the pick. A pass goes to the review. Anything else goes to the team, which
+   starts from the picked attempt.
+7. **Direct path.** One tool-less review call on the diff, the check output,
+   and the scope report. A review FAIL gets one `fix` turn. The fix replaces the
+   attempt only when it passes the check, the judge does not fail it, *and* the
+   reproduction passes. Without a reproduction both pass the tests, and it is
+   the review's word against the attempt. Otherwise the attempt goes back and
+   the fix is saved at `refs/team-solve/<run>/fix`.
+8. **Team path.** Two tool-less ideators propose in parallel. The solver
+   corrects the picked attempt. Then check, triage, review, and manager run each
+   round, and repair rounds continue until the check passes and the manager says
+   DONE, for up to ten rounds by default. Every round that passes the check is
+   snapshotted.
+9. **Judge and keep.** One fresh tool-less call that has seen none of the
+   team's reasoning judges the final change against the prompt. It can rule
+   the reproduction `wrong`, which discards it, and the check becomes the
+   command alone. If the final tree is not proven, the latest snapshot that
+   passed goes back, and the final tree is saved at
+   `refs/team-solve/<run>/team-final`.
+10. **Final check and audit.** The final check (with the reproduction and the
+    replay) decides, and the audit writes the handoff.
+
+**Done when holds only what the prompt asks.** The planner's contract is a
+reading of the prompt. The reviewer, manager, and judge fail work only on what
+the prompt asks for. A Done when line marked `(inferred)`, or one asking for
+what the prompt does not (a changelog entry, docs, a test of some shape), is a
+note, never a FAIL.
+
+**The scope report** lists every changed file with lines added and removed. A
+file outside the contract's Scope is reported, not reverted. The Scope is the
+planner's guess, and a fix may need a sibling file. Edits to agent instruction
+files (`AGENTS.md`, `CLAUDE.md`, `.pi/`, `.claude/`) are always flagged.
+
+**Edited tests are replayed.** When a change edits a test file that existed
+before, the check runs again with those files as they were. Tests that fail
+there, and pass both on the tree as found and on the change, go to one
+tool-less call that decides, for each, whether the prompt asks for that case to
+change. A broken test the prompt does not ask about fails the work: the attempt
+goes to the team, a round does not count as passing, and the final status is
+failed.
+
+**HEAD stays put.** A role that commits, checks out, or switches branches is
+undone after its turn. A commit is undone with `reset --soft`, so the work stays
+in the tree. The change is recorded as a warning.
+
+**A role failure is one failed attempt.** Planner, ideator, attempt, solver,
+reviewer, manager, judge, and audit failures (timeouts, crashes, cut-offs that
+cannot be summarized) are recorded as warnings, and the run goes on. Operator
+stop and the total budget still end the run.
+
+### Fanout
+
+`--fanout` (or `TEAM_SOLVE_FANOUT=1`) adds upstream's team-solve-fanout steps:
+
+- **survey** (before the plan): every code path the task goes through,
+  siblings included. The planner's outline includes it.
+- **cases**: what the task leaves unstated, each case settled by the task's
+  words, else by sibling code, else `unclear`.
+- **paths**: one check per surveyed code path, each proven to fail on the tree
+  as found. They only rank attempts and never decide the run.
+- **attempts**: attempt a is the plain call; the others read the survey and
+  the case list. After three, attempts continue (five at most) while the leaders
+  tie on checks that tell attempts apart.
+- **pick**: a tie goes to consensus (the leader whose added lines the other
+  leaders share most), then to attempt a, not to the smaller change.
+- **diverge**: after a failed pick, one tool-less call reads every attempt's
+  change and the pick's record and writes `divergence.md`. The first solve
+  becomes a rework that keeps the favoured skeleton and settles the deciding
+  cases.
+- **fallback**: when the review failed, or the final check fails the work keep
+  kept, the next-ranked attempt replaces it if it passes the check and the
+  judge.
+
+A passing baseline short-circuits the run only when no goal was given (the task
+is then "make the check pass"). With a goal, a check that already passes proves
+nothing, and a reproduction is written instead. Completed stages are recorded in
+`state.json` and never rerun, so a resume never disturbs a tree the team has
+worked on. Completed role markers are reused only when both the prompt and the
+evidence files the role read are unchanged.
 
 ## Model allocation
 
@@ -77,9 +182,22 @@ The `coding` profile is the primary path:
 | Role | Claude model | Effort | Access |
 | --- | --- | --- | --- |
 | Router, failure triage, cut-off summary | Haiku 5.5 | medium | read tools only |
-| Plan, manager, final audit | Fable 5.1 | high | read tools only |
-| Independent ideators, review | Sonnet 5.5 | high | read tools only |
-| Implementation, repair | Opus 5.5 | high | read/write/bash |
+| Plan | Fable 5.1 | high | no tools (gathered outline) |
+| Manager, final audit | Fable 5.1 | high | read tools only |
+| Judge | Fable 5.1 | high | no tools (task, contract, diff, reproduction) |
+| Diverge (`--fanout`) | Fable 5.1 | high | no tools |
+| Independent ideators, review, readonly-justify | Sonnet 5.5 | high | no tools (gathered evidence) |
+| Survey, cases (`--fanout`) | Sonnet 5.5 | high | read tools only |
+| Direct attempts, implementation | Opus 5.5 | high | read/write/bash |
+| Reproduce, fix, repair, path checks (`--fanout`) | Opus 5.5 | high | read/write/bash |
+
+New roles take the model of the role whose work they share: the attempts follow
+`solve`; reproduce, fix, and paths follow `repair`; readonly-justify, survey,
+and cases follow `review`; the judge follows `audit`; diverge follows
+`manager`. The no-tool roles run `pi --no-tools` with one `@file` holding the
+evidence: an agent planner or reviewer took minutes to read what the
+orchestrator gathers in a second, and an agent ideator did the task instead of
+proposing.
 
 Other profiles preserve the same separation while shifting cost:
 
@@ -137,6 +255,9 @@ Defaults are sized for unattended work:
 | `TEAM_SOLVE_CHECK_TIMEOUT` | `1h` | Per-check limit |
 | `TEAM_SOLVE_ROLE_RETRIES` | `1` | Retries after a failed role process |
 | `TEAM_SOLVE_MULTI_DAY` | auto | Set `1` to promote long-horizon roles to Fable |
+| `TEAM_SOLVE_ATTEMPTS` | `3` | Direct single-call attempts before the team (0-5; 0 turns them off) |
+| `TEAM_SOLVE_FANOUT` | `0` | Set `1` for the fanout steps on every run |
+| `TEAM_SOLVE_BASELINE_FAILURES` | `strict` | `allow`: a check failing before the run counts only new failures |
 
 The total budget bounds every child call and check. Expiring it stops the run
 with a resumable error rather than starting another expensive role.
@@ -160,8 +281,21 @@ reproduction command:
 /team-solve run "Reproduce and fix issue 42" --check "python3 scripts/repro.py"
 ```
 
-Exit 0 is the only success signal. The orchestrator also treats a timeout as
-failure. Roles are told not to weaken tests, delete coverage, or special-case
+Exit 0 is the only success signal from the command. A timeout is a failure.
+The work passes when the command exits 0, the reproduction (when there is one)
+exits 0, and the replay of edited tests finds no test broken that the prompt
+does not ask to change. A judge FAIL fails a run whose check passes. Nothing
+turns a failing check into a pass, except one explicit option:
+
+`--baseline-failures allow` is for a check that already fails before the run
+for reasons unrelated to the task. The failing tests are read from the log
+(pytest's summary, unittest's and Django's `FAIL:`/`ERROR:` headers, `go test`'s
+`--- FAIL` and package lines). The change passes when it adds no failing test,
+and the summary says how many failures were already there. A change that fails
+exactly as before while touching nothing in the Scope still fails. When the log
+names no tests, the check cannot decide, and only a judge PASS passes the run.
+The default, `strict`, takes the exit status as it is. Point the check at the
+task's own tests when you use `allow`. Roles are told not to weaken tests, delete coverage, or special-case
 sample inputs. If the check does not already exist, create or review it before
 starting an unattended run.
 
@@ -183,16 +317,53 @@ same operating-system user, and the writable implementation and repair roles
 can access paths that user can access. Use a container, VM, or other
 filesystem policy when the task itself must be confined to the workspace.
 
+## The keep net
+
+Snapshots are git tree objects, never stashes or commits on your branch. The
+working tree is added to a temporary copy of the index, so your own index is
+never written. The tree is kept alive under `refs/team-solve/<run-id>/<name>`.
+A restore applies the difference between the tree now and the snapshot to the
+working tree only. Ignored files, secret-looking files (the same exclusions as
+the diffs), and `.team-solve/` are never captured or touched, and HEAD never
+moves.
+
+Snapshots: `base`, `attempt-a`…`e`, `direct`, `round-NN` (each round that
+passed), `fix`, `team-final`, `pre-fallback`, and `readonly-*` (taken around a
+replay of edited tests). List them with
+`git for-each-ref refs/team-solve/<run-id>`. Restore one with
+`git diff <now-tree> <ref>^{tree} | git apply`, or read a file with
+`git show <ref>:<path>`. Delete them with
+`git for-each-ref --format='%(refname)' refs/team-solve/<run-id> | xargs -n1 git update-ref -d`.
+
+Outside git there are no snapshots: one direct attempt, no keep net, no scope
+report, and no replay of edited tests. The run records a warning saying so.
+
 ## Artifacts
 
 Each run writes under `.team-solve/runs/<run-id>/`:
 
 ```text
-task.md                 task statement given to every role
-state.json              durable phase, role, usage, budget, and check state
+task.md                 task statement given to every role (the Prompt)
+contract.md             Deliverable, Reproduce, Scope, Done when, from the plan
+repro                   the reproduction, when one was written and proven
+repro.unproven          a reproduction that passed on the tree as found
+repro.rejected          a reproduction the judge ruled misreads the prompt
+keep.txt                which candidate the run kept, and why
+survey.md, cases.md     --fanout inputs; paths/ holds the path checks
+attempts/<x>/check      each direct attempt's own check
+state.json              durable phase, stage, role, usage, budget, and check state
 result.json             final machine-readable handoff
 tasks.json              manager-curated task ledger
 round-NN/plan.md        planner output
+round-NN/*.context.md   the evidence file each no-tool role received
+round-01/attempts/      each direct attempt's summary
+round-01/pick.txt       the pick: every check on every attempt
+round-01/pick/          the logs of those checks
+round-01/direct-check.log, direct-scope.txt
+                        test-0 on the picked attempt
+round-NN/scope.txt      the scope report for that round
+round-NN/readonly.md    tests broken and hidden by edits, when any
+round-NN/judge.md       the judge's verdict
 round-NN/tasks-initial.json
 round-NN/tasks-before.json
 round-NN/proposals/     ideator A and B outputs
@@ -227,10 +398,15 @@ backend and credential checks are the same.
 ## Failure behavior
 
 - Missing Anthropic mode or key: immediate preflight error, no model call.
-- Role process failure: one retry by default, then a resumable run error.
+- Role process failure: one retry by default, then a warning; the run goes on
+  without that role's output.
 - Solver/repair output limit: the partial reasoning and text are saved, Haiku
   summarizes them, and the check still decides whether the work succeeded.
 - Failed check: the manager must continue; `STATUS: DONE` cannot override it.
+- A later round breaks a passing tree: keep puts back the latest snapshot that
+  passed and saves the final tree aside.
+- A run made by the previous state version: `resume` refuses it, because it has
+  no snapshot of the tree as found. Start again with `--fresh`.
 - Malformed JSONL, a missing `agent_settled`, an aborted run, or a non-`stop`
   assistant stop reason fails that attempt instead of treating partial output
   as a completed role.

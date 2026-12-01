@@ -10,6 +10,34 @@ For the reasoning behind a change rather than the fact of it, see
 
 ---
 
+**Team solve: direct attempts, reproduction, judge, and the keep net (2026-12-01).**
+Ported from Memdoor's built-in team-solve and team-solve-fanout (Nov 3-14),
+which our port predated. A run now:
+
+- Starts with three plain single-call attempts (`--attempts`), picks between
+  them by the check and each attempt's own check, and runs the team only when
+  the pick does not pass.
+- Writes a reproduction, proven to fail on the tree as found, when the task
+  describes a defect or the check already passes. A goal whose check already
+  passes is no longer reported solved without work.
+- Snapshots every candidate under `refs/team-solve/<run>/` and never ends on a
+  tree worse than one the check passed. A later round that breaks a passing
+  tree is undone.
+- Re-runs the check with any edited tests put back as they were, so a weakened
+  test cannot carry a pass.
+- Has an independent judge that sees none of the team's reasoning and can fail
+  a passing check.
+- Settles a contract (Scope, Done when held to the prompt), reports changes
+  outside the Scope, and undoes a role's commit or checkout.
+- Treats a role timeout or failure as one failed attempt, not the end of the
+  run.
+
+The planner, ideators, reviewer, and judge are tool-less single calls on
+gathered evidence. `--fanout` adds the survey, case list, path checks, up to
+five attempts, diverge/rework, and the fallback. `--baseline-failures allow`
+counts only the failures a change adds to a check that already fails. Runs from
+the previous state version cannot be resumed.
+
 **Durable Anthropic team solve (2026-11-05).** Anthropic mode now loads
 `/team-solve`, a pi-native GVS5H/Memdoor workflow with fresh contexts for
 planning, independent ideation, implementation, review, management, repair, and

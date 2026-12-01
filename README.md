@@ -84,8 +84,8 @@ documented for.
 Anthropic mode needs an Anthropic API key and network access, but none of the
 GPU, model-download, or forge requirements above.
 
-`/team-solve` additionally needs `python3`. Git is optional and only improves
-the review diff when it is available.
+`/team-solve` additionally needs `python3`. Git is optional, but without it a
+run gets one direct attempt, no snapshots, and no keep net.
 
 ## Two backends
 
@@ -116,17 +116,21 @@ printf 'ANTHROPIC_API_KEY=sk-ant-...\n' >> .env.local
 `/stack status` reports the active backend; `/stack env` redacts credentials.
 
 Anthropic mode also loads `/team-solve`, a durable command-checked team of
-fresh Claude roles. The default coding allocation uses Fable for planning,
-management, and audit; Opus for implementation and repair; Sonnet for
-independent ideation and review; and Haiku for routing and triage:
+fresh Claude roles. It starts with three plain single-call attempts and spends
+the team only when the best of them does not pass. The default coding allocation
+uses Fable for planning, management, audit, and the independent judge; Opus for
+the attempts, implementation, and repair; Sonnet for independent ideation and
+review; and Haiku for routing and triage:
 
 ```text
 /team-solve run "Fix the failing suite" --check "pytest -q"
 /team-solve status
 ```
 
-The verification command decides completion, and the default 72-hour budget
-supports multi-day work. See [docs/team-solve.md](docs/team-solve.md).
+The verification command decides completion, beside a reproduction when the
+task describes a defect. The run never ends on a tree worse than one the check
+already passed, and the default 72-hour budget supports multi-day work. See
+[docs/team-solve.md](docs/team-solve.md).
 
 ## Quick start
 
