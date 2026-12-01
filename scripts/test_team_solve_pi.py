@@ -22,6 +22,7 @@ from unittest.mock import patch
 REPO = Path(__file__).resolve().parent.parent
 SCRIPT = REPO / "scripts" / "team-solve" / "team_solve.py"
 PROMPTS = REPO / "scripts" / "team-solve" / "prompts.py"
+HARNESS = REPO / "scripts" / "team-solve" / "harness.py"
 
 
 FAKE_PI = r'''#!/usr/bin/env python3
@@ -41,6 +42,7 @@ record = {
     "role": role,
     "args": args,
     "started": time.time(),
+    "attached": [arg[1:] for arg in args if arg.startswith("@")],
 }
 workspace = pathlib.Path.cwd()
 if role in ("ideate-a", "ideate-b"):
@@ -92,6 +94,25 @@ fix_roles = {
 if role in fix_roles and os.environ.get("TEAM_SOLVE_TEST_FIX", "1") == "1":
     (workspace / "fixed.txt").write_text("fixed\n", encoding="utf-8")
 
+# Per-role shell hook: TEAM_SOLVE_TEST_SHELL_ATTEMPT_A="..." runs in the
+# workspace as role attempt-a, so a test can make a role edit a test file,
+# commit, or switch branches.
+hook = os.environ.get("TEAM_SOLVE_TEST_SHELL_" + role.upper().replace("-", "_"))
+if hook:
+    subprocess.run(["bash", "-c", hook], cwd=workspace, check=False)
+
+attempt_check = os.environ.get("TEAM_SOLVE_ATTEMPT_CHECK")
+if attempt_check and os.environ.get("TEAM_SOLVE_TEST_ATTEMPT_CHECK"):
+    path = pathlib.Path(attempt_check)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("#!/bin/sh\n" + os.environ["TEAM_SOLVE_TEST_ATTEMPT_CHECK"] + "\n", encoding="utf-8")
+    path.chmod(0o755)
+
+if role == "reproduce" and os.environ.get("TEAM_SOLVE_TEST_REPRO"):
+    path = pathlib.Path(os.environ["TEAM_SOLVE_REPRO"])
+    path.write_text("#!/bin/sh\n" + os.environ["TEAM_SOLVE_TEST_REPRO"] + "\n", encoding="utf-8")
+    path.chmod(0o755)
+
 if role == "router" and os.environ.get("TEAM_SOLVE_TEST_MALFORMED_ROUTER") == "1":
     print("{not valid json", flush=True)
     text = '{"profile":"coding","rationale":"implementation task"}'
@@ -129,8 +150,22 @@ elif role == "cutoff":
     )
 elif role == "triage":
     text = "CLASS: implementation\nEVIDENCE: fixed.txt\nREPAIR: implemented\nAVOID: none"
+elif role == "plan":
+    text = (
+        "## Deliverable\nchanges to this tree\n\n"
+        "## Reproduce\n" + os.environ.get("TEAM_SOLVE_TEST_PLAN_REPRODUCE", "no") + " - test plan\n\n"
+        "## Scope\n" + os.environ.get("TEAM_SOLVE_TEST_PLAN_SCOPE", "`.`") + "\n\n"
+        "## Done when\n- fixed.txt exists\n\n"
+        "## Approach\nwrite the file\n\n"
+        "## Tasks\n- [todo] create fixed.txt\n"
+    )
 elif role == "review":
-    text = "## Verdict\nPASS\n\n## Findings\nNone\n\n## Required next action\nNone\n\n## Residual risks\nNone"
+    text = "verdict: " + os.environ.get("TEAM_SOLVE_TEST_REVIEW", "PASS") + "\nfindings: none"
+elif role == "judge":
+    verdict = os.environ.get("TEAM_SOLVE_TEST_JUDGE", "PASS")
+    text = "verdict: " + verdict.split(",")[0] + ("\nreproduction: wrong" if "WRONG_REPRO" in verdict else "") + "\nthe change matches the prompt"
+elif role == "readonly-justify":
+    text = "verdict: " + os.environ.get("TEAM_SOLVE_TEST_READONLY", "FAIL") + "\ntest: broken"
 else:
     text = f"{role} complete"
 
@@ -316,15 +351,28 @@ class TeamSolvePi(unittest.TestCase):
             {
                 "router",
                 "plan",
+                "attempt-a",
+                "attempt-b",
+                "attempt-c",
                 "ideate-a",
                 "ideate-b",
                 "solve",
                 "triage",
                 "review",
                 "manager",
+                "judge",
                 "audit",
             },
         )
+        self.assertEqual(state["path"], "team")
+        self.assertIn("kept: the team's final work", state["keep"])
+        for role in ("plan", "ideate-a", "ideate-b", "review", "judge"):
+            self.assertIn("--no-tools", by_role[role]["args"], role)
+            attached = by_role[role]["attached"]
+            self.assertEqual(len(attached), 1, role)
+            self.assertIn("# The Prompt (task.md)", Path(attached[0]).read_text())
+        self.assertNotIn("--no-tools", by_role["solve"]["args"])
+        self.assertIn("## Scope\n`.`", (run_dir / "contract.md").read_text())
         a = by_role["ideate-a"]
         b = by_role["ideate-b"]
         self.assertLess(max(float(a["started"]), float(b["started"])), min(float(a["finished"]), float(b["finished"])))
@@ -603,29 +651,24 @@ class TeamSolvePi(unittest.TestCase):
                 os.kill(run_process.pid, signal.SIGKILL)
                 run_process.communicate(timeout=10)
 
-    def test_parallel_ideator_failure_cancels_the_slow_sibling(self) -> None:
-        pid_dir = self.root / "sibling-pids"
+    def test_a_failed_ideator_is_one_failed_attempt_not_the_end_of_the_run(self) -> None:
         self.env["TEAM_SOLVE_TEST_FAIL_ROLE"] = "ideate-a"
-        self.env["TEAM_SOLVE_TEST_FAIL_DELAY"] = "1"
-        self.env["TEAM_SOLVE_TEST_SLEEP_ROLES"] = "ideate-b"
-        self.env["TEAM_SOLVE_TEST_PIDS"] = str(pid_dir)
-        run_process = self.start_team(
+        self.env["TEAM_SOLVE_TEST_FAIL_DELAY"] = "0.5"
+        result = self.run_team(
             "run",
             "--check",
-            "false",
+            "test -f fixed.txt",
             "--profile",
             "coding",
             "--rounds",
             "1",
         )
-        self.wait_for(lambda: (pid_dir / "ideate-b.json").exists())
-        stdout, stderr = run_process.communicate(timeout=15)
-        self.assertEqual(run_process.returncode, 2, stdout + stderr)
-        sibling = int(json.loads((pid_dir / "ideate-b.json").read_text())["pid"])
-        self.wait_for(lambda: not self.process_alive(sibling))
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         state = json.loads((self.current_run() / "state.json").read_text())
-        self.assertEqual(state["status"], "error")
+        self.assertEqual(state["status"], "solved")
         self.assertEqual(state["roles"]["01:ideate-a"]["status"], "failed")
+        self.assertEqual(state["roles"]["01:ideate-b"]["status"], "done")
+        self.assertTrue(any("01:ideate-a failed" in warning for warning in state["warnings"]))
 
     def test_malformed_router_stream_falls_back_to_heuristics(self) -> None:
         self.env["TEAM_SOLVE_TEST_MALFORMED_ROUTER"] = "1"
@@ -668,25 +711,24 @@ class TeamSolvePi(unittest.TestCase):
             "anthropic/claude-sonnet-5-5",
         )
 
-    def test_length_and_empty_final_are_rejected(self) -> None:
+    def test_length_and_empty_final_are_rejected_and_the_contract_is_filled_safely(self) -> None:
         self.env["TEAM_SOLVE_TEST_STOP_LENGTH_ROLE"] = "plan"
-        length = self.run_team("run", "--check", "false", "--profile", "coding")
-        self.assertEqual(length.returncode, 2, length.stdout + length.stderr)
+        args = ("run", "fix `fixed.txt`", "--check", "false", "--profile", "coding", "--rounds", "1", "--attempts", "0")
+        length = self.run_team(*args)
+        self.assertEqual(length.returncode, 1, length.stdout + length.stderr)
         state = json.loads((self.current_run() / "state.json").read_text())
-        self.assertEqual(state["status"], "error")
+        self.assertEqual(state["status"], "failed")
         self.assertIn("stopReason=length", state["roles"]["01:plan"]["reason"])
+        self.assertEqual(
+            state["contract"]["filled"],
+            ["Deliverable", "Reproduce", "Scope", "Done when"],
+        )
+        self.assertEqual(state["contract"]["scope"], ["."])
 
         self.env.pop("TEAM_SOLVE_TEST_STOP_LENGTH_ROLE")
         self.env["TEAM_SOLVE_TEST_EMPTY_FINAL_ROLE"] = "plan"
-        empty = self.run_team(
-            "run",
-            "--check",
-            "false",
-            "--profile",
-            "coding",
-            "--fresh",
-        )
-        self.assertEqual(empty.returncode, 2, empty.stdout + empty.stderr)
+        empty = self.run_team(*args, "--fresh")
+        self.assertEqual(empty.returncode, 1, empty.stdout + empty.stderr)
         state = json.loads((self.current_run() / "state.json").read_text())
         self.assertIn("role returned no text", state["roles"]["01:plan"]["reason"])
 
@@ -715,6 +757,357 @@ class TeamSolvePi(unittest.TestCase):
             "did not finish",
             (run_dir / "round-01" / "cutoff.md").read_text(),
         )
+
+    # ── the direct-attempt harness (Memdoor built-in team-solve port) ─────
+
+    def git(self, *args: str) -> str:
+        return subprocess.run(
+            ["git", "-c", "user.name=test", "-c", "user.email=test@localhost", *args],
+            cwd=self.workspace,
+            check=True,
+            capture_output=True,
+            text=True,
+        ).stdout
+
+    def commit_all(self, message: str = "init") -> str:
+        self.git("add", "-A")
+        self.git("commit", "-qm", message, "--allow-empty")
+        return self.git("rev-parse", "HEAD").strip()
+
+    def state(self) -> dict:
+        return json.loads((self.current_run() / "state.json").read_text())
+
+    def test_a_direct_attempt_that_passes_skips_the_team(self) -> None:
+        self.env["TEAM_SOLVE_TEST_FIX_ROLES"] = "attempt-a"
+        result = self.run_team("run", "create fixed.txt", "--check", "test -f fixed.txt", "--profile", "coding")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        state = self.state()
+        self.assertEqual(state["status"], "solved")
+        self.assertEqual(state["path"], "direct")
+        self.assertEqual(state["stages"]["pick"]["picked"], "a")
+        self.assertTrue(state["stages"]["test-0"]["passed"])
+        self.assertIn("kept: the direct attempt", state["keep"])
+        roles = {record["role"] for record in self.records()}
+        self.assertEqual(roles, {"plan", "attempt-a", "attempt-b", "attempt-c", "review", "audit"})
+        self.assertTrue((self.workspace / "fixed.txt").exists())
+        refs = self.git("for-each-ref", "--format=%(refname)", "refs/team-solve").split()
+        self.assertTrue(any(ref.endswith("/attempt-a") for ref in refs), refs)
+        self.assertTrue(any(ref.endswith("/base") for ref in refs), refs)
+
+    def test_the_pick_follows_the_other_attempts_checks_then_the_smaller_change(self) -> None:
+        self.env["TEAM_SOLVE_TEST_FIX_ROLES"] = "none"
+        self.env["TEAM_SOLVE_TEST_SHELL_ATTEMPT_A"] = "echo wrong > fixed.txt"
+        self.env["TEAM_SOLVE_TEST_SHELL_ATTEMPT_B"] = "echo good > fixed.txt; echo noise > extra.txt"
+        self.env["TEAM_SOLVE_TEST_SHELL_ATTEMPT_C"] = "echo good > fixed.txt"
+        self.env["TEAM_SOLVE_TEST_ATTEMPT_CHECK"] = "grep -q good fixed.txt"
+        result = self.run_team("run", "write good to fixed.txt", "--check", "test -f fixed.txt", "--profile", "coding")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        state = self.state()
+        self.assertEqual(state["stages"]["pick"]["picked"], "c")
+        self.assertEqual(state["stages"]["pick"]["points"], {"a": 0, "b": 2, "c": 2})
+        self.assertEqual((self.workspace / "fixed.txt").read_text(), "good\n")
+        self.assertFalse((self.workspace / "extra.txt").exists())
+        pick = (self.current_run() / "round-01" / "pick.txt").read_text()
+        self.assertIn("check a on b: passes", pick)
+
+    def test_the_keep_net_puts_back_a_passing_round_a_later_round_broke(self) -> None:
+        self.env["TEAM_SOLVE_TEST_MANAGER_CONTINUE"] = "1"
+        self.env["TEAM_SOLVE_TEST_SHELL_REPAIR"] = "rm -f fixed.txt"
+        result = self.run_team(
+            "run", "create fixed.txt", "--check", "test -f fixed.txt",
+            "--profile", "coding", "--rounds", "2", "--attempts", "0",
+        )
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        state = self.state()
+        self.assertEqual(state["status"], "solved")
+        self.assertTrue(state["keep"].startswith("put back: round-01"), state["keep"])
+        self.assertTrue((self.workspace / "fixed.txt").exists())
+        self.assertIn("team-final", state["snapshots"])
+        self.assertEqual(state["proven"], ["round-01"])
+
+    def test_a_passing_check_with_a_goal_gets_a_reproduction(self) -> None:
+        self.env["TEAM_SOLVE_TEST_FIX_ROLES"] = "attempt-a"
+        self.env["TEAM_SOLVE_TEST_REPRO"] = "test -f fixed.txt"
+        result = self.run_team("run", "create fixed.txt", "--check", "true", "--profile", "coding")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        state = self.state()
+        self.assertTrue(state["repro"]["active"])
+        self.assertEqual(state["repro"]["baseline_exit"], 1)
+        self.assertEqual(state["final_check"]["repro_exit"], 0)
+        self.assertIn("the reproduction passes", state["summary"])
+        self.assertEqual(state["path"], "direct")
+
+    def test_a_passing_check_cannot_carry_a_failing_reproduction(self) -> None:
+        self.env["TEAM_SOLVE_TEST_FIX"] = "0"
+        self.env["TEAM_SOLVE_TEST_REPRO"] = "test -f fixed.txt"
+        result = self.run_team(
+            "run", "create fixed.txt", "--check", "true",
+            "--profile", "coding", "--rounds", "1", "--attempts", "1",
+        )
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        state = self.state()
+        self.assertEqual(state["status"], "failed")
+        self.assertEqual(state["final_check"]["exit"], 0)
+        self.assertNotEqual(state["final_check"]["repro_exit"], 0)
+        self.assertIn("reproduction still fails", state["summary"])
+
+    def test_a_reproduction_that_passes_on_the_tree_as_found_is_set_aside(self) -> None:
+        self.env["TEAM_SOLVE_TEST_FIX_ROLES"] = "attempt-a"
+        self.env["TEAM_SOLVE_TEST_REPRO"] = "true"
+        self.env["TEAM_SOLVE_TEST_PLAN_REPRODUCE"] = "yes"
+        result = self.run_team("run", "create fixed.txt", "--check", "test -f fixed.txt", "--profile", "coding")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        state = self.state()
+        self.assertFalse(state["repro"]["active"])
+        self.assertTrue((self.current_run() / "repro.unproven").exists())
+        self.assertTrue(any("repro.unproven" in warning for warning in state["warnings"]))
+
+    def test_the_judge_can_discard_a_reproduction_that_misreads_the_prompt(self) -> None:
+        self.env["TEAM_SOLVE_TEST_REPRO"] = "false"
+        self.env["TEAM_SOLVE_TEST_PLAN_REPRODUCE"] = "yes"
+        self.env["TEAM_SOLVE_TEST_JUDGE"] = "PASS,WRONG_REPRO"
+        result = self.run_team(
+            "run", "create fixed.txt", "--check", "test -f fixed.txt",
+            "--profile", "coding", "--rounds", "1", "--attempts", "0",
+        )
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        state = self.state()
+        self.assertEqual(state["status"], "solved")
+        self.assertTrue(state["repro"]["rejected"])
+        self.assertTrue((self.current_run() / "repro.rejected").exists())
+        self.assertNotIn("repro_exit", state["final_check"])
+
+    def test_the_judge_fails_a_change_the_check_passes(self) -> None:
+        self.env["TEAM_SOLVE_TEST_JUDGE"] = "FAIL"
+        result = self.run_team(
+            "run", "create fixed.txt", "--check", "test -f fixed.txt",
+            "--profile", "coding", "--rounds", "1", "--attempts", "0",
+        )
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        state = self.state()
+        self.assertEqual(state["status"], "failed")
+        self.assertEqual(state["final_check"]["exit"], 0)
+        self.assertIn("independent judge failed", state["summary"])
+        self.assertEqual(json.loads((self.current_run() / "result.json").read_text())["judge"]["verdict"], "FAIL")
+
+    def test_a_review_fail_on_a_passing_attempt_needs_a_reproduction_to_replace_it(self) -> None:
+        self.env["TEAM_SOLVE_TEST_FIX_ROLES"] = "attempt-a"
+        self.env["TEAM_SOLVE_TEST_SHELL_FIX"] = "echo repaired > fixed.txt"
+        self.env["TEAM_SOLVE_TEST_REVIEW"] = "FAIL"
+        result = self.run_team("run", "create fixed.txt", "--check", "test -f fixed.txt", "--profile", "coding")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        state = self.state()
+        self.assertEqual(state["path"], "direct")
+        self.assertIn("02:fix", state["roles"])
+        self.assertTrue(state["keep"].startswith("put back: the direct attempt"), state["keep"])
+        self.assertEqual((self.workspace / "fixed.txt").read_text(), "fixed\n")
+        self.assertIn("fix", state["snapshots"])
+        self.assertEqual(state["status"], "solved")
+
+    def test_resume_after_keep_does_not_replay_the_path(self) -> None:
+        self.env["TEAM_SOLVE_TEST_FIX_ROLES"] = "attempt-a"
+        self.env["TEAM_SOLVE_TEST_SHELL_FIX"] = "echo repaired > fixed.txt"
+        self.env["TEAM_SOLVE_TEST_REVIEW"] = "FAIL"
+        first = self.run_team("run", "create fixed.txt", "--check", "test -f fixed.txt", "--profile", "coding")
+        self.assertEqual(first.returncode, 0, first.stdout + first.stderr)
+        run_dir = self.current_run()
+        state = json.loads((run_dir / "state.json").read_text())
+        fix_tree = state["snapshots"]["fix"]["tree"]
+        state.update(status="error", finished=False)
+        (run_dir / "state.json").write_text(json.dumps(state))
+        calls = len(self.records())
+        resumed = self.run_team("resume")
+        self.assertEqual(resumed.returncode, 0, resumed.stdout + resumed.stderr)
+        after = json.loads((run_dir / "state.json").read_text())
+        self.assertEqual(after["snapshots"]["fix"]["tree"], fix_tree)
+        self.assertEqual((self.workspace / "fixed.txt").read_text(), "fixed\n")
+        replayed = {record["role"] for record in self.records()[calls:]}
+        self.assertEqual(replayed, {"audit"})
+
+    def test_a_role_commit_is_undone_and_the_work_kept(self) -> None:
+        (self.workspace / "base.txt").write_text("base\n", encoding="utf-8")
+        head = self.commit_all()
+        self.env["TEAM_SOLVE_TEST_FIX_ROLES"] = "attempt-a"
+        self.env["TEAM_SOLVE_TEST_SHELL_ATTEMPT_A"] = (
+            "echo fixed > fixed.txt && git add -A -- fixed.txt && "
+            "git -c user.name=r -c user.email=r@x commit -qm role"
+        )
+        result = self.run_team("run", "create fixed.txt", "--check", "test -f fixed.txt", "--profile", "coding")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(self.git("rev-parse", "HEAD").strip(), head)
+        self.assertTrue((self.workspace / "fixed.txt").exists())
+        self.assertTrue(any("reset --soft" in warning for warning in self.state()["warnings"]))
+
+    def test_an_edited_test_that_hides_a_regression_sends_the_attempt_to_the_team(self) -> None:
+        tests = self.workspace / "tests"
+        tests.mkdir()
+        (self.workspace / "value.txt").write_text("old\n", encoding="utf-8")
+        (tests / "test_value.sh").write_text("grep -qx old value.txt\n", encoding="utf-8")
+        self.commit_all()
+        self.env["TEAM_SOLVE_TEST_FIX_ROLES"] = "none"
+        self.env["TEAM_SOLVE_TEST_SHELL_ATTEMPT_A"] = (
+            "echo new > value.txt; echo 'grep -qx new value.txt' > tests/test_value.sh; echo fixed > fixed.txt"
+        )
+        result = self.run_team(
+            "run", "create fixed.txt", "--check", "bash tests/test_value.sh && test -f fixed.txt",
+            "--profile", "coding", "--rounds", "1", "--attempts", "1",
+        )
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        state = self.state()
+        self.assertEqual(state["status"], "failed")
+        self.assertEqual(state["final_check"]["exit"], 0)
+        self.assertIn("tests the change edited", state["summary"])
+        test0 = state["stages"]["test-0"]
+        self.assertFalse(test0["passed"])
+        self.assertEqual(test0["readonly"]["edited"], ["tests/test_value.sh"])
+        self.assertEqual(test0["readonly"]["verdict"], "FAIL")
+        self.assertEqual(state["path"], "team")
+        self.assertTrue((self.current_run() / "round-01" / "readonly.md").exists())
+        self.assertIn("01:readonly-justify", state["roles"])
+        self.assertEqual((self.workspace / "tests" / "test_value.sh").read_text(), "grep -qx new value.txt\n")
+
+    def write_runner_check(self) -> None:
+        (self.workspace / "check.sh").write_text(
+            "echo 'FAILED t.py::unrelated - boom'\n"
+            "if [ -f added.txt ]; then echo 'FAILED t.py::added - new'; echo '2 failed in 0.1s'; exit 1; fi\n"
+            "echo '1 failed in 0.1s'\n"
+            "exit 1\n",
+            encoding="utf-8",
+        )
+        self.commit_all()
+
+    def test_baseline_failures_allow_counts_only_the_failures_the_change_adds(self) -> None:
+        self.write_runner_check()
+        self.env["TEAM_SOLVE_TEST_FIX_ROLES"] = "attempt-a"
+        result = self.run_team(
+            "run", "create fixed.txt", "--check", "bash check.sh",
+            "--profile", "coding", "--baseline-failures", "allow",
+        )
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        state = self.state()
+        self.assertEqual(state["final_check"]["exit"], 1)
+        self.assertTrue(state["final_check"]["passed"])
+        self.assertEqual(state["final_check"]["preexisting_failures"], ["t.py::unrelated"])
+        self.assertIn("already there before the run", state["summary"])
+
+    def test_baseline_failures_allow_still_fails_a_new_failure(self) -> None:
+        self.write_runner_check()
+        self.env["TEAM_SOLVE_TEST_FIX"] = "0"
+        self.env["TEAM_SOLVE_TEST_SHELL_ATTEMPT_A"] = "echo x > added.txt"
+        self.env["TEAM_SOLVE_TEST_SHELL_SOLVE"] = "echo x > added.txt"
+        result = self.run_team(
+            "run", "create fixed.txt", "--check", "bash check.sh", "--profile", "coding",
+            "--baseline-failures", "allow", "--rounds", "1", "--attempts", "1",
+        )
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertEqual(self.state()["final_check"]["new_failures"], ["t.py::added"])
+
+    def test_baseline_failures_strict_is_the_default(self) -> None:
+        self.write_runner_check()
+        self.env["TEAM_SOLVE_TEST_FIX_ROLES"] = "attempt-a"
+        result = self.run_team(
+            "run", "create fixed.txt", "--check", "bash check.sh",
+            "--profile", "coding", "--rounds", "1", "--attempts", "1",
+        )
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertEqual(self.state()["baseline_failures"], "strict")
+
+    def test_a_workspace_outside_git_runs_one_attempt_without_the_net(self) -> None:
+        subprocess.run(["rm", "-rf", str(self.workspace / ".git")], check=True)
+        self.env["TEAM_SOLVE_TEST_FIX_ROLES"] = "attempt-a"
+        result = self.run_team("run", "create fixed.txt", "--check", "test -f fixed.txt", "--profile", "coding")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        state = self.state()
+        self.assertEqual(state["status"], "solved")
+        roles = {record["role"] for record in self.records()}
+        self.assertIn("attempt-a", roles)
+        self.assertNotIn("attempt-b", roles)
+        self.assertTrue(any("not a git repository" in warning for warning in state["warnings"]))
+
+    def test_fanout_grows_attempts_until_the_checks_settle_and_consensus_breaks_ties(self) -> None:
+        self.env["TEAM_SOLVE_TEST_FIX_ROLES"] = "none"
+        self.env["TEAM_SOLVE_TEST_SHELL_PATHS"] = (
+            'mkdir -p "$TEAM_SOLVE_RUN_DIR/paths" && '
+            'printf "#!/bin/sh\\ngrep -qx good fixed.txt\\n" > "$TEAM_SOLVE_RUN_DIR/paths/total" && '
+            'printf "#!/bin/sh\\ntrue\\n" > "$TEAM_SOLVE_RUN_DIR/paths/vacuous" && '
+            'chmod +x "$TEAM_SOLVE_RUN_DIR"/paths/*'
+        )
+        self.env["TEAM_SOLVE_TEST_SHELL_ATTEMPT_A"] = "printf 'good\\nA-only\\n' > fixed.txt"
+        self.env["TEAM_SOLVE_TEST_SHELL_ATTEMPT_B"] = "printf 'good\\nshared\\n' > fixed.txt"
+        self.env["TEAM_SOLVE_TEST_SHELL_ATTEMPT_C"] = "printf 'bad\\n' > fixed.txt"
+        self.env["TEAM_SOLVE_TEST_SHELL_ATTEMPT_D"] = "printf 'good\\nshared\\n' > fixed.txt"
+        self.env["TEAM_SOLVE_TEST_SHELL_ATTEMPT_E"] = "printf 'good\\nshared\\n' > fixed.txt"
+        result = self.run_team(
+            "run", "write good to fixed.txt", "--check", "test -f fixed.txt",
+            "--profile", "coding", "--fanout",
+        )
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        state = self.state()
+        self.assertTrue(state["fanout"])
+        self.assertEqual(state["attempt_count"], 5)
+        self.assertEqual(state["stages"]["paths"]["checks"], ["total"])
+        self.assertTrue((self.current_run() / "paths" / "rejected" / "vacuous").exists())
+        self.assertEqual(state["stages"]["pick"]["points"], {"a": 1, "b": 1, "c": 0, "d": 1, "e": 1})
+        self.assertEqual(state["stages"]["pick"]["picked"], "b")
+        roles = [record["role"] for record in self.records()]
+        self.assertLess(roles.index("survey"), roles.index("plan"))
+        self.assertLess(roles.index("cases"), roles.index("attempt-a"))
+        plan = next(record for record in self.records() if record["role"] == "plan")
+        self.assertIn("survey.md", Path(plan["attached"][0]).read_text())
+        attempt_b = next(record for record in self.records() if record["role"] == "attempt-b")
+        attempt_a = next(record for record in self.records() if record["role"] == "attempt-a")
+        self.assertIn("cases.md", attempt_b["args"][-1])
+        self.assertNotIn("cases.md", attempt_a["args"][-1])
+
+    def test_fanout_fallback_replaces_a_review_failed_attempt_that_the_next_one_beats(self) -> None:
+        self.env["TEAM_SOLVE_TEST_FIX_ROLES"] = "none"
+        self.env["TEAM_SOLVE_TEST_SHELL_ATTEMPT_A"] = "echo a > fixed.txt"
+        self.env["TEAM_SOLVE_TEST_SHELL_ATTEMPT_B"] = "echo b > fixed.txt"
+        self.env["TEAM_SOLVE_TEST_SHELL_ATTEMPT_C"] = "echo c > fixed.txt"
+        self.env["TEAM_SOLVE_TEST_REVIEW"] = "FAIL"
+        result = self.run_team(
+            "run", "create fixed.txt", "--check", "test -f fixed.txt", "--profile", "coding", "--fanout",
+        )
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        state = self.state()
+        self.assertEqual(state["attempt_count"], 3)
+        self.assertEqual(state["stages"]["pick"]["ranking"], ["a", "b", "c"])
+        self.assertEqual(state["stages"]["fallback"]["attempt"], "b")
+        self.assertTrue(state["stages"]["fallback"]["kept"])
+        self.assertTrue(state["keep"].startswith("fallback: attempt b"), state["keep"])
+        self.assertEqual((self.workspace / "fixed.txt").read_text(), "b\n")
+        self.assertEqual(state["status"], "solved")
+
+    def test_fanout_diverge_feeds_the_solver_after_a_failed_pick(self) -> None:
+        self.env["TEAM_SOLVE_TEST_SHELL_ATTEMPT_A"] = "echo a > partial-a.txt"
+        self.env["TEAM_SOLVE_TEST_SHELL_ATTEMPT_B"] = "echo b > partial-b.txt"
+        self.env["TEAM_SOLVE_TEST_SHELL_ATTEMPT_C"] = "echo c > partial-c.txt"
+        result = self.run_team(
+            "run", "create fixed.txt", "--check", "test -f fixed.txt",
+            "--profile", "coding", "--fanout", "--rounds", "1",
+        )
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        state = self.state()
+        self.assertEqual(state["path"], "team")
+        self.assertIn("01:diverge", state["roles"])
+        diverge = next(record for record in self.records() if record["role"] == "diverge")
+        context = Path(diverge["attached"][0]).read_text()
+        self.assertIn("# Attempt a: its change", context)
+        self.assertIn("# Attempt c: its change", context)
+        solve = next(record for record in self.records() if record["role"] == "solve")
+        self.assertIn("This round is a rework", solve["args"][-1])
+        self.assertIn("refs/team-solve/", solve["args"][-1])
+
+    def test_a_version_one_run_is_not_resumed(self) -> None:
+        result = self.run_team("run", "--check", "true", "--profile", "coding")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        run_dir = self.current_run()
+        state = json.loads((run_dir / "state.json").read_text())
+        state.update(version=1, status="failed", finished=True)
+        (run_dir / "state.json").write_text(json.dumps(state))
+        resumed = self.run_team("resume")
+        self.assertEqual(resumed.returncode, 2, resumed.stdout + resumed.stderr)
+        self.assertIn("older team-solve", resumed.stderr)
 
 
 class TeamSolveUnits(unittest.TestCase):
@@ -1096,8 +1489,17 @@ class TeamSolveUnits(unittest.TestCase):
         ):
             self.assertEqual(
                 self.module.role_spec("coding", "plan"),
-                ("anthropic/claude-fable-test", "xhigh", self.module.READ_ONLY_TOOLS),
+                ("anthropic/claude-fable-test", "xhigh", self.module.NO_TOOLS),
             )
+            self.assertEqual(
+                self.module.role_spec("coding", "manager")[2],
+                self.module.READ_ONLY_TOOLS,
+            )
+            self.assertEqual(
+                self.module.role_spec("coding", "attempt-b"),
+                ("anthropic/claude-opus-test", "high", self.module.WRITE_TOOLS),
+            )
+            self.assertEqual(self.module.role_spec("coding", "judge")[:2], ("anthropic/claude-fable-test", "xhigh"))
             self.assertEqual(
                 self.module.role_spec("coding", "solve")[0],
                 "anthropic/claude-opus-test",
@@ -1177,6 +1579,208 @@ class TeamSolveUnits(unittest.TestCase):
                     code = self.module.main(["run", "--dir", tmp, "--check", "true"])
         self.assertEqual(code, 2)
         self.assertIn("refusing to start a team run inside role 'solve'", stderr.getvalue())
+
+
+def load_harness():
+    spec = importlib.util.spec_from_file_location("team_solve_harness_under_test", HARNESS)
+    assert spec and spec.loader
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+class HarnessUnits(unittest.TestCase):
+    EXCLUDES = [":(exclude).team-solve", ":(exclude).env", ":(exclude,glob)**/.env"]
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.h = load_harness()
+        cls.module = load_module()
+
+    def setUp(self) -> None:
+        self.temp = tempfile.TemporaryDirectory(prefix="team-solve-harness-")
+        self.repo = Path(self.temp.name) / "repo"
+        (self.repo / "sub" / "tests").mkdir(parents=True)
+        self.git("init", "-q")
+        (self.repo / "top.txt").write_text("top\n")
+        (self.repo / "sub" / "a.txt").write_text("a\n")
+        (self.repo / "sub" / "tests" / "test_x.py").write_text("x\n")
+        self.git("add", "-A")
+        self.git("commit", "-qm", "init")
+        self.ws = self.repo / "sub"
+
+    def tearDown(self) -> None:
+        self.temp.cleanup()
+
+    def git(self, *args: str, cwd: Path | None = None) -> str:
+        return subprocess.run(
+            ["git", "-c", "user.name=t", "-c", "user.email=t@x", *args],
+            cwd=cwd or self.repo,
+            check=True,
+            capture_output=True,
+            text=True,
+        ).stdout
+
+    def test_restore_is_exact_inside_the_workspace_and_touches_nothing_else(self) -> None:
+        (self.ws / "a.txt").write_text("a\ndirty\n")
+        (self.ws / ".env").write_text("secret\n")
+        g = self.h.GitWorkspace(self.ws, self.EXCLUDES, "r1")
+        base = g.snapshot("base")
+        (self.ws / "a.txt").write_text("changed\n")
+        (self.ws / "new.txt").write_text("new\n")
+        (self.ws / "tests" / "test_x.py").unlink()
+        (self.ws / ".team-solve").mkdir()
+        (self.ws / ".team-solve" / "ledger").write_text("keep\n")
+        (self.repo / "top.txt").write_text("outside\n")
+        work = g.snapshot("work")
+        changes = {change.path for change in g.changes(base.tree, work.tree)}
+        self.assertEqual(changes, {"a.txt", "new.txt", "tests/test_x.py"})
+        self.assertTrue(g.restore(base))
+        self.assertEqual((self.ws / "a.txt").read_text(), "a\ndirty\n")
+        self.assertFalse((self.ws / "new.txt").exists())
+        self.assertTrue((self.ws / "tests" / "test_x.py").exists())
+        self.assertEqual((self.ws / ".env").read_text(), "secret\n")
+        self.assertTrue((self.ws / ".team-solve" / "ledger").exists())
+        self.assertEqual((self.repo / "top.txt").read_text(), "outside\n")
+        self.assertFalse(g.restore(base))
+        self.assertTrue(g.restore(g.lookup("work")))
+        self.assertTrue((self.ws / "new.txt").exists())
+        self.assertNotIn(".env", g.diff(base.tree, g.tree_now()))
+        self.assertIn("refs/team-solve/r1/work", self.git("for-each-ref", "--format=%(refname)"))
+        self.assertEqual(self.git("diff", "--cached", "--name-only"), "")
+
+    def test_restore_paths_puts_back_edited_and_deleted_tests(self) -> None:
+        g = self.h.GitWorkspace(self.ws, self.EXCLUDES, "r1")
+        base = g.snapshot("base")
+        (self.ws / "tests" / "test_x.py").unlink()
+        self.assertTrue(g.existed(base.tree, "tests/test_x.py"))
+        self.assertFalse(g.existed(base.tree, "tests/test_new.py"))
+        g.restore_paths(base, ["tests/test_x.py"])
+        self.assertEqual((self.ws / "tests" / "test_x.py").read_text(), "x\n")
+
+    def test_guard_head_undoes_commits_branch_switches_and_detached_moves(self) -> None:
+        g = self.h.GitWorkspace(self.ws, self.EXCLUDES, "r1")
+        ref, sha = g.head_ref(), g.head_sha()
+        self.assertIsNone(g.guard_head(ref, sha))
+        (self.ws / "a.txt").write_text("work\n")
+        self.git("commit", "-qam", "role")
+        self.assertIn("reset --soft", g.guard_head(ref, sha))
+        self.assertEqual(g.head_sha(), sha)
+        self.assertEqual((self.ws / "a.txt").read_text(), "work\n")
+        self.git("checkout", "-qb", "elsewhere")
+        self.assertIn("put back on", g.guard_head(ref, sha))
+        self.assertEqual(g.head_ref(), ref)
+        self.assertEqual((self.ws / "a.txt").read_text(), "work\n")
+        self.git("checkout", "-q", "--detach")
+        detached = g.head_sha()
+        self.git("commit", "-qam", "detached role")
+        self.assertIn("detached HEAD", g.guard_head(detached, detached))
+        self.assertEqual(g.head_sha(), detached)
+
+    def test_guard_head_on_an_unborn_branch_removes_the_role_commit(self) -> None:
+        fresh = Path(self.temp.name) / "fresh"
+        fresh.mkdir()
+        self.git("init", "-q", cwd=fresh)
+        g = self.h.GitWorkspace(fresh, self.EXCLUDES, "r1")
+        ref, sha = g.head_ref(), g.head_sha()
+        self.assertEqual(sha, "")
+        base = g.snapshot("base")
+        (fresh / "f.txt").write_text("f\n")
+        self.git("add", "f.txt", cwd=fresh)
+        self.git("commit", "-qm", "role", cwd=fresh)
+        self.assertIn("unborn", g.guard_head(ref, sha))
+        self.assertEqual(g.head_sha(), "")
+        self.assertTrue((fresh / "f.txt").exists())
+        self.assertTrue(g.restore(base))
+        self.assertFalse((fresh / "f.txt").exists())
+
+    def test_scope_report_marks_outside_beside_and_instruction_files(self) -> None:
+        Change = self.h.Change
+        (self.ws / "tests" / "test_x.py").write_text("x\n")
+        changes = [
+            Change("1", "0", "src/x.py"),
+            Change("2", "1", "docs/readme.md"),
+            Change("3", "0", "tests/fixture.json"),
+            Change("1", "0", "AGENTS.md"),
+            Change("-", "-", "src/blob.bin"),
+        ]
+        report = self.h.scope_report(
+            changes,
+            ["src", "tests/test_x.py"],
+            {"tests/fixture.json", "AGENTS.md"},
+            self.ws,
+        )
+        self.assertEqual(report.inside, ["src/x.py", "tests/fixture.json", "src/blob.bin"])
+        self.assertEqual(report.outside, ["docs/readme.md", "AGENTS.md"])
+        self.assertIn("OUTSIDE THE SCOPE (instruction file): AGENTS.md +1 -0", report.text)
+        self.assertIn("changed: src/blob.bin (binary)", report.text)
+        everything = self.h.scope_report(changes[:1], ["."], set(), self.ws)
+        self.assertEqual(everything.outside, [])
+
+    def test_parse_scope_reads_only_the_scope_section(self) -> None:
+        self.assertEqual(
+            self.h.parse_scope("## Deliverable\n`x`\n## Scope\n`src/`\n`./a.py`\n`.`\n## Done when\n`y`\n"),
+            ["src", "a.py", "."],
+        )
+        self.assertEqual(self.h.parse_scope("no sections"), [])
+
+    def test_listed_failures_reads_pytest_unittest_and_go(self) -> None:
+        f = self.h.listed_failures
+        self.assertEqual(f("FAILED t.py::b - x\nFAILED t.py::a\n2 failed, 1 passed in 0.2s"), ["t.py::a", "t.py::b"])
+        self.assertIsNone(f("FAILED t.py::a\n2 failed in 0.1s"))
+        self.assertEqual(f("FAIL: test_a (m.C)\nERROR: test_b (m.C)\nRan 3 tests in 0.0s\nFAILED (failures=1, errors=1)"),
+                         ["test_a (m.C)", "test_b (m.C)"])
+        self.assertIsNone(f("Ran 3 tests in 0.0s\nOK"))
+        self.assertEqual(f("--- FAIL: TestX (0.01s)\nFAIL\tpkg/x\t0.1s\nok  \tpkg/y\t0.1s"), ["TestX", "package pkg/x"])
+        self.assertIsNone(f("segfault"))
+        self.assertIsNone(f("1 passed in 0.1s"))
+
+    def test_is_test_path_matches_the_cross_language_rule(self) -> None:
+        yes = ["tests/x.py", "pkg/test/a.go", "a/__tests__/b.js", "spec/x.rb", "test_a.py", "a_test.go", "a.test.ts", "a_tests.py"]
+        no = ["src/x.py", "testing.md", "contest.py", "attest/x.py"]
+        for path in yes:
+            self.assertTrue(self.h.is_test_path(path), path)
+        for path in no:
+            self.assertFalse(self.h.is_test_path(path), path)
+
+    def test_parse_verdict_and_the_proof_rule(self) -> None:
+        m = self.module
+        self.assertEqual(m.parse_verdict("verdict: PASS\nok"), "PASS")
+        self.assertEqual(m.parse_verdict("\n**Verdict:** fail\nbad"), "FAIL")
+        self.assertEqual(m.parse_verdict("## Verdict\nPASS\n\n## Findings\nNone"), "PASS")
+        self.assertIsNone(m.parse_verdict("I will look at the diff first."))
+        self.assertIsNone(m.parse_verdict("The verdict: PASS is likely"))
+        self.assertTrue(m.proven_by(True, None))
+        self.assertTrue(m.proven_by(True, "PASS"))
+        self.assertFalse(m.proven_by(True, "FAIL"))
+        self.assertFalse(m.proven_by(None, None))
+        self.assertTrue(m.proven_by(None, "PASS"))
+        self.assertFalse(m.proven_by(False, "PASS"))
+
+    def test_settle_contract_reads_the_plan_and_fills_what_is_missing(self) -> None:
+        workspace = self.ws
+        run_dir = workspace / ".team-solve" / "runs" / "x"
+        run_dir.mkdir(parents=True)
+        state = {
+            "run_id": "x",
+            "task_text": "fix `a.txt` and `missing.py`",
+            "check": "true",
+            "profile": "coding",
+            "max_hours": 1,
+            "started_epoch": time.time(),
+        }
+        orchestrator = self.module.Orchestrator(workspace, run_dir, state, activate=False)
+        orchestrator.settle_contract(
+            "## Deliverable\nchanges to this tree\n\n## Reproduce\nyes - wrong output\n\n"
+            "## Scope\n`src/`\n\n## Done when\n- it works\n\n## Approach\nx\n"
+        )
+        self.assertEqual(state["contract"], {"reproduce": True, "scope": ["src"], "filled": []})
+        orchestrator.settle_contract("I could not plan.")
+        self.assertEqual(state["contract"]["scope"], ["a.txt"])
+        self.assertFalse(state["contract"]["reproduce"])
+        self.assertEqual(state["contract"]["filled"], ["Deliverable", "Reproduce", "Scope", "Done when"])
+        self.assertIn("(inferred)", (run_dir / "contract.md").read_text())
 
 
 if __name__ == "__main__":

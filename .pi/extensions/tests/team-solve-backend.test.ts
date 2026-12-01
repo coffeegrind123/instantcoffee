@@ -111,6 +111,18 @@ describe("team-solve argv", () => {
 			["run --multi-day"],
 		);
 		assert.deepEqual(
+			teamSolveCompletionItems("run --att").map((item) => item.value),
+			["run --attempts"],
+		);
+		assert.deepEqual(
+			teamSolveCompletionItems("run --ba").map((item) => item.value),
+			["run --baseline-failures"],
+		);
+		assert.deepEqual(
+			teamSolveCompletionItems("run --fan").map((item) => item.value),
+			["run --fanout"],
+		);
+		assert.deepEqual(
 			teamSolveCompletionItems("preview --p").map((item) => item.value),
 			["preview --profile"],
 		);

@@ -36,12 +36,35 @@ HERE = Path(__file__).resolve().parent
 REPO_ROOT = HERE.parents[1]
 sys.path.insert(0, str(HERE))
 
-from prompts import ROLE_PROMPTS, role_prompt  # noqa: E402
+from harness import (  # noqa: E402
+    SNAPSHOT_REF_ROOT,
+    Change,
+    GitWorkspace,
+    HarnessError,
+    ScopeReport,
+    Snapshot,
+    is_test_path,
+    listed_failures,
+    normalised_log,
+    parse_scope,
+    scope_report,
+)
+from prompts import (  # noqa: E402
+    ATTEMPT_INFORMED,
+    ATTEMPT_ROLES,
+    NO_TOOLS_SYSTEM,
+    REWORK_GUIDANCE,
+    ROLE_PROMPTS,
+    role_prompt,
+)
 
 STATE_DIR = ".team-solve"
-STATE_VERSION = 1
+# 2: stage markers, git snapshots, the contract, direct attempts. A version 1
+# run has no snapshot of the tree as found, so it cannot be resumed safely.
+STATE_VERSION = 2
 MAX_MAX_HOURS = 24 * 366
 READ_ONLY_TOOLS = "read,grep,find,ls"
+NO_TOOLS = ""
 WRITE_TOOLS = "read,bash,edit,write,grep,find,ls"
 MODEL_DEFAULTS = {
     "fable": "claude-fable-5-1",
@@ -145,9 +168,49 @@ ROLE_TIERS = {
         "audit": "sonnet",
     },
 }
-WRITABLE_ROLES = {"solve", "repair"}
-CUTOFF_SUMMARIZABLE_ROLES = {"solve", "repair"}
-REQUIRED_OUTPUT_ROLES = set(ROLE_PROMPTS)
+# Roles added with the direct-attempt harness take the model of the role whose
+# work they share, so every profile and TEAM_SOLVE_*_MODEL override covers them.
+ROLE_ALIASES = {
+    **{role: "solve" for role in ATTEMPT_ROLES},
+    "reproduce": "repair",
+    "fix": "repair",
+    "readonly-justify": "review",
+    "judge": "audit",
+    "survey": "review",
+    "cases": "review",
+    "paths": "repair",
+    "diverge": "manager",
+}
+WRITABLE_ROLES = {"solve", "repair", "fix", "reproduce", "paths", *ATTEMPT_ROLES}
+CUTOFF_SUMMARIZABLE_ROLES = {"solve", "repair", "fix", *ATTEMPT_ROLES}
+NO_TOOL_ROLES = {"plan", "ideate-a", "ideate-b", "review", "judge", "readonly-justify", "diverge"}
+REQUIRED_OUTPUT_ROLES = {*ROLE_PROMPTS, *ATTEMPT_ROLES} - {"attempt"}
+LONG_HORIZON_ROLES = {"plan", "manager", "audit"}
+DEFAULT_ATTEMPTS = 3
+MAX_ATTEMPTS = len(ATTEMPT_ROLES)
+BASELINE_FAILURE_MODES = ("strict", "allow")
+OUTLINE_FILES = (
+    "README.md",
+    "AGENTS.md",
+    "CLAUDE.md",
+    "CONTRIBUTING.md",
+    "Makefile",
+    "go.mod",
+    "package.json",
+    "pyproject.toml",
+    "Cargo.toml",
+)
+WALK_SKIP_DIRS = {
+    ".git",
+    STATE_DIR,
+    "node_modules",
+    ".venv",
+    "venv",
+    "__pycache__",
+    "target",
+    "dist",
+    "build",
+}
 PROFILE_CHOICES = (
     "auto",
     "coding",
@@ -310,10 +373,17 @@ def role_spec(
     *,
     multi_day: bool = False,
 ) -> tuple[str, str, str]:
-    tier = ROLE_TIERS[profile][role]
-    if multi_day and role in {"plan", "manager", "audit"}:
+    base_role = ROLE_ALIASES.get(role, role)
+    tier = ROLE_TIERS[profile][base_role]
+    if multi_day and base_role in LONG_HORIZON_ROLES:
         tier = "fable"
-    return model_for(tier), thinking_for(tier), WRITE_TOOLS if role in WRITABLE_ROLES else READ_ONLY_TOOLS
+    if role in WRITABLE_ROLES:
+        tools = WRITE_TOOLS
+    elif role in NO_TOOL_ROLES:
+        tools = NO_TOOLS
+    else:
+        tools = READ_ONLY_TOOLS
+    return model_for(tier), thinking_for(tier), tools
 
 
 def state_home(workspace: Path) -> Path:
@@ -649,6 +719,7 @@ class Orchestrator:
         self.stop_requested = False
         self.cancel_requested = threading.Event()
         self.pi_bin = setting("TEAM_SOLVE_PI_BIN", "pi")
+        self.git = GitWorkspace(workspace, git_excludes(), str(state.get("run_id") or "unknown"))
         self.role_timeout = parse_duration(
             str(state.get("role_timeout_sec") or setting("TEAM_SOLVE_ROLE_TIMEOUT", "4h")),
             "TEAM_SOLVE_ROLE_TIMEOUT",
@@ -815,6 +886,8 @@ class Orchestrator:
             return round_dir / "proposals" / "A.md"
         if role == "ideate-b":
             return round_dir / "proposals" / "B.md"
+        if role in ATTEMPT_ROLES:
+            return round_dir / "attempts" / f"{role.split('-', 1)[1]}.md"
         return round_dir / f"{role}.md"
 
     def role_key(self, round_no: int, role: str) -> str:
@@ -833,22 +906,42 @@ class Orchestrator:
         triage = round_dir / "triage.md"
         review = round_dir / "review.md"
         manager = round_dir / "manager.md"
-        if role in {"router", "plan"}:
+        contract = self.run_dir / "contract.md"
+        scope = round_dir / "scope.txt"
+        if role in NO_TOOL_ROLES:
+            return [task, self.context_path(round_no, role)]
+        survey = self.run_dir / "survey.md"
+        cases = self.run_dir / "cases.md"
+        if role in {"router", "survey"}:
             return [task]
-        if role in {"ideate-a", "ideate-b"}:
-            return [task, round_dir / "tasks-initial.json", plan]
-        if role in {"solve", "triage"}:
-            return [task, tasks, plan, proposal_a, proposal_b, check, diff]
-        if role == "review":
-            return [task, tasks, plan, proposal_a, proposal_b, check, diff, triage]
+        if role in {"cases", "paths"}:
+            return [task, survey]
+        if role in ATTEMPT_ROLES:
+            return [task, survey, cases] if self.state.get("fanout") else [task]
+        if role == "reproduce":
+            return [task, contract]
+        if role == "fix":
+            first = self.run_dir / "round-01"
+            return [task, contract, first / "review.md", first / "direct-check.log", first / "direct-scope.txt"]
+        if role == "solve":
+            first = self.run_dir / "round-01"
+            return [
+                task, contract, tasks, plan, proposal_a, proposal_b, check, diff,
+                first / "pick.txt", first / "direct-check.log", first / "diverge.md",
+            ]
+        if role == "triage":
+            return [task, contract, tasks, plan, proposal_a, proposal_b, check, diff, scope]
         if role == "manager":
-            return [task, tasks, plan, proposal_a, proposal_b, check, diff, triage, review, worker]
+            return [task, contract, tasks, plan, proposal_a, proposal_b, check, diff, scope, triage, review, worker]
         if role == "repair":
             previous = self.run_dir / f"round-{round_no - 1:02d}"
             return [
                 task,
+                contract,
                 tasks,
                 self.run_dir / "round-01" / "plan.md",
+                previous / "scope.txt",
+                previous / "readonly.md",
                 previous / "manager.md",
                 previous / "triage.md",
                 previous / "review.md",
@@ -951,6 +1044,79 @@ class Orchestrator:
 
     def role_context(self, round_no: int, role: str) -> str:
         round_dir = self.run_dir / f"round-{round_no:02d}"
+        first = self.run_dir / "round-01"
+        contract = self.run_dir / "contract.md"
+        repro_line = (
+            f"Reproduction (do not edit; run it from the workspace root): {self.repro_path}\n"
+            if self.repro_active()
+            else ""
+        )
+        if role in NO_TOOL_ROLES:
+            attached = self.context_path(round_no, role)
+            return (
+                f"The attached file ({attached.name}) holds everything for this answer.\n"
+                f"Operator's verification command: {self.state['check']}\n"
+                + {
+                    "plan": "Answer with the plan, starting with the line ## Deliverable.",
+                    "ideate-a": "Answer with your proposal alone.",
+                    "ideate-b": "Answer with your proposal alone.",
+                    "review": "Start your answer with the line verdict: PASS or verdict: FAIL.",
+                    "judge": "Start your answer with the line verdict: PASS or verdict: FAIL.",
+                    "readonly-justify": "Start your answer with the line verdict: PASS or verdict: FAIL.",
+                    "diverge": "Answer with divergence.md's lines alone.",
+                }[role]
+            )
+        if role in ATTEMPT_ROLES:
+            check = self.attempt_check_path(role.split("-", 1)[1])
+            informed = ""
+            if self.state.get("fanout") and role != "attempt-a":
+                informed = (
+                    f"Survey of the code paths: {self.run_dir / 'survey.md'}\n"
+                    f"Cases the task leaves unstated: {self.run_dir / 'cases.md'}\n"
+                    f"{ATTEMPT_INFORMED}\n"
+                )
+            return (
+                f"Workspace: {self.workspace}\n"
+                f"Verification command (do not edit): {self.state['check']}\n"
+                f"Write your attempt check here, and nothing else outside the workspace: {check}\n"
+                f"{repro_line}"
+                f"{informed}"
+                "Do not delegate to another agent.\n\n"
+                "The task, as the person wrote it:\n\n"
+                f"{self.state['task_text'].rstrip()}\n"
+            )
+        if role == "survey":
+            return (
+                f"Workspace: {self.workspace}\n"
+                f"Task file: {self.run_dir / 'task.md'}\n"
+                f"Operator's verification command: {self.state['check']}\n"
+                "Do not delegate to another agent."
+            )
+        if role == "cases":
+            return (
+                f"Workspace: {self.workspace}\n"
+                f"Task file: {self.run_dir / 'task.md'}\n"
+                f"Survey of the code paths: {self.run_dir / 'survey.md'}\n"
+                "Do not delegate to another agent."
+            )
+        if role == "paths":
+            return (
+                f"Workspace: {self.workspace}\n"
+                f"Task file: {self.run_dir / 'task.md'}\n"
+                f"Survey of the code paths: {self.run_dir / 'survey.md'}\n"
+                f"Paths directory (write the checks here, nothing else): {self.run_dir / 'paths'}\n"
+                "Do not delegate to another agent."
+            )
+        if role == "reproduce":
+            return (
+                f"Workspace: {self.workspace}\n"
+                f"Task file: {self.run_dir / 'task.md'}\n"
+                f"Contract: {contract}\n"
+                f"Write the reproduction here: {self.repro_path}\n"
+                f"Run directory (the only place you may write): {self.run_dir}\n"
+                f"Operator's verification command: {self.state['check']}\n"
+                "Do not delegate to another agent."
+            )
         if role == "audit":
             tasks_path = self.run_dir / "tasks.json"
         elif role in {"ideate-a", "ideate-b"}:
@@ -967,44 +1133,62 @@ class Orchestrator:
         base = (
             f"Workspace: {self.workspace}\n"
             f"Task file: {self.run_dir / 'task.md'}\n"
+            f"Contract (Deliverable, Scope, Done when): {contract}\n"
             f"Check command (do not edit): {self.state['check']}\n"
+            f"{repro_line}"
             f"Run directory: {self.run_dir}\n"
             f"Round: {round_no}\n"
             f"Profile: {self.state.get('resolved_profile') or self.state['profile']}\n"
             "Use absolute paths from this context. Do not delegate to another agent.\n"
         )
-        if role not in {"router", "plan"}:
+        if role != "router":
             base += (
                 f"Task list: {tasks_path}\n"
                 f"Current task list:\n{tasks_text}\n"
                 f"Current task chosen by the manager: {self.state.get('next_task') or '(none)'}\n"
             )
-        if role == "plan":
+        if role == "fix":
             return (
                 base
-                + "Write the plan as your final answer. "
-                + f"The orchestrator will save it to {round_dir / 'plan.md'}."
+                + f"Read {first / 'review.md'} (the review that failed the attempt), "
+                + f"{first / 'direct-check.log'}, {first / 'direct-scope.txt'}, and the changed files."
             )
-        if role in ("ideate-a", "ideate-b"):
-            return base + f"Read {round_dir / 'plan.md'}. Return only your proposal."
         if role == "solve":
+            direct = ""
+            if (self.stage("pick") or {}).get("picked"):
+                test0 = self.stage("test-0") or {}
+                direct = (
+                    f"A direct attempt is already in the tree and did not pass ({test0.get('reason', 'unknown')}): "
+                    f"read {first / 'pick.txt'} and {first / 'direct-check.log'}"
+                    + (f" and {first / 'readonly.md'}" if (first / "readonly.md").exists() else "")
+                    + ".\n"
+                )
+            rework = ""
+            divergence = first / "diverge.md"
+            if divergence.exists():
+                refs = ", ".join(
+                    self.snapshot_ref(f"attempt-{letter}") for letter in self.attempt_letters()
+                )
+                rework = (
+                    f"divergence.md: {divergence}\ncases.md: {self.run_dir / 'cases.md'}\n"
+                    f"survey.md: {self.run_dir / 'survey.md'}\nAttempt snapshots: {refs}\n"
+                    f"{REWORK_GUIDANCE}\n"
+                )
             return (
                 base
                 + f"Read {round_dir / 'plan.md'} and both proposals in {round_dir / 'proposals'}.\n"
+                + direct
+                + rework
                 + "Complete the current task as the first milestone toward the full deliverable.\n"
                 + "Modify the workspace as needed, then return your completion summary."
             )
         if role == "triage":
             return (
                 base
-                + f"Read {round_dir / 'check.log'} and {round_dir / 'diff.txt'}.\n"
-                + f"The captured check exit status is {self.state.get('last_check', {}).get('exit', 'unknown')}."
-            )
-        if role == "review":
-            return (
-                base
-                + f"Read {round_dir / 'check.log'}, {round_dir / 'diff.txt'}, "
-                + f"{round_dir / 'triage.md'}, and the changed files."
+                + f"Read {round_dir / 'check.log'}, {round_dir / 'diff.txt'}, and {round_dir / 'scope.txt'}.\n"
+                + "The captured check status is "
+                + {True: "passed", False: "failed", None: "undetermined"}[(self.state.get("last_check") or {}).get("passed", False)]
+                + f" (exit {(self.state.get('last_check') or {}).get('exit', 'unknown')})."
             )
         if role == "manager":
             improvement = ""
@@ -1019,9 +1203,10 @@ class Orchestrator:
                 )
             return (
                 base
-                + f"Read {round_dir / 'plan.md'}, {round_dir / 'triage.md'}, "
+                + f"Read {first / 'plan.md'}, {round_dir / 'triage.md'}, "
                 + f"{round_dir / 'review.md'}, {round_dir / 'check.log'}, "
-                + f"{round_dir / 'diff.txt'}, and {round_dir / ('solve.md' if round_no == 1 else 'repair.md')}."
+                + f"{round_dir / 'diff.txt'}, {round_dir / 'scope.txt'}, "
+                + f"and {round_dir / ('solve.md' if round_no == 1 else 'repair.md')}."
                 + improvement
             )
         if role == "repair":
@@ -1029,12 +1214,16 @@ class Orchestrator:
             manager = previous / "manager.md"
             manager_text = manager.read_text(encoding="utf-8", errors="replace") if manager.exists() else ""
             next_task = self.state.get("next_task") or field_value(manager_text, "NEXT_TASK")
+            readonly = previous / "readonly.md"
             return (
                 base
                 + f"Read {previous / 'manager.md'}, {previous / 'review.md'}, "
-                + f"{previous / 'triage.md'}, {previous / 'diff.txt'}, and {previous / 'check.log'}.\n"
+                + f"{previous / 'triage.md'}, {previous / 'diff.txt'}, {previous / 'scope.txt'}, "
+                + f"and {previous / 'check.log'}"
+                + (f", and {readonly}" if readonly.exists() else "")
+                + ".\n"
                 + f"The manager's next task is: {next_task or '(not present; read manager.md)'}\n"
-                + f"Keep the original plan at {self.run_dir / 'round-01' / 'plan.md'} in view."
+                + f"Keep the original plan at {first / 'plan.md'} in view."
             )
         if role == "cutoff":
             return base + "Summarize only the cut-off attempt supplied after this context."
@@ -1042,7 +1231,7 @@ class Orchestrator:
             return (
                 base
                 + f"Read {self.run_dir / 'final-check.log'}, "
-                + f"{self.run_dir / 'final-diff.txt'}, "
+                + f"{self.run_dir / 'final-diff.txt'}, {self.run_dir / 'keep.txt'}, "
                 + f"{self.run_dir / 'tasks.json'}, and every ledger file in {self.run_dir}."
             )
         return base
@@ -1098,8 +1287,13 @@ class Orchestrator:
                 "PI_TELEMETRY": "0",
                 "TEAM_SOLVE_ROLE": role,
                 "TEAM_SOLVE_WORKSPACE": str(self.workspace),
+                "TEAM_SOLVE_RUN_DIR": str(self.run_dir),
             }
         )
+        if role in ATTEMPT_ROLES:
+            env["TEAM_SOLVE_ATTEMPT_CHECK"] = str(self.attempt_check_path(role.split("-", 1)[1]))
+        if role == "reproduce":
+            env["TEAM_SOLVE_REPRO"] = str(self.repro_path)
         return env
 
     def run_role(self, round_no: int, role: str, extra_context: str = "") -> str:
@@ -1140,7 +1334,7 @@ class Orchestrator:
             "round": round_no,
             "model": model,
             "thinking": thinking,
-            "tools": tools,
+            "tools": tools or "none",
             "prompt_sha256": prompt_sha256,
             "evidence_sha256": evidence_sha256,
             "started_at": utc_now(),
@@ -1187,11 +1381,15 @@ class Orchestrator:
                 model,
                 "--thinking",
                 thinking,
-                "--tools",
-                tools,
+                *(
+                    ["--no-tools", "--append-system-prompt", NO_TOOLS_SYSTEM]
+                    if tools == NO_TOOLS
+                    else ["--tools", tools]
+                ),
                 "--name",
                 f"team-{self.state['run_id']}-{round_no}-{role}-{attempt}",
                 "--",
+                *([f"@{self.context_path(round_no, role)}"] if role in NO_TOOL_ROLES else []),
                 prompt,
             ]
             env = self.role_environment(round_no, role)
@@ -1338,23 +1536,6 @@ class Orchestrator:
         self.save()
         raise TeamSolveError(f"{role} failed: {last_reason}")
 
-    def run_parallel(self, round_no: int, roles: tuple[str, str]) -> tuple[str, str]:
-        with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
-            futures = {role: pool.submit(self.run_role, round_no, role) for role in roles}
-            done, _ = concurrent.futures.wait(
-                futures.values(),
-                return_when=concurrent.futures.FIRST_EXCEPTION,
-            )
-            for future in done:
-                error = future.exception()
-                if error is not None:
-                    for pending in futures.values():
-                        pending.cancel()
-                    self.cancel_requested.set()
-                    self.terminate_all()
-                    raise error
-            return futures[roles[0]].result(), futures[roles[1]].result()
-
     def capture_diff(self, destination: Path) -> None:
         destination.parent.mkdir(parents=True, exist_ok=True)
         parts = [
@@ -1367,7 +1548,13 @@ class Orchestrator:
             text=True,
             timeout=20,
         )
-        if git.returncode != 0 or git.stdout.strip() != "true":
+        base = self.base_snapshot() if self.state.get("git") else None
+        if base is not None:
+            now = self.git.tree_now()
+            stat = self.git.git("diff", "--stat", "--no-renames", "--relative", base.tree, now, *self.git.pathspec())
+            parts.append(f"\n## changes since the run started (stat)\n{stat}")
+            parts.append(f"\n## changes since the run started\n{self.diff_since_base(limit=1_000_000)}")
+        elif git.returncode != 0 or git.stdout.strip() != "true":
             parts.append("workspace is not a git repository; no diff snapshot available")
         else:
             parts.append(f"\n## status\n{filtered_git_status(self.workspace)}")
@@ -1462,52 +1649,63 @@ class Orchestrator:
             content = content[:2_000_000] + f"\n[global diff truncated at 2,000,000 characters]\n"
         atomic_text(destination, content)
 
-    def run_check(self, destination: Path, *, record: bool = True) -> dict[str, Any]:
+    def run_process(
+        self,
+        argv: list[str],
+        out: Any,
+        timeout_seconds: float,
+    ) -> tuple[int, bool]:
+        """Run one command with its output in `out`; (exit, timed_out). Stop-aware."""
+        try:
+            proc = subprocess.Popen(
+                argv,
+                cwd=self.workspace,
+                stdin=subprocess.DEVNULL,
+                stdout=out,
+                stderr=subprocess.STDOUT,
+                start_new_session=True,
+            )
+        except OSError as exc:
+            out.write(f"could not start {argv[0]}: {exc}\n".encode())
+            return 127, False
+        self.register_process(proc)
+        started = time.time()
+        timed_out = False
+        try:
+            while proc.poll() is None:
+                if self.stop_requested:
+                    self.terminate_process(proc)
+                    raise TeamStopped("stopped by operator")
+                if time.time() - started > timeout_seconds:
+                    timed_out = True
+                    self.terminate_process(proc)
+                    break
+                self.refresh_process_inventory()
+                time.sleep(0.2)
+            rc = proc.wait()
+        finally:
+            self.unregister_process(proc)
+        return (124 if timed_out else rc), timed_out
+
+    def check_seconds(self) -> float:
         self.require_budget()
-        timeout_seconds = (
+        return (
             self.bounded_timeout(self.check_timeout)
             if self.enforce_budget
             else self.check_timeout
         )
-        if timeout_seconds <= 0:
-            self.require_budget()
+
+    def run_check(self, destination: Path, *, record: bool = True) -> dict[str, Any]:
+        timeout_seconds = self.check_seconds()
         destination.parent.mkdir(parents=True, exist_ok=True)
         started = time.time()
         log(f"  [check] {self.state['check']}")
         with destination.open("wb") as out:
-            try:
-                proc = subprocess.Popen(
-                    ["bash", "--noprofile", "--norc", "-c", self.state["check"]],
-                    cwd=self.workspace,
-                    stdin=subprocess.DEVNULL,
-                    stdout=out,
-                    stderr=subprocess.STDOUT,
-                    start_new_session=True,
-                )
-            except OSError as exc:
-                out.write(f"could not start check: {exc}\n".encode())
-                result = {"exit": 127, "timed_out": False, "seconds": 0, "at": utc_now()}
-                if record:
-                    self.state["last_check"] = result
-                    self.save()
-                return result
-            self.register_process(proc)
-            timed_out = False
-            try:
-                while proc.poll() is None:
-                    if self.stop_requested:
-                        self.terminate_process(proc)
-                        raise TeamStopped("stopped by operator")
-                    if time.time() - started > timeout_seconds:
-                        timed_out = True
-                        self.terminate_process(proc)
-                        break
-                    self.refresh_process_inventory()
-                    time.sleep(0.2)
-                rc = proc.wait()
-            finally:
-                self.unregister_process(proc)
-        exit_code = 124 if timed_out else rc
+            exit_code, timed_out = self.run_process(
+                ["bash", "--noprofile", "--norc", "-c", self.state["check"]],
+                out,
+                timeout_seconds,
+            )
         destination.chmod(0o600)
         result = {
             "exit": exit_code,
@@ -1521,6 +1719,681 @@ class Orchestrator:
             self.save()
         log(f"  [check] exit {exit_code}" + (" (timed out)" if timed_out else ""))
         return result
+
+    # ── the effective check ──────────────────────────────────────────────
+
+    @property
+    def repro_path(self) -> Path:
+        return self.run_dir / "repro"
+
+    def repro_active(self) -> bool:
+        repro = self.state.get("repro") or {}
+        return bool(repro.get("active")) and os.access(self.repro_path, os.X_OK)
+
+    def baseline_log_text(self) -> str:
+        baseline = self.state.get("baseline_check") or {}
+        path = self.run_dir / str(baseline.get("log") or "round-00/baseline-check.log")
+        return path.read_text(encoding="utf-8", errors="replace") if path.exists() else ""
+
+    def scope_changed(self) -> bool:
+        """Whether any file inside the Scope changed since the run started."""
+        if not self.git_ready():
+            return True
+        try:
+            report = self.scope_report()
+        except HarnessError:
+            return True
+        return bool(report.inside)
+
+    def evaluate(self, destination: Path, *, record: bool = True) -> dict[str, Any]:
+        """The operator's command, read against the baseline, plus the reproduction.
+
+        `passed` is True or False, or None when the command fails on the tree
+        as found too and its log names no tests (only with
+        --baseline-failures allow): then the judge decides. `exit` stays the
+        command's raw exit status.
+        """
+        result = self.run_check(destination, record=False)
+        text = destination.read_text(encoding="utf-8", errors="replace")
+        passed: bool | None = result["exit"] == 0
+        notes: list[str] = []
+        baseline = self.state.get("baseline_check") or {}
+        if (
+            not passed
+            and self.state.get("baseline_failures") == "allow"
+            and baseline
+            and baseline.get("exit") != 0
+        ):
+            baseline_text = self.baseline_log_text()
+            before = listed_failures(baseline_text)
+            after = listed_failures(text)
+            touched = self.scope_changed()
+            if before is not None and after is not None:
+                added = sorted(set(after) - set(before))
+                if added:
+                    passed = False
+                    result["new_failures"] = added
+                    notes.append(
+                        "the tests this change makes fail (they pass on the tree as found):\n"
+                        + "\n".join(f"  {name}" for name in added)
+                    )
+                elif set(after) == set(before) and not touched:
+                    passed = False
+                    notes.append(
+                        "the check fails exactly as on the tree as found, and no file of the "
+                        "Scope changed: the change did nothing it can see"
+                    )
+                else:
+                    passed = True
+                    result["preexisting_failures"] = before
+                    notes.append(
+                        f"the check fails on the tree as found too ({len(before)} failing there); "
+                        "this change adds no failing test: it passes under --baseline-failures allow"
+                    )
+            elif normalised_log(text) == normalised_log(baseline_text) and not touched:
+                passed = False
+                notes.append(
+                    "the check fails as it did on the tree as found, and no file of the Scope "
+                    "changed: the change did nothing it can see"
+                )
+            else:
+                passed = None
+                notes.append(
+                    "the check also fails on the tree as found and its log lists no tests: "
+                    "nothing it says counts, the judge decides"
+                )
+        if self.repro_active():
+            with destination.open("ab") as out:
+                out.write(
+                    f"\nreproduction: {self.repro_path} (it fails on the tree as the run found it)\n".encode()
+                )
+                out.flush()
+                repro_exit, _ = self.run_process([str(self.repro_path)], out, self.check_seconds())
+            result["repro_exit"] = repro_exit
+            if repro_exit == 0:
+                notes.append("reproduction: passes (exit 0): the behaviour the Prompt describes is gone")
+                if passed is None:
+                    passed = True
+            else:
+                notes.append(
+                    f"reproduction: FAILS (exit {repro_exit}): the behaviour the Prompt describes is still there"
+                )
+                passed = False
+        if notes:
+            with destination.open("a", encoding="utf-8") as out:
+                out.write("\n" + "\n".join(notes) + "\n")
+        result["passed"] = passed
+        result["notes"] = notes
+        if record:
+            self.state["last_check"] = result
+            self.save()
+        verdict = {True: "passes", False: "FAILS", None: "undetermined"}[passed]
+        log(f"  [check] {verdict}" + (f" ({notes[-1]})" if notes else ""))
+        return result
+
+    # ── git, candidates, scope ───────────────────────────────────────────
+
+    def git_ready(self) -> bool:
+        info = self.state.get("git") or {}
+        return bool(info.get("available")) and self.git.available
+
+    def warn(self, message: str) -> None:
+        self.state.setdefault("warnings", []).append(message)
+        log(f"[team-solve] warning: {message}")
+        self.save()
+
+    def base_snapshot(self) -> Snapshot | None:
+        return self.git.lookup("base") if self.git_ready() else None
+
+    def save_candidate(self, name: str) -> Snapshot | None:
+        if not self.git_ready():
+            return None
+        snapshot = self.git.snapshot(name)
+        self.state.setdefault("snapshots", {})[name] = {
+            "commit": snapshot.commit,
+            "tree": snapshot.tree,
+            "ref": f"{SNAPSHOT_REF_ROOT}/{self.state['run_id']}/{name}",
+        }
+        self.save()
+        return snapshot
+
+    def restore_candidate(self, name: str) -> bool:
+        if not self.git_ready():
+            return False
+        snapshot = self.git.lookup(name)
+        if snapshot is None:
+            raise TeamSolveError(f"snapshot {name} is missing from {SNAPSHOT_REF_ROOT}")
+        try:
+            changed = self.git.restore(snapshot)
+        except HarnessError as exc:
+            raise TeamSolveError(f"could not restore snapshot {name}: {exc}") from exc
+        if changed:
+            log(f"  [tree] restored {name}")
+        return changed
+
+    def guard_head(self) -> None:
+        info = self.state.get("git") or {}
+        if not self.git_ready():
+            return
+        try:
+            note = self.git.guard_head(str(info.get("head_ref") or ""), str(info.get("head_sha") or ""))
+        except HarnessError as exc:
+            self.warn(str(exc))
+            return
+        if note:
+            self.warn(note)
+
+    def changes_since_base(self) -> list[Change]:
+        base = self.base_snapshot()
+        if base is None:
+            return []
+        return self.git.changes(base.tree, self.git.tree_now())
+
+    def contract_text(self) -> str:
+        path = self.run_dir / "contract.md"
+        return path.read_text(encoding="utf-8", errors="replace") if path.exists() else ""
+
+    def scope_report(self) -> ScopeReport:
+        base = self.base_snapshot()
+        if base is None:
+            return ScopeReport(text="scope: not checked (no git snapshot of the tree as found)\n", outside=[], inside=[])
+        changes = self.git.changes(base.tree, self.git.tree_now())
+        new = {change.path for change in changes if not self.git.existed(base.tree, change.path)}
+        return scope_report(changes, parse_scope(self.contract_text()), new, self.workspace)
+
+    def write_scope(self, destination: Path) -> ScopeReport:
+        try:
+            report = self.scope_report()
+        except HarnessError as exc:
+            report = ScopeReport(text=f"scope: not checked ({exc})\n", outside=[], inside=[])
+        atomic_text(destination, report.text)
+        return report
+
+    def diff_since_base(self, *, limit: int = 400_000) -> str:
+        base = self.base_snapshot()
+        if base is None:
+            return "(no git snapshot of the tree as found: the change cannot be shown as a diff)\n"
+        try:
+            text = self.git.diff(base.tree, self.git.tree_now())
+        except HarnessError as exc:
+            return f"(diff unavailable: {exc})\n"
+        text = text.replace(f"{STATE_DIR}/", "<team-solve>/")
+        if len(text) > limit:
+            text = text[:limit] + f"\n[diff truncated at {limit:,} characters of {len(text):,}]\n"
+        return text or "(no change since the run started)\n"
+
+    def has_changes(self) -> bool:
+        if not self.git_ready():
+            return True
+        return bool(self.changes_since_base())
+
+    # ── stages ───────────────────────────────────────────────────────────
+
+    def stage(self, name: str) -> dict[str, Any] | None:
+        return (self.state.get("stages") or {}).get(name)
+
+    def mark(self, name: str, **data: Any) -> dict[str, Any]:
+        record = {"at": utc_now(), **data}
+        self.state.setdefault("stages", {})[name] = record
+        self.save()
+        return record
+
+    def try_role(self, round_no: int, role: str, extra_context: str = "") -> str | None:
+        """A role whose failure is one failed attempt, not the end of the run.
+
+        23 runs of 500 on SWE-bench Verified had ended on a step's clock, 13 of
+        them on a tree nothing had checked (upstream #151, #155). Operator stop
+        and the total budget still end the run.
+        """
+        try:
+            return self.run_role(round_no, role, extra_context)
+        except TeamStopped:
+            raise
+        except TeamSolveError as exc:
+            if self.budget_problem():
+                raise
+            self.warn(f"{self.role_key(round_no, role)} failed, the run goes on without it: {exc}")
+            return None
+
+    def try_parallel(self, round_no: int, roles: tuple[str, ...]) -> dict[str, str | None]:
+        """Optional roles side by side; a failed one leaves its sibling running."""
+        results: dict[str, str | None] = {}
+        with concurrent.futures.ThreadPoolExecutor(max_workers=len(roles)) as pool:
+            futures = {role: pool.submit(self.run_role, round_no, role) for role in roles}
+            pending = set(futures.values())
+            while pending:
+                done, pending = concurrent.futures.wait(
+                    pending,
+                    return_when=concurrent.futures.FIRST_EXCEPTION,
+                )
+                for future in done:
+                    error = future.exception()
+                    if isinstance(error, TeamStopped) or (
+                        isinstance(error, TeamSolveError) and self.budget_problem()
+                    ):
+                        self.cancel_requested.set()
+                        self.terminate_all()
+                        for other in pending:
+                            other.cancel()
+                        raise error
+                    if error is not None and not isinstance(error, TeamSolveError):
+                        self.cancel_requested.set()
+                        self.terminate_all()
+                        raise error
+        for role, future in futures.items():
+            error = future.exception()
+            if error is None:
+                results[role] = future.result()
+            else:
+                self.warn(f"{self.role_key(round_no, role)} failed, the run goes on without it: {error}")
+                results[role] = None
+        return results
+
+    def stage_base(self) -> None:
+        if self.stage("base"):
+            return
+        info: dict[str, Any] = {"available": self.git.available}
+        if self.git.available:
+            try:
+                snapshot = self.git.snapshot("base")
+                info.update(
+                    base_tree=snapshot.tree,
+                    base_commit=snapshot.commit,
+                    head_ref=self.git.head_ref(),
+                    head_sha=self.git.head_sha(),
+                )
+            except HarnessError as exc:
+                info["available"] = False
+                self.warn(f"no git snapshot of the tree as found ({exc}); the keep net is off")
+        else:
+            self.warn(
+                "the workspace is not a git repository: one direct attempt, no snapshots, "
+                "no keep net, no scope report, no replay of edited tests"
+            )
+        self.state["git"] = info
+        self.mark("base", git=bool(info.get("available")))
+
+    def stage_survey(self) -> None:
+        """--fanout: every code path the task goes through, siblings included, before the plan."""
+        if not self.state.get("fanout") or self.stage("survey"):
+            return
+        self.set_phase("survey", 1)
+        text = self.try_role(1, "survey")
+        atomic_text(self.run_dir / "survey.md", (text or "(no survey)\n").rstrip() + "\n")
+        self.guard_head()
+        if self.git_ready() and self.has_changes():
+            self.warn("survey changed project files; they were put back")
+            self.restore_candidate("base")
+        self.mark("survey", written=text is not None)
+
+    def stage_plan(self) -> None:
+        if self.stage("plan"):
+            return
+        self.set_phase("plan", 1)
+        self.write_context(1, "plan")
+        plan = self.try_role(1, "plan") or ""
+        self.settle_contract(plan)
+        existing_tasks = self.load_tasks()
+        tasks = (
+            existing_tasks
+            if existing_tasks
+            else reconcile_tasks([], parse_task_items(plan), "")
+        )
+        self.save_tasks(tasks)
+        initial_tasks = self.run_dir / "round-01" / "tasks-initial.json"
+        if not initial_tasks.exists():
+            atomic_json(initial_tasks, tasks)
+        if tasks and not self.state.get("next_task"):
+            self.state["next_task"] = tasks[0]["description"]
+        self.mark("plan", planned=bool(plan.strip()))
+
+    def settle_contract(self, plan: str) -> None:
+        """The plan's Deliverable, Reproduce, Scope and Done when into contract.md.
+
+        A section the planner left out is filled safely, so a run never stops
+        on its plan: the Scope from the paths the task names (else the whole
+        tree), Done when from the Prompt itself, no reproduction.
+        """
+        sections = markdown_sections(plan)
+        filled: list[str] = []
+        deliverable = sections.get("deliverable", "").strip()
+        if not deliverable:
+            deliverable = "changes to this tree"
+            filled.append("Deliverable")
+        reproduce_text = sections.get("reproduce", "").strip()
+        reproduce = bool(re.match(r"(?i)^`?yes\b", reproduce_text))
+        if not reproduce_text:
+            reproduce_text = "no (not planned)"
+            filled.append("Reproduce")
+        scope = parse_scope("## Scope\n" + sections.get("scope", ""))
+        if not scope:
+            named = [
+                path
+                for path in dict.fromkeys(re.findall(r"`([^`\s]+)`", self.state["task_text"]))
+                if (self.workspace / path.rstrip("/")).exists()
+            ]
+            scope = named or ["."]
+            filled.append("Scope")
+        done_when = sections.get("done when", "").strip()
+        if not done_when:
+            done_when = "- (inferred) Everything the Prompt in task.md asks for, and nothing it does not."
+            filled.append("Done when")
+        contract = (
+            "# Contract\n\n"
+            "task.md is the Prompt. This contract is the planner's reading of it.\n\n"
+            f"## Deliverable\n{deliverable}\n\n"
+            f"## Reproduce\n{reproduce_text}\n\n"
+            "## Scope\n" + "\n".join(f"`{path}`" for path in scope) + "\n\n"
+            f"## Done when\n{done_when}\n"
+        )
+        atomic_text(self.run_dir / "contract.md", contract)
+        self.state["contract"] = {"reproduce": reproduce, "scope": scope, "filled": filled}
+        if filled:
+            log(f"[team-solve] contract: filled safely: {', '.join(filled)}")
+        self.save()
+
+    def stage_reproduce(self) -> None:
+        """A check that fails until the Prompt's defect is gone, proven on the tree as found.
+
+        On SWE-bench Verified 87 of the 107 wrong attempts had passed their
+        check (upstream #150), and a check that already passes before any
+        change proves no fix (#157). So a reproduction is written when the
+        planner reads a defect in the Prompt, and whenever the operator's
+        check already passes. It runs beside the check from then on.
+        """
+        if self.stage("reproduce"):
+            return
+        contract = self.state.get("contract") or {}
+        baseline_passed = (self.state.get("baseline_check") or {}).get("exit") == 0
+        if not contract.get("reproduce") and not baseline_passed:
+            self.state["repro"] = {"active": False, "reason": "not planned"}
+            self.mark("reproduce", active=False)
+            return
+        self.set_phase("reproduce", 1)
+        self.try_role(1, "reproduce")
+        self.guard_head()
+        if self.git_ready() and self.has_changes():
+            self.warn("reproduce changed project files; they were put back")
+            self.restore_candidate("base")
+        repro: dict[str, Any] = {"active": False}
+        if not os.access(self.repro_path, os.X_OK):
+            repro["reason"] = "no executable reproduction was written"
+        else:
+            log_path = self.run_dir / "round-01" / "repro-baseline.log"
+            log_path.parent.mkdir(parents=True, exist_ok=True)
+            with log_path.open("wb") as out:
+                exit_code, _ = self.run_process([str(self.repro_path)], out, self.check_seconds())
+            repro["baseline_exit"] = exit_code
+            if exit_code != 0:
+                repro["active"] = True
+                repro["reason"] = f"fails on the tree as found (exit {exit_code})"
+            else:
+                os.replace(self.repro_path, self.run_dir / "repro.unproven")
+                repro["reason"] = "passes on the tree as found: it reproduces nothing; set aside"
+                self.warn("the reproduction passes on the tree as found; it was set aside as repro.unproven")
+        self.state["repro"] = repro
+        log(f"[team-solve] reproduction: {repro['reason']}")
+        self.mark("reproduce", active=repro["active"])
+
+    def attempt_letters(self) -> list[str]:
+        count = int(self.state.get("attempt_count") or self.state.get("attempts") or 0)
+        if count and not self.git_ready():
+            count = 1
+        return list("abcde"[: min(count, MAX_ATTEMPTS)])
+
+    def attempt_check_path(self, letter: str) -> Path:
+        return self.run_dir / "attempts" / letter / "check"
+
+    def stage_fanout_inputs(self) -> None:
+        """--fanout: the code paths and unstated cases the attempts read, and the path checks.
+
+        Upstream team-solve-fanout (#280, #293): on the 23 SWE-bench Verified
+        instances where no step touched the file the fix needed, the survey
+        named every needed file in 17; where right and wrong attempts tied on
+        every check, the wrong ones took the other side of a case the task
+        never states, and a case list settled it as the reference fix did in
+        14 of 21 lists.
+        """
+        if not self.state.get("fanout"):
+            return
+        if not self.stage("cases"):
+            self.set_phase("cases", 1)
+            text = self.try_role(1, "cases")
+            atomic_text(self.run_dir / "cases.md", (text or "(no case list)\n").rstrip() + "\n")
+            self.guard_head()
+            if self.git_ready() and self.has_changes():
+                self.warn("cases changed project files; they were put back")
+                self.restore_candidate("base")
+            self.mark("cases", written=text is not None)
+        if not self.stage("paths"):
+            self.set_phase("paths", 1)
+            paths_dir = self.run_dir / "paths"
+            paths_dir.mkdir(parents=True, exist_ok=True)
+            self.try_role(1, "paths")
+            self.guard_head()
+            if self.git_ready() and self.has_changes():
+                self.warn("paths changed project files; they were put back")
+                self.restore_candidate("base")
+            kept: list[str] = []
+            for check in sorted(paths_dir.iterdir()):
+                if not check.is_file() or not os.access(check, os.X_OK):
+                    continue
+                with (self.run_dir / "round-01" / f"path-{check.name}-base.log").open("wb") as out:
+                    exit_code, _ = self.run_process([str(check)], out, self.check_seconds())
+                if exit_code == 0:
+                    rejected = paths_dir / "rejected"
+                    rejected.mkdir(exist_ok=True)
+                    os.replace(check, rejected / check.name)
+                    self.warn(f"path check {check.name} passes on the tree as found: set aside")
+                    continue
+                kept.append(check.name)
+            log(f"[team-solve] path checks: {', '.join(kept) or 'none'}")
+            self.mark("paths", checks=kept)
+
+    def stage_attempts(self) -> None:
+        """Single calls on the Prompt as written, each on the tree as found.
+
+        One of three attempts was right on 85% of SWE-bench Verified instances
+        against 78% for one (upstream #159). Each is saved as a snapshot and
+        the tree goes back to the start for the next. With --fanout the count
+        grows past three, five at most, until the checks settle on a leader.
+        """
+        if "attempt_count" not in self.state:
+            self.state["attempt_count"] = int(self.state.get("attempts") or 0)
+            self.save()
+        while True:
+            for letter in self.attempt_letters():
+                self.run_attempt(letter)
+            letters = self.attempt_letters()
+            if not self.state.get("fanout") or len(letters) >= MAX_ATTEMPTS or not letters:
+                return
+            if self.attempt_scores()["settled"]:
+                return
+            self.state["attempt_count"] = len(letters) + 1
+            log(f"[team-solve] the checks do not settle on one attempt; attempt {len(letters) + 1}")
+            self.save()
+
+    def run_attempt(self, letter: str) -> None:
+        name = f"attempt-{letter}"
+        if self.stage(name):
+            return
+        self.set_phase("attempts", 1)
+        if self.git_ready():
+            self.restore_candidate("base")
+        check = self.attempt_check_path(letter)
+        check.parent.mkdir(parents=True, exist_ok=True)
+        if check.exists():
+            check.unlink()
+        self.try_role(1, name)
+        self.guard_head()
+        snapshot = self.save_candidate(name)
+        base = self.base_snapshot()
+        patch_bytes = 0
+        changed = True
+        if snapshot is not None and base is not None:
+            changed = snapshot.tree != base.tree
+            patch_bytes = len(self.git.diff(base.tree, snapshot.tree, binary=True).encode())
+        has_check = os.access(check, os.X_OK)
+        self.mark(name, changed=changed, check=has_check, patch_bytes=patch_bytes)
+        log(f"  [{name}] {'changed the tree' if changed else 'changed nothing'}; "
+            f"{'check written' if has_check else 'no check written'}")
+
+    def checks_for_pick(self) -> list[tuple[str, Path, str | None]]:
+        """(name, executable, owner letter or None) for every check the pick runs."""
+        checks: list[tuple[str, Path, str | None]] = []
+        for letter in self.attempt_letters():
+            check = self.attempt_check_path(letter)
+            if (self.stage(f"attempt-{letter}") or {}).get("check") and os.access(check, os.X_OK):
+                checks.append((f"check {letter}", check, letter))
+        for name in (self.stage("paths") or {}).get("checks") or []:
+            check = self.run_dir / "paths" / name
+            if os.access(check, os.X_OK):
+                checks.append((f"path {name}", check, None))
+        return checks
+
+    def attempt_scores(self) -> dict[str, Any]:
+        """Run (or reuse) every check on every attempt that changed the tree.
+
+        Results are cached in state.json by check and attempt, so a resumed
+        run and a fan-out that grows do not run a check twice.
+        """
+        cache: dict[str, Any] = self.state.setdefault("pick_cache", {})
+        letters = [
+            letter for letter in self.attempt_letters()
+            if (self.stage(f"attempt-{letter}") or {}).get("changed")
+        ]
+        pick_dir = self.run_dir / "round-01" / "pick"
+        pick_dir.mkdir(parents=True, exist_ok=True)
+        passes: dict[str, bool | None] = {}
+        for letter in letters:
+            key = f"operator:{letter}"
+            if key not in cache:
+                self.restore_candidate(f"attempt-{letter}")
+                cache[key] = self.evaluate(pick_dir / f"{letter}-check.log", record=False)["passed"]
+                self.save()
+            passes[letter] = cache[key]
+        points = {letter: 0 for letter in letters}
+        matrix = [
+            f"operator check on {letter}: {({True: 'passes', False: 'FAILS', None: 'undetermined'})[passes[letter]]}"
+            for letter in letters
+        ]
+        discriminating = False
+        for label, check, owner in self.checks_for_pick():
+            base_key = f"{label}:base"
+            if base_key not in cache:
+                self.restore_candidate("base")
+                with (pick_dir / f"{label.replace(' ', '-')}-base.log").open("wb") as out:
+                    cache[base_key], _ = self.run_process([str(check)], out, self.check_seconds())
+                self.save()
+            if cache[base_key] == 0:
+                matrix.append(f"{label}: passes on the tree as found: proves nothing")
+                continue
+            outcomes: list[bool] = []
+            for letter in letters:
+                if letter == owner:
+                    continue
+                key = f"{label}:{letter}"
+                if key not in cache:
+                    self.restore_candidate(f"attempt-{letter}")
+                    with (pick_dir / f"{label.replace(' ', '-')}-on-{letter}.log").open("wb") as out:
+                        cache[key], _ = self.run_process([str(check)], out, self.check_seconds())
+                    self.save()
+                passed = cache[key] == 0
+                outcomes.append(passed)
+                if passed:
+                    points[letter] += 1
+                matrix.append(f"{label} on {letter}: {'passes' if passed else 'FAILS'}")
+            if len(set(outcomes)) > 1:
+                discriminating = True
+        rank = {True: 2, None: 1, False: 0}
+        if len({passes[letter] for letter in letters}) > 1:
+            discriminating = True
+        best_key = max(((rank[passes[letter]], points[letter]) for letter in letters), default=None)
+        leaders = [letter for letter in letters if (rank[passes[letter]], points[letter]) == best_key]
+        return {
+            "letters": letters,
+            "passes": passes,
+            "points": points,
+            "matrix": matrix,
+            "leaders": leaders,
+            "settled": len(leaders) <= 1 or not discriminating,
+        }
+
+    def added_lines(self, letter: str) -> set[str]:
+        base = self.base_snapshot()
+        snapshot = self.git.lookup(f"attempt-{letter}")
+        if base is None or snapshot is None:
+            return set()
+        return {
+            line[1:].strip()
+            for line in self.git.diff(base.tree, snapshot.tree).splitlines()
+            if line.startswith("+") and not line.startswith("+++") and line[1:].strip()
+        }
+
+    def stage_pick(self) -> None:
+        """Put the attempt the evidence favours into the tree.
+
+        Ranked by the operator's check (with the reproduction), then points
+        from the other attempts' checks and, with --fanout, the path checks.
+        An attempt's own check must fail on the tree as found or it proves
+        nothing, and an attempt never scores on its own check. Where the
+        attempts' checks told them apart, upstream's pick was right 11 times
+        of 12 (#159). A tie goes to the smaller change; with --fanout it goes
+        first to consensus (the leader whose added lines the other leaders
+        share most), then to attempt a, the plain call: smaller-change ties
+        lost 3 of 30 instances the plain team had resolved (upstream #202,
+        #250).
+        """
+        if self.stage("pick"):
+            return
+        if not self.attempt_letters():
+            self.mark("pick", picked=None, reason="direct attempts are off (--attempts 0)")
+            return
+        letters = [
+            letter for letter in self.attempt_letters()
+            if (self.stage(f"attempt-{letter}") or {}).get("changed")
+        ]
+        if not letters:
+            if self.git_ready():
+                self.restore_candidate("base")
+            atomic_text(self.run_dir / "round-01" / "pick.txt", "picked: nothing (no attempt changed the tree)\n")
+            self.mark("pick", picked=None, reason="no attempt changed the tree", ranking=[])
+            return
+        if not self.git_ready():
+            atomic_text(self.run_dir / "round-01" / "pick.txt", "picked: attempt a (the only attempt without git)\n")
+            self.mark("pick", picked="a", reason="one attempt without git", ranking=["a"])
+            return
+        self.set_phase("pick", 1)
+        scores = self.attempt_scores()
+        passes, points = scores["passes"], scores["points"]
+        rank = {True: 2, None: 1, False: 0}
+        sizes = {letter: int((self.stage(f"attempt-{letter}") or {}).get("patch_bytes") or 0) for letter in letters}
+        consensus = {letter: 0 for letter in letters}
+        if self.state.get("fanout") and len(scores["leaders"]) > 1:
+            lines = {letter: self.added_lines(letter) for letter in scores["leaders"]}
+            for letter in scores["leaders"]:
+                consensus[letter] = sum(
+                    len(lines[letter] & lines[other]) for other in scores["leaders"] if other != letter
+                )
+
+        def order(letter: str) -> tuple:
+            if self.state.get("fanout"):
+                return (rank[passes[letter]], points[letter], consensus[letter], letter == "a", -letters.index(letter))
+            return (rank[passes[letter]], points[letter], -sizes[letter], -letters.index(letter))
+
+        ranking = sorted(letters, key=order, reverse=True)
+        best = ranking[0]
+        self.restore_candidate(f"attempt-{best}")
+        summary = ", ".join(
+            f"{letter}: check {({True: 'pass', False: 'fail', None: '?'})[passes[letter]]}, "
+            f"{points[letter]} points, {sizes[letter]} bytes"
+            + (f", consensus {consensus[letter]}" if self.state.get("fanout") else "")
+            for letter in letters
+        )
+        text = f"picked: attempt {best} ({summary})\n\n" + "\n".join(scores["matrix"]) + "\n"
+        atomic_text(self.run_dir / "round-01" / "pick.txt", text)
+        log(f"[team-solve] picked attempt {best} ({summary})")
+        self.mark("pick", picked=best, passes=passes, points=points, ranking=ranking)
 
     def route_profile(self) -> str:
         requested = self.state["profile"]
@@ -1566,60 +2439,273 @@ class Orchestrator:
         self.save()
         return profile
 
-    def execute(self) -> int:
-        if EARLY_STOP_REQUESTED:
-            raise TeamStopped("stopped by operator")
-        self.install_signals()
-        self.set_phase("preflight")
-        if self.state.get("finished"):
-            write_result(self.run_dir, self.workspace, self.state)
-            report_finished(self)
-            return 0 if self.state.get("status") == "solved" else 1
 
-        baseline_path = self.run_dir / "round-00" / "baseline-check.log"
-        baseline = self.state.get("baseline_check")
-        if not baseline:
-            baseline = self.run_check(baseline_path)
-            self.state["baseline_check"] = baseline
-            self.save()
-
-        if baseline["exit"] == 0 and not self.state.get("improve"):
-            self.state["status"] = "solved"
-            self.state["finished"] = True
-            self.state["finished_at"] = utc_now()
-            self.state["summary"] = "verification command already passed; no model work was needed"
-            self.state["resolved_profile"] = self.state["profile"] if self.state["profile"] != "auto" else "skipped"
-            self.state["route_reason"] = "baseline passed; no routing task was started"
-            self.save()
-            write_result(self.run_dir, self.workspace, self.state)
-            report_finished(self)
-            return 0
-
-        profile = self.route_profile()
-        self.state["resolved_profile"] = profile
-        self.save()
-        log(f"[team-solve] profile: {profile} ({self.state.get('route_reason', '')})")
-
-        self.set_phase("plan", 1)
-        plan = self.run_role(1, "plan")
-        existing_tasks = self.load_tasks()
-        tasks = (
-            existing_tasks
-            if existing_tasks
-            else reconcile_tasks([], parse_task_items(plan), "")
+    def stage_test0(self) -> dict[str, Any]:
+        """The picked attempt against the check, the Scope, and its tests as they were."""
+        done = self.stage("test-0")
+        if done:
+            return done
+        if not self.attempt_letters():
+            return self.mark("test-0", passed=False, reason="no direct attempts")
+        self.set_phase("test-0", 1)
+        round_dir = self.run_dir / "round-01"
+        picked = (self.stage("pick") or {}).get("picked")
+        changed = picked is not None and self.has_changes()
+        result = self.evaluate(round_dir / "direct-check.log")
+        scope = self.write_scope(round_dir / "direct-scope.txt")
+        readonly = self.readonly_replay(1, round_dir / "direct-check.log", label="direct")
+        passed = changed and result["passed"] is not False and readonly.get("ok", True)
+        self.save_candidate("direct")
+        reason = (
+            "nothing changed" if not changed
+            else "the check fails" if result["passed"] is False
+            else "it breaks tests it then edited" if not readonly.get("ok", True)
+            else "passes" if result["passed"] else "undetermined check: the judge decides"
         )
-        self.save_tasks(tasks)
-        initial_tasks = self.run_dir / "round-01" / "tasks-initial.json"
-        if not initial_tasks.exists():
-            atomic_json(initial_tasks, tasks)
-        if tasks and not self.state.get("next_task"):
-            self.state["next_task"] = tasks[0]["description"]
+        log(f"[team-solve] direct attempt: {reason}")
+        return self.mark(
+            "test-0",
+            passed=passed,
+            check_passed=result["passed"],
+            outside=scope.outside,
+            readonly=readonly,
+            reason=reason,
+        )
+
+    def readonly_replay(self, round_no: int, check_log: Path, *, label: str) -> dict[str, Any]:
+        """The check again with the change's edits to existing tests put back as they were.
+
+        75 of 82 wrong attempts on SWE-bench Verified edited a test file that
+        existed, and the replay against the original files failed a third of
+        them (upstream readonly.sh, #169). Runs in place while no role is
+        running, so the project's ignored dependencies are there.
+        """
+        result: dict[str, Any] = {"edited": [], "broken": [], "verdict": None, "ok": True}
+        base = self.base_snapshot()
+        if base is None:
+            return result
+        now = self.git.tree_now()
+        edited = [
+            change.path
+            for change in self.git.changes(base.tree, now)
+            if is_test_path(change.path) and self.git.existed(base.tree, change.path)
+        ]
+        if not edited:
+            return result
+        result["edited"] = edited
+        round_dir = self.run_dir / f"round-{round_no:02d}"
+        replay_log = round_dir / f"{label}-readonly-check.log"
+        current = self.save_candidate(f"readonly-{label}-{round_no:02d}")
+        assert current is not None
+        try:
+            self.git.restore_paths(base, edited)
+            replay = self.run_check(replay_log, record=False)
+        finally:
+            self.git.restore(current)
+        if replay["exit"] == 0:
+            log(f"  [readonly] the check passes with the {len(edited)} edited test file(s) as they were")
+            return result
+        failing = listed_failures(replay_log.read_text(encoding="utf-8", errors="replace"))
+        if failing is None:
+            broken = ["(the runner's log lists no tests: see its tail below)"]
+        else:
+            current_failing = listed_failures(check_log.read_text(encoding="utf-8", errors="replace")) if check_log.exists() else None
+            baseline_failing = listed_failures(self.baseline_log_text())
+            broken = sorted(set(failing) - set(current_failing or []) - set(baseline_failing or []))
+        if not broken:
+            log("  [readonly] no test fails there that passes on the change")
+            return result
+        result["broken"] = broken
+        edited_diff = self.git.diff(base.tree, now, paths=edited)
+        report = (
+            "# Tests the change edited, run as they were\n\n"
+            f"The change edited these test files, which were there before: {', '.join(edited)}.\n"
+            "With those files as they were and the rest of the change in place, the check fails. "
+            "These tests fail there, and pass both on the tree as the run found it and on the change:\n\n"
+            + "\n".join(f"- {name}" for name in broken)
+            + "\n\n## What the check printed (its tail)\n\n```\n"
+            + replay_log.read_text(encoding="utf-8", errors="replace")[-6000:]
+            + "\n```\n\n## How the change edited those test files\n\n```diff\n"
+            + edited_diff[:8000]
+            + "\n```\n"
+        )
+        atomic_text(round_dir / "readonly.md", report)
+        self.write_context(round_no, "readonly-justify")
+        text = self.try_role(round_no, "readonly-justify")
+        verdict = parse_verdict(text or "")
+        result["verdict"] = verdict
+        result["ok"] = verdict != "FAIL"
+        log(f"  [readonly] {len(broken)} test(s) broken with their edits undone; justify: {verdict or 'no verdict'}")
+        return result
+
+    def judge(self, round_no: int) -> str | None:
+        """One fresh call that has seen none of the team's reasoning decides fit to the task.
+
+        Its `reproduction: wrong` discards the reproduction: the guard against
+        one that misreads the Prompt (upstream judge.yaml, keep.yaml).
+        """
+        self.set_phase("judge", round_no)
+        self.write_context(round_no, "judge")
+        text = self.try_role(round_no, "judge") or ""
+        verdict = parse_verdict(text)
+        wrong = bool(re.search(r"(?mi)^\s*reproduction:\s*wrong\s*$", text))
+        if wrong and self.repro_active():
+            os.replace(self.repro_path, self.run_dir / "repro.rejected")
+            repro = self.state.setdefault("repro", {})
+            repro.update(active=False, rejected=True, reason="the judge ruled it misreads the Prompt")
+            self.warn("the judge ruled the reproduction wrong: discarded (repro.rejected); the check is the command alone")
+        self.state["judge"] = {
+            "round": round_no,
+            "verdict": verdict,
+            "reproduction_wrong": wrong,
+            "tree": self.git.tree_now() if self.git_ready() else None,
+        }
+        self.save()
+        log(f"[team-solve] judge: {verdict or 'no verdict'}")
+        return verdict
+
+    def judge_applies(self) -> str | None:
+        judge = self.state.get("judge") or {}
+        if not judge:
+            return None
+        if self.git_ready() and judge.get("tree") != self.git.tree_now():
+            return None
+        return judge.get("verdict")
+
+    def recheck(self, round_no: int, name: str = "check.log") -> dict[str, Any]:
+        round_dir = self.run_dir / f"round-{round_no:02d}"
+        result = self.evaluate(round_dir / name)
+        self.write_scope(round_dir / "scope.txt")
+        readonly = self.readonly_replay(round_no, round_dir / name, label="check")
+        result["readonly_ok"] = readonly.get("ok", True)
+        if not result["readonly_ok"] and result["passed"] is not False:
+            result["passed"] = False
+            result.setdefault("notes", []).append("the change breaks tests it then edited (readonly.md)")
+        self.state["last_check"] = result
+        self.save()
+        return result
+
+    def review(self, round_no: int, check_log: Path, scope_path: Path, result: dict[str, Any]) -> str | None:
+        self.set_phase("review", round_no)
+        self.write_context(round_no, "review", check_log=check_log, scope_path=scope_path, result=result)
+        text = self.try_role(round_no, "review")
+        verdict = parse_verdict(text or "")
+        rule = "PASS" if verdict == "PASS" or (verdict is None and result.get("passed") is True) else "FAIL"
+        self.state["last_review"] = {"round": round_no, "verdict": verdict, "rule": rule}
+        self.save()
+        return verdict
+
+    def fallback(self, round_no: int) -> int:
+        """--fanout: the next-ranked attempt replaces what keep kept, when it proves itself.
+
+        Upstream (#236, #322, #349): where the review failed, the fan-out's
+        next attempt was right on 11 of 11 LiveCodeBench runs and 9 of 11
+        SWE-bench Verified runs, against 10 and 8 for what the run kept. It
+        fires on a review's FAIL or on a final check that fails the work keep
+        kept. Here the replacement must pass the check without a judge's FAIL,
+        so the fallback can never make the run worse.
+        """
+        done = self.stage("fallback")
+        if done:
+            return int(done.get("round") or round_no)
+        if not self.state.get("fanout") or not self.git_ready():
+            return round_no
+        review_failed = (self.state.get("last_review") or {}).get("rule") == "FAIL"
+        final = self.final_evaluate(round_no)
+        kept = str(self.state.get("keep") or "").startswith("kept:")
+        check_failed = kept and final.get("passed") is False
+        why = "review" if review_failed else "check" if check_failed else ""
+        ranking = list((self.stage("pick") or {}).get("ranking") or [])
+        if not why or len(ranking) < 2:
+            self.mark("fallback", fired=False, why=why or "nothing failed", round=round_no)
+            return round_no
+        candidate = ranking[1]
+        fallback_round = round_no + 2
+        self.set_phase("fallback", fallback_round)
+        self.save_candidate("pre-fallback")
+        self.restore_candidate(f"attempt-{candidate}")
+        self.state.pop("final_check", None)
+        result = self.final_evaluate(fallback_round)
+        verdict = self.judge(fallback_round)
+        if proven_by(result["passed"], verdict):
+            self.write_keep(
+                f"fallback: attempt {candidate}, the fan-out's next attempt, replaced what keep kept "
+                f"(the {why} failed it; check passes, judge {verdict or 'none'}; the replaced work is saved at "
+                f"{self.snapshot_ref('pre-fallback')}). Before: {self.state.get('keep')}"
+            )
+            self.mark("fallback", fired=True, why=why, attempt=candidate, kept=True, round=fallback_round)
+            return fallback_round
+        self.restore_candidate("pre-fallback")
+        self.state.pop("final_check", None)
+        self.state.pop("judge", None)
+        log(f"[team-solve] fallback: attempt {candidate} did not prove itself; what keep kept stays")
+        self.mark("fallback", fired=True, why=why, attempt=candidate, kept=False, round=round_no)
+        return round_no
+
+    def direct_path(self) -> int:
+        """The picked attempt passed: review it, repair on a FAIL, keep only what proves better.
+
+        Upstream (#105, #158): a repair replaces a direct attempt that passed
+        only when a check tells them apart, which means the reproduction; with
+        the project's tests alone both pass, and it is the review's word
+        against the attempt. Otherwise the attempt goes back and the repair is
+        saved aside.
+        """
+        round_dir = self.run_dir / "round-01"
+        test0 = self.stage("test-0") or {}
+        result = self.state.get("last_check") or {}
+        verdict = self.review(1, round_dir / "direct-check.log", round_dir / "direct-scope.txt", result)
+        reviewed = "PASS" if verdict == "PASS" or (verdict is None and test0.get("check_passed") is True) else "FAIL"
+        self.state["direct_review"] = verdict
+        if reviewed == "PASS":
+            if test0.get("check_passed") is None:
+                self.judge(1)
+            self.write_keep("kept: the direct attempt, untouched (the review passed it)")
+            return 1
+        self.set_phase("fix", 2)
+        (self.run_dir / "round-02").mkdir(parents=True, exist_ok=True)
+        self.try_role(2, "fix")
+        self.guard_head()
+        fixed = self.recheck(2)
+        self.capture_diff(self.run_dir / "round-02" / "diff.txt")
+        verdict = self.judge(2)
+        if fixed["passed"] is False:
+            # A judge PASS cannot carry a failing check.
+            verdict = verdict if verdict == "FAIL" else None
+        proven = proven_by(fixed["passed"], verdict)
+        repro_ok = self.repro_active() and fixed.get("repro_exit") == 0
+        self.save_candidate("fix")
+        if proven and repro_ok:
+            self.write_keep(
+                "kept: the repair (check passes with the reproduction, judge "
+                f"{verdict or 'none'}; the direct attempt passed test-0, the review failed it)"
+            )
+        else:
+            self.restore_candidate("direct")
+            why = f"check {'passes' if fixed['passed'] else 'fails'}, judge {verdict or 'none'}"
+            if proven:
+                why += ", and no reproduction to tell them apart"
+            self.write_keep(
+                "put back: the direct attempt, which passed test-0 (the repair after the review did "
+                f"not prove better: {why}; it is saved at {self.snapshot_ref('fix')})"
+            )
+        return 2
+
+    def team_path(self) -> int:
         self.set_phase("ideate", 1)
-        self.run_parallel(1, ("ideate-a", "ideate-b"))
+        self.write_context(1, "ideate-a")
+        self.try_parallel(1, ("ideate-a", "ideate-b"))
+        if (
+            self.state.get("fanout")
+            and (self.stage("pick") or {}).get("picked")
+            and len((self.stage("pick") or {}).get("ranking") or []) > 1
+        ):
+            self.set_phase("diverge", 1)
+            self.write_context(1, "diverge")
+            self.try_role(1, "diverge")
 
         rounds = int(self.state["max_rounds"])
         round_no = 1
-        check = baseline
         while round_no <= rounds:
             self.require_budget()
             tasks = reconcile_tasks(
@@ -1632,24 +2718,31 @@ class Orchestrator:
             atomic_json(round_dir / "tasks-before.json", tasks)
             if round_no == 1:
                 self.set_phase("solve", round_no)
-                self.run_role(round_no, "solve")
+                self.try_role(round_no, "solve")
             else:
                 self.set_phase("repair", round_no)
-                self.run_role(round_no, "repair")
+                self.try_role(round_no, "repair")
+            self.guard_head()
 
             self.set_phase("verify", round_no)
-            check = self.run_check(self.run_dir / f"round-{round_no:02d}" / "check.log")
-            self.state["last_check"] = check
-            self.save()
+            check = self.recheck(round_no)
+            passed = check["passed"] is True
+            if passed:
+                self.save_candidate(f"round-{round_no:02d}")
+                proven = self.state.setdefault("proven", [])
+                if f"round-{round_no:02d}" not in proven:
+                    proven.append(f"round-{round_no:02d}")
+                self.save()
 
             self.capture_diff(round_dir / "diff.txt")
             self.set_phase("triage", round_no)
-            self.run_role(round_no, "triage")
-            self.set_phase("review", round_no)
-            self.run_role(round_no, "review")
+            self.try_role(round_no, "triage")
+            self.review(round_no, round_dir / "check.log", round_dir / "scope.txt", check)
             self.set_phase("manage", round_no)
             self.state.pop("next_task", None)
-            manager = self.run_role(round_no, "manager")
+            manager = self.try_role(round_no, "manager")
+            if manager is None:
+                manager = "STATUS: CONTINUE\n"
             status = field_value(manager, "STATUS").upper()
             next_task = field_value(manager, "NEXT_TASK")
             previous_tasks = self.load_tasks()
@@ -1664,19 +2757,17 @@ class Orchestrator:
             if next_task:
                 self.state["next_task"] = next_task
             improving = bool(self.state.get("improve"))
-            if (
-                check["exit"] == 0
-                and status == "DONE"
-                and (not improving or round_no >= rounds)
-            ):
+            if passed and status == "DONE" and (not improving or round_no >= rounds):
                 break
-            if check["exit"] != 0 and status == "DONE":
+            if check["passed"] is None and status == "DONE":
+                break
+            if not passed and status == "DONE":
                 log("[team-solve] manager said DONE while the check failed; continuing")
-            if improving and check["exit"] == 0 and status == "DONE":
+            if improving and passed and status == "DONE":
                 log("[team-solve] continuing improvement after a passing check")
             if round_no >= rounds:
                 break
-            if check["exit"] != 0 and not next_task:
+            if not passed and not next_task:
                 next_task = (
                     "Fix the failing verification command at its root cause, "
                     "or switch to a different approach from the proposals."
@@ -1695,21 +2786,160 @@ class Orchestrator:
                     "the verification command or its tests."
                 )
             round_no += 1
+        self.keep_team(round_no)
+        return round_no
 
-        self.set_phase("final-check", round_no)
-        self.capture_diff(self.run_dir / "final-diff.txt")
-        final_check = self.run_check(self.run_dir / "final-check.log")
-        self.state["final_check"] = final_check
+    def keep_team(self, round_no: int) -> None:
+        """Never end worse than a state the check already proved.
+
+        The final tree stays when the check passes on it and the judge does not
+        fail it. Otherwise the latest snapshot that passed the check goes back
+        (a later round, or --improve, can break a passing tree), and the final
+        tree is saved aside. With nothing proven, the team's work stays: it is
+        no worse than a direct attempt that also failed. Upstream puts the
+        direct attempt back there; this team keeps days of work instead.
+        """
+        self.set_phase("keep", round_no)
+        final = self.final_evaluate(round_no)
+        verdict = self.judge(round_no)
+        if (self.state.get("repro") or {}).get("rejected") and "repro_exit" in final:
+            self.state.pop("final_check", None)
+            final = self.final_evaluate(round_no)
+        if proven_by(final["passed"], verdict):
+            self.write_keep(f"kept: the team's final work (check passes, judge {verdict or 'none'})")
+            return
+        fallbacks = list(self.state.get("proven") or [])
+        test0 = self.stage("test-0") or {}
+        if test0.get("passed") and test0.get("check_passed") is True:
+            fallbacks.insert(0, "direct")
+        now = self.git.tree_now() if self.git_ready() else None
+        candidates = [
+            name for name in reversed(fallbacks)
+            if (self.state.get("snapshots") or {}).get(name, {}).get("tree") != now
+        ]
+        if not candidates:
+            self.write_keep(
+                f"kept: the team's final work (nothing proved better: check "
+                f"{'passes' if final['passed'] else 'fails'}, judge {verdict or 'none'})"
+            )
+            return
+        self.save_candidate("team-final")
+        fallback = candidates[0]
+        self.restore_candidate(fallback)
+        self.state.pop("final_check", None)
+        restored = self.final_evaluate(round_no + 1)
+        second = self.judge(round_no + 1)
+        self.write_keep(
+            f"put back: {fallback}, which passed the check (the final work did not prove itself: check "
+            f"{'passes' if final['passed'] else 'fails'}, judge {verdict or 'none'}; it is saved at "
+            f"{self.snapshot_ref('team-final')}). On {fallback} now: check "
+            f"{'passes' if restored['passed'] else 'fails'}, judge {second or 'none'}"
+        )
+
+    def final_evaluate(self, round_no: int) -> dict[str, Any]:
+        """The authoritative final check, reused when keep already ran it on this tree.
+
+        It includes the replay of edited tests: a tree that passes only
+        because it rewrote the tests it broke is not proven.
+        """
+        tree = self.git.tree_now() if self.git_ready() else None
+        recorded = self.state.get("final_check") or {}
+        if tree is not None and recorded.get("tree") == tree and "passed" in recorded:
+            return recorded
+        result = self.evaluate(self.run_dir / "final-check.log")
+        readonly = self.readonly_replay(round_no, self.run_dir / "final-check.log", label="final")
+        result["readonly_ok"] = readonly.get("ok", True)
+        if not result["readonly_ok"] and result["passed"] is not False:
+            result["passed"] = False
+            result.setdefault("notes", []).append("the change breaks tests it then edited (readonly.md)")
+        result["tree"] = tree
+        self.state["final_check"] = result
+        self.state["last_check"] = result
+        self.save()
+        return result
+
+    def snapshot_ref(self, name: str) -> str:
+        return f"{SNAPSHOT_REF_ROOT}/{self.state['run_id']}/{name}"
+
+    def write_keep(self, text: str) -> None:
+        atomic_text(self.run_dir / "keep.txt", text + "\n")
+        self.state["keep"] = text
+        log(f"[team-solve] {text}")
         self.save()
 
-        self.set_phase("audit", round_no)
-        try:
-            self.run_role(round_no, "audit")
-        except TeamStopped:
-            raise
-        except TeamSolveError as exc:
-            self.state.setdefault("warnings", []).append(f"final audit failed: {exc}")
-            log(f"[team-solve] warning: final audit failed: {exc}")
+    def finish(self, status: str, summary: str) -> None:
+        self.state["status"] = status
+        self.state["finished"] = True
+        self.state["finished_at"] = utc_now()
+        self.state["summary"] = summary
+        self.save()
+        write_result(self.run_dir, self.workspace, self.state)
+        report_finished(self)
+
+    def execute(self) -> int:
+        if EARLY_STOP_REQUESTED:
+            raise TeamStopped("stopped by operator")
+        self.install_signals()
+        self.set_phase("preflight")
+        if self.state.get("finished"):
+            write_result(self.run_dir, self.workspace, self.state)
+            report_finished(self)
+            return 0 if self.state.get("status") == "solved" else 1
+
+        self.stage_base()
+        baseline_path = self.run_dir / "round-00" / "baseline-check.log"
+        baseline = self.state.get("baseline_check")
+        if not baseline:
+            baseline = self.run_check(baseline_path)
+            self.state["baseline_check"] = baseline
+            self.save()
+
+        # With no goal the task is "make the check pass", and a passing check
+        # is that. With a goal, a check that already passes proves nothing:
+        # the reproduction stage writes one that fails until the work is done.
+        if baseline["exit"] == 0 and not self.state.get("improve") and not self.state.get("goal_given"):
+            self.state["resolved_profile"] = self.state["profile"] if self.state["profile"] != "auto" else "skipped"
+            self.state["route_reason"] = "baseline passed; no routing task was started"
+            self.finish("solved", "verification command already passed; no model work was needed")
+            return 0
+
+        profile = self.route_profile()
+        self.state["resolved_profile"] = profile
+        self.save()
+        log(f"[team-solve] profile: {profile} ({self.state.get('route_reason', '')})")
+
+        self.stage_survey()
+        self.stage_plan()
+        self.stage_reproduce()
+        self.stage_fanout_inputs()
+        self.stage_attempts()
+        self.stage_pick()
+        test0 = self.stage_test0()
+
+        # The path and its keep decision are one stage: replaying them on
+        # resume would recheck a tree keep already restored and overwrite the
+        # snapshots it saved aside.
+        done = self.stage("path")
+        if done:
+            last_round = int(done["round"])
+        elif test0.get("passed") and not self.state.get("improve"):
+            self.state["path"] = "direct"
+            self.save()
+            last_round = self.direct_path()
+            self.mark("path", path="direct", round=last_round)
+        else:
+            self.state["path"] = "team"
+            self.save()
+            last_round = self.team_path()
+            self.mark("path", path="team", round=last_round)
+        last_round = self.fallback(last_round)
+
+        self.set_phase("final-check", last_round)
+        self.capture_diff(self.run_dir / "final-diff.txt")
+        final_check = self.final_evaluate(last_round)
+
+        self.set_phase("audit", last_round)
+        self.try_role(last_round, "audit")
 
         survivors = stop_tracked_processes(self.state)
         if survivors:
@@ -1719,21 +2949,184 @@ class Orchestrator:
         else:
             self.state.pop("active_processes", None)
 
-        self.state["status"] = "solved" if final_check["exit"] == 0 else "failed"
-        self.state["finished"] = True
-        self.state["finished_at"] = utc_now()
-        self.state["summary"] = (
-            "verification command passed"
-            if final_check["exit"] == 0
-            else f"verification command exited {final_check['exit']}"
-        )
-        self.save()
-        write_result(self.run_dir, self.workspace, self.state)
-        report_finished(self)
-        if final_check["exit"] == 0:
+        verdict = self.judge_applies()
+        passed = final_check["passed"]
+        solved = proven_by(passed, verdict)
+        if solved and passed:
+            summary = "verification command passed"
+            if final_check.get("preexisting_failures"):
+                summary += (
+                    f" (with {len(final_check['preexisting_failures'])} failure(s) already there "
+                    "before the run, under --baseline-failures allow)"
+                )
+            if final_check.get("repro_exit") == 0:
+                summary += "; the reproduction passes"
+        elif solved:
+            summary = "the check could not decide; the independent judge passed the change"
+        elif passed and verdict == "FAIL":
+            summary = "verification command passed, but the independent judge failed the change (see judge.md)"
+        elif passed is None:
+            summary = "the check could not decide and the judge did not pass the change"
+        elif final_check.get("readonly_ok") is False:
+            summary = "the check passes only with tests the change edited after breaking them (readonly.md)"
+        elif final_check.get("repro_exit") not in (None, 0) and final_check["exit"] == 0:
+            summary = "verification command passed, but the reproduction still fails"
+        else:
+            summary = f"verification command exited {final_check['exit']}"
+        self.finish("solved" if solved else "failed", summary)
+        if solved:
             return 0
         print(tail(self.run_dir / "final-check.log", 200))
         return 1
+
+    # ── what the no-tool roles read ──────────────────────────────────────
+
+    def context_path(self, round_no: int, role: str) -> Path:
+        name = "ideate" if role in ("ideate-a", "ideate-b") else role
+        return self.run_dir / f"round-{round_no:02d}" / f"{name}.context.md"
+
+    def write_context(self, round_no: int, role: str, **extra: Any) -> Path:
+        path = self.context_path(round_no, role)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        task = (self.run_dir / "task.md").read_text(encoding="utf-8", errors="replace")
+        parts = [f"# The Prompt (task.md)\n\n{task.rstrip()}\n"]
+        if role != "plan":
+            parts.append(f"# The contract (contract.md)\n\n{self.contract_text().rstrip() or '(none)'}\n")
+        if role == "plan":
+            parts.append(self.outline_text())
+        elif role in ("ideate-a", "ideate-b"):
+            plan = self.run_dir / "round-01" / "plan.md"
+            parts.append(f"# The plan (plan.md)\n\n{read_text(plan) or '(the planner did not answer)'}\n")
+            test0 = self.stage("test-0") or {}
+            if self.has_changes() and (self.stage("pick") or {}).get("picked"):
+                parts.append(
+                    "# The direct attempt in the tree (it did not pass: "
+                    f"{test0.get('reason', 'unknown')})\n\n"
+                    + read_text(self.run_dir / "round-01" / "pick.txt")
+                    + "\n## What the check printed on it (its tail)\n\n```\n"
+                    + tail(self.run_dir / "round-01" / "direct-check.log", 150)
+                    + "\n```\n\n## Its change\n\n```diff\n"
+                    + self.diff_since_base(limit=120_000)
+                    + "```\n"
+                )
+            parts.append(self.scope_files_text())
+        elif role == "review":
+            result = extra.get("result") or {}
+            status = {True: "passed", False: "FAILED", None: "undetermined (the judge decides)"}[result.get("passed")]
+            parts.append(
+                "# What the run changed since it started (a unified diff; new files in full)\n\n```diff\n"
+                + self.diff_since_base()
+                + "```\n\n# What the verification command printed\n\n"
+                + f"Command: `{self.state['check']}`\nStatus: {status} (exit {result.get('exit', '?')})\n\n```\n"
+                + read_tail_chars(extra["check_log"], 60_000)
+                + "\n```\n\n# The scope report\n\n```\n"
+                + read_text(extra["scope_path"])
+                + "```\n"
+            )
+            readonly = self.run_dir / f"round-{round_no:02d}" / "readonly.md"
+            if readonly.exists():
+                parts.append(read_text(readonly))
+        elif role == "judge":
+            parts.append(
+                "# The change (a unified diff since the run started; new files in full)\n\n```diff\n"
+                + self.diff_since_base()
+                + "```\n"
+            )
+            if self.repro_active():
+                last = self.state.get("last_check") or {}
+                log_path = self.run_dir / str(last.get("log") or "")
+                printed = ""
+                if log_path.is_file():
+                    text = log_path.read_text(encoding="utf-8", errors="replace")
+                    marker = text.find("\nreproduction: ")
+                    printed = text[marker:][-8000:] if marker >= 0 else ""
+                parts.append(
+                    "# The reproduction\n\nA separate worker wrote it from the Prompt, outside the tree, "
+                    "and it fails on the tree as the run found it. On this change it "
+                    + ("passes (exit 0)" if last.get("repro_exit") == 0 else "FAILS (exit non-zero)")
+                    + ".\n\n```\n"
+                    + read_text(self.repro_path)[:20_000]
+                    + "\n```\n\nWhat it printed on this change:\n\n```\n"
+                    + printed
+                    + "\n```\n"
+                )
+        elif role == "readonly-justify":
+            parts.append(read_text(self.run_dir / f"round-{round_no:02d}" / "readonly.md"))
+        elif role == "diverge":
+            parts.append(
+                "# The cases the task leaves unstated, and what settles each (cases.md)\n\n"
+                + (read_text(self.run_dir / "cases.md") or "(none)\n")
+            )
+            base = self.base_snapshot()
+            for letter in (self.stage("pick") or {}).get("ranking") or []:
+                snapshot = self.git.lookup(f"attempt-{letter}") if self.git_ready() else None
+                if base is None or snapshot is None:
+                    continue
+                change = self.git.diff(base.tree, snapshot.tree)
+                if len(change) > 60_000:
+                    change = change[:60_000] + "\n[change truncated at 60,000 characters]\n"
+                parts.append(f"# Attempt {letter}: its change\n\n```diff\n{change}```\n")
+            parts.append(
+                "# The pick's record: which check failed on which attempt\n\n```\n"
+                + read_text(self.run_dir / "round-01" / "pick.txt")
+                + "```\n"
+            )
+        atomic_text(path, "\n".join(parts))
+        return path
+
+    def outline_text(self) -> str:
+        """The project's shape for the planner, gathered in one pass."""
+        baseline = self.state.get("baseline_check") or {}
+        parts = [
+            "# The operator's verification command\n\n"
+            f"`{self.state['check']}`\n\nOn the tree as found it exited {baseline.get('exit', '?')}; "
+            "the tail of what it printed:\n\n```\n"
+            + tail(self.run_dir / "round-00" / "baseline-check.log", 80)
+            + "\n```\n"
+        ]
+        survey = self.run_dir / "survey.md"
+        if survey.exists():
+            parts.append(
+                "# The code paths the task goes through (survey.md); the Scope covers them\n\n"
+                + read_text(survey)
+            )
+        files = project_files(self.workspace, self.git.available)
+        parts.append("# The files of the project\n\n```\n" + "\n".join(files[:600]) + "\n```\n")
+        if len(files) > 600:
+            parts.append(f"({len(files) - 600} more files not listed)\n")
+        if self.git.available and self.git.head_sha():
+            stat = run_text(["git", "log", "-1", "--stat", "--format=%h %s%n%n%b"], self.workspace)
+            show = run_text(["git", "show", "--format=", "HEAD", "--", ".", *git_excludes()], self.workspace)
+            parts.append(
+                "# The last commit\n\n```\n" + "\n".join(stat.splitlines()[:60]) + "\n```\n\n```diff\n"
+                + show[:15_000] + "\n```\n"
+            )
+        for name in OUTLINE_FILES:
+            path = self.workspace / name
+            if path.is_file() and not sensitive_path(name):
+                parts.append(f"# {name} (the start)\n\n```\n{read_text(path)[:6000]}\n```\n")
+        return "\n".join(parts)
+
+    def scope_files_text(self) -> str:
+        """The files the Scope names, as they are now (a directory: its file list)."""
+        parts: list[str] = []
+        budget = 300_000
+        files = project_files(self.workspace, self.git.available)
+        for entry in parse_scope(self.contract_text()):
+            path = self.workspace / entry
+            if entry != "." and path.is_file() and not sensitive_path(entry):
+                body = read_text(path)[:40_000]
+                if len(body) > budget:
+                    parts.append(f"# {entry}: omitted (the context budget is spent)\n")
+                    continue
+                budget -= len(body)
+                parts.append(f"# {entry}\n\n```\n{body}\n```\n")
+            elif entry == "." or path.is_dir():
+                inside = [name for name in files if entry == "." or name.startswith(entry.rstrip("/") + "/")]
+                parts.append(f"# {entry} (the files in it)\n\n" + "\n".join(inside[:300]) + "\n")
+            else:
+                parts.append(f"# {entry}: not there yet (a file the work makes)\n")
+        return "\n".join(parts)
 
 
 def extract_content(message: dict[str, Any]) -> str:
@@ -2003,6 +3396,86 @@ def field_value(text: str, name: str) -> str:
     return match.group(1).strip() if match else ""
 
 
+def markdown_sections(text: str) -> dict[str, str]:
+    """`## Heading` sections by lower-cased heading."""
+    sections: dict[str, str] = {}
+    for match in re.finditer(r"(?ms)^##\s+([^\n]+?)\s*$(.*?)(?=^##\s|\Z)", text):
+        sections.setdefault(match.group(1).strip().lower(), match.group(2).strip("\n"))
+    return sections
+
+
+def parse_verdict(text: str) -> str | None:
+    """PASS, FAIL, or None when the call narrated instead of answering.
+
+    Reads `verdict: PASS` on the first non-empty line (the format the review,
+    judge and readonly-justify prompts ask for) or a `## Verdict` section
+    whose first word is the verdict.
+    """
+    for line in text.splitlines():
+        if not line.strip():
+            continue
+        match = re.match(r"(?i)^\s*\**verdict\**\s*:\s*\**\s*(PASS|FAIL)\b", line)
+        if match:
+            return match.group(1).upper()
+        break
+    section = markdown_sections(text).get("verdict", "")
+    match = re.match(r"(?i)^\s*\**\s*(PASS|FAIL)\b", section.strip())
+    return match.group(1).upper() if match else None
+
+
+def proven_by(passed: bool | None, verdict: str | None) -> bool:
+    """The one proof rule: the check passes and the judge did not fail it,
+    or the check cannot decide and the judge passed it."""
+    if passed is True:
+        return verdict != "FAIL"
+    if passed is None:
+        return verdict == "PASS"
+    return False
+
+
+def read_text(path: Path) -> str:
+    try:
+        return path.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return ""
+
+
+def read_tail_chars(path: Path, limit: int) -> str:
+    text = read_text(path)
+    return text if len(text) <= limit else f"[first {len(text) - limit:,} characters omitted]\n" + text[-limit:]
+
+
+def run_text(argv: list[str], cwd: Path) -> str:
+    try:
+        result = subprocess.run(argv, cwd=cwd, capture_output=True, text=True, errors="replace", timeout=60)
+    except (OSError, subprocess.TimeoutExpired):
+        return ""
+    return result.stdout if result.returncode == 0 else ""
+
+
+def project_files(workspace: Path, git: bool, limit: int = 5000) -> list[str]:
+    """Files of the project, relative to the workspace: tracked and new, never
+    ignored, secret-looking, or the run's own state."""
+    names: list[str] = []
+    if git:
+        out = run_text(["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard"], workspace)
+        names = sorted({name for name in out.split("\0") if name})
+    else:
+        for root, dirs, files in os.walk(workspace):
+            dirs[:] = sorted(name for name in dirs if name not in WALK_SKIP_DIRS)
+            for name in sorted(files):
+                names.append(os.path.relpath(os.path.join(root, name), workspace))
+                if len(names) >= limit:
+                    break
+            if len(names) >= limit:
+                break
+    return [
+        name
+        for name in names
+        if not name.startswith(f"{STATE_DIR}/") and not sensitive_path(name)
+    ][:limit]
+
+
 def audit_sort_key(path: Path) -> tuple[int, str]:
     match = re.fullmatch(r"round-(\d+)", path.parent.name)
     return (int(match.group(1)) if match else 0, str(path))
@@ -2028,7 +3501,16 @@ def result_lock(run_dir: Path) -> Iterator[None]:
 def write_result_unlocked(run_dir: Path, workspace: Path, state: dict[str, Any]) -> None:
     artifacts = {
         name: os.path.relpath(run_dir / name, workspace)
-        for name in ("task.md", "tasks.json", "state.json", "final-check.log", "final-diff.txt")
+        for name in (
+            "task.md",
+            "contract.md",
+            "tasks.json",
+            "state.json",
+            "keep.txt",
+            "final-check.log",
+            "final-diff.txt",
+            "repro",
+        )
         if (run_dir / name).exists()
     }
     audit = latest_audit(run_dir)
@@ -2055,6 +3537,22 @@ def write_result_unlocked(run_dir: Path, workspace: Path, state: dict[str, Any])
         "cutoff_count": state.get("cutoff_count") or 0,
         "roles": state.get("roles") or {},
         "warnings": state.get("warnings") or [],
+        "path": state.get("path"),
+        "attempts": state.get("attempts"),
+        "attempt_count": state.get("attempt_count"),
+        "fanout": bool(state.get("fanout")),
+        "fallback": (state.get("stages") or {}).get("fallback"),
+        "baseline_failures": state.get("baseline_failures"),
+        "contract": state.get("contract"),
+        "reproduction": state.get("repro"),
+        "direct": {
+            "pick": (state.get("stages") or {}).get("pick"),
+            "test_0": (state.get("stages") or {}).get("test-0"),
+            "review": state.get("direct_review"),
+        },
+        "judge": state.get("judge"),
+        "keep": state.get("keep"),
+        "snapshots": state.get("snapshots") or {},
         "artifacts": artifacts,
     }
     atomic_json(run_dir / "result.json", result)
@@ -2077,6 +3575,7 @@ def report_finished(orchestrator: Orchestrator) -> None:
 
 def initial_config(args: argparse.Namespace, workspace: Path) -> dict[str, Any]:
     task_text = ""
+    goal_given = True
     if args.task_file:
         task_path = Path(args.task_file)
         if not task_path.is_absolute():
@@ -2087,6 +3586,7 @@ def initial_config(args: argparse.Namespace, workspace: Path) -> dict[str, Any]:
     elif args.goal:
         task_text = " ".join(args.goal).strip()
     if not task_text:
+        goal_given = False
         task_text = f"Make this verification command pass without weakening it:\n\n{args.check}"
     check = args.check.strip()
     if not check:
@@ -2128,13 +3628,33 @@ def initial_config(args: argparse.Namespace, workspace: Path) -> dict[str, Any]:
     multi_day = getattr(args, "multi_day", None)
     if multi_day is None:
         multi_day = optional_bool(setting("TEAM_SOLVE_MULTI_DAY", ""), "TEAM_SOLVE_MULTI_DAY")
+    attempts = (
+        args.attempts
+        if getattr(args, "attempts", None) is not None
+        else bounded_int_setting("TEAM_SOLVE_ATTEMPTS", DEFAULT_ATTEMPTS, 0, MAX_ATTEMPTS)
+    )
+    baseline_failures = getattr(args, "baseline_failures", None) or setting(
+        "TEAM_SOLVE_BASELINE_FAILURES", "strict"
+    )
+    fanout = bool(getattr(args, "fanout", False)) or bool(
+        optional_bool(setting("TEAM_SOLVE_FANOUT", ""), "TEAM_SOLVE_FANOUT")
+    )
+    if baseline_failures not in BASELINE_FAILURE_MODES:
+        raise TeamSolveError(
+            f"TEAM_SOLVE_BASELINE_FAILURES must be one of {', '.join(BASELINE_FAILURE_MODES)}; "
+            f"got {baseline_failures!r}"
+        )
     return {
         "version": STATE_VERSION,
         "run_id": time.strftime("%Y%m%d-%H%M%S") + "-" + uuid.uuid4().hex[:6],
         "workspace": str(workspace),
         "task_text": task_text,
         "task_sha256": hashlib.sha256(task_text.encode()).hexdigest(),
+        "goal_given": goal_given,
         "check": check,
+        "attempts": attempts,
+        "fanout": fanout,
+        "baseline_failures": baseline_failures,
         "profile": profile,
         "max_rounds": rounds,
         "max_hours": max_hours,
@@ -2155,6 +3675,7 @@ def initial_config(args: argparse.Namespace, workspace: Path) -> dict[str, Any]:
 
 def config_matches(state: dict[str, Any], config: dict[str, Any]) -> bool:
     keys = (
+        "version",
         "workspace",
         "task_sha256",
         "check",
@@ -2162,6 +3683,9 @@ def config_matches(state: dict[str, Any], config: dict[str, Any]) -> bool:
         "max_rounds",
         "improve",
         "multi_day",
+        "attempts",
+        "fanout",
+        "baseline_failures",
     )
     return all(state.get(key) == config.get(key) for key in keys)
 
@@ -2254,6 +3778,12 @@ def cmd_resume(args: argparse.Namespace) -> int:
         active = active_problem(state)
         if active:
             raise TeamSolveError(active)
+        if int(state.get("version") or 1) < STATE_VERSION and state.get("status") != "solved":
+            raise TeamSolveError(
+                f"run {state.get('run_id')} was made by an older team-solve (state version "
+                f"{state.get('version') or 1}) and has no snapshot of the tree as found; "
+                "start a new run with /team-solve run ... --fresh"
+            )
         if state.get("finished") and state.get("status") == "solved":
             checker = Orchestrator(
                 workspace,
@@ -2262,10 +3792,10 @@ def cmd_resume(args: argparse.Namespace) -> int:
                 activate=False,
                 enforce_budget=False,
             )
-            rechecked = checker.run_check(run_dir / "resume-check.log", record=False)
+            rechecked = checker.evaluate(run_dir / "resume-check.log", record=False)
             state["last_check"] = rechecked
             state["final_check"] = rechecked
-            if rechecked["exit"] == 0:
+            if rechecked["passed"] is True:
                 state["summary"] = "verification command still passes after resume recheck"
                 state["finished_at"] = utc_now()
                 checker.save()
@@ -2322,9 +3852,24 @@ def print_status(workspace: Path, state: dict[str, Any]) -> None:
             if isinstance(task, dict) and task.get("status") == "done"
         )
         print(f"tasks     {done}/{len(tasks)} done  next: {state.get('next_task') or '(none)'}")
+    if state.get("path"):
+        picked = ((state.get("stages") or {}).get("pick") or {}).get("picked")
+        test0 = (state.get("stages") or {}).get("test-0") or {}
+        print(
+            f"path      {state['path']}  attempt {picked or '-'}: {test0.get('reason', '-')}"
+        )
+    repro = state.get("repro") or {}
+    if repro.get("reason"):
+        print(f"repro     {'active' if repro.get('active') else 'off'}  {repro['reason']}")
     check = state.get("last_check") or {}
     if check:
-        print(f"check     exit {check.get('exit')}  {check.get('seconds', '?')}s")
+        verdict = {True: "passes", False: "fails", None: "undetermined"}.get(check.get("passed"), "")
+        print(f"check     exit {check.get('exit')} {verdict}  {check.get('seconds', '?')}s")
+    judge = state.get("judge") or {}
+    if judge:
+        print(f"judge     {judge.get('verdict') or 'no verdict'} (round {judge.get('round')})")
+    if state.get("keep"):
+        print(f"keep      {compact_text(str(state['keep']), 160)}")
     usage = state.get("usage") or {}
     if usage:
         print(
@@ -2462,6 +4007,20 @@ def cmd_logs(args: argparse.Namespace) -> int:
                 path = role_log_path(run_dir, record, key)
             else:
                 path = run_dir / "launcher.log"
+        elif role == "attempts":
+            records = [
+                (key, value)
+                for key, value in (state.get("roles") or {}).items()
+                if value.get("role") in ATTEMPT_ROLES
+            ]
+            if records:
+                key, record = max(records, key=role_record_sort_key)
+                path = role_log_path(run_dir, record, key)
+            else:
+                path = run_dir / "launcher.log"
+        elif role in ("pick", "test-0", "keep"):
+            last = (state.get("last_check") or {}).get("log")
+            path = run_dir / str(last) if last else run_dir / "launcher.log"
         else:
             mapped_role = "manager" if role == "manage" else role
             selected = latest_role_record(state, mapped_role)
@@ -2656,15 +4215,24 @@ def cmd_preview(args: argparse.Namespace) -> int:
         print(name)
         roles = (
             "router",
+            "survey",
             "plan",
+            "reproduce",
+            "cases",
+            "paths",
+            "attempt-a",
             "ideate-a",
             "ideate-b",
+            "diverge",
             "solve",
             "cutoff",
             "triage",
             "review",
+            "readonly-justify",
             "manager",
             "repair",
+            "fix",
+            "judge",
             "audit",
         )
         multi_day = args.multi_day
@@ -2676,8 +4244,8 @@ def cmd_preview(args: argparse.Namespace) -> int:
         print(f"horizon   {'multi-day' if multi_day else 'session'}")
         for role in roles:
             model, thinking, tools = role_spec(name, role, multi_day=bool(multi_day))
-            access = "write" if role in WRITABLE_ROLES else "read-only"
-            print(f"  {role:<10} {model:<34} thinking={thinking:<6} {access}")
+            access = "write" if role in WRITABLE_ROLES else "no tools" if role in NO_TOOL_ROLES else "read-only"
+            print(f"  {role:<16} {model:<34} thinking={thinking:<6} {access}")
         print("")
     return 0
 
@@ -2699,6 +4267,12 @@ COMMAND_HELP = """\
     --multi-day             promote planning/management/audit to Fable
     --improve               keep improving after the check starts passing
     --fresh                 start a new run instead of resuming a matching one
+    --attempts N            direct single-call attempts before the team (0-5, default 3)
+    --fanout                survey, case list and path checks first; attempts
+                            grow to five until the checks settle; diverge/rework
+                            and a fallback to the next attempt
+    --baseline-failures M   strict (default) or allow: a check already failing
+                            before the run counts only the failures the change adds
 
 /team-solve resume [--max-hours H]
     Continue the current durable run from its completed role markers.
@@ -2718,8 +4292,11 @@ COMMAND_HELP = """\
 /team-solve preview --check "COMMAND" [--profile PROFILE] [--multi-day]
     Print the model/role allocation without making a model call.
 
-Ground truth is always the verification command. A model cannot mark a failing
-check as done. Runs continue after leaving pi; use status/resume/stop here.
+Ground truth is always the verification command, run beside a reproduction
+when the task describes a defect. A model cannot mark a failing check as done;
+the independent judge can fail a passing one. The run never ends on a tree
+worse than one the check already passed. Runs continue after leaving pi; use
+status/resume/stop here.
 """
 
 
@@ -2790,6 +4367,21 @@ def add_run_options(parser: argparse.ArgumentParser, *, resume: bool) -> None:
     )
     parser.add_argument("--improve", action="store_true")
     parser.add_argument("--fresh", action="store_true")
+    parser.add_argument(
+        "--attempts",
+        type=int,
+        help=f"direct single-call attempts before the team (0-{MAX_ATTEMPTS}, default {DEFAULT_ATTEMPTS})",
+    )
+    parser.add_argument(
+        "--fanout",
+        action="store_true",
+        help="survey, case list and path checks before the attempts; more attempts until the checks settle",
+    )
+    parser.add_argument(
+        "--baseline-failures",
+        choices=BASELINE_FAILURE_MODES,
+        help="allow: a check already failing before the run counts only the failures the change adds",
+    )
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -2820,6 +4412,9 @@ def main(argv: list[str] | None = None) -> int:
         retries = getattr(args, "role_retries", None)
         if retries is not None and (retries < 0 or retries > 5):
             raise TeamSolveError("--role-retries must be between 0 and 5")
+        attempts = getattr(args, "attempts", None)
+        if attempts is not None and (attempts < 0 or attempts > MAX_ATTEMPTS):
+            raise TeamSolveError(f"--attempts must be between 0 and {MAX_ATTEMPTS}")
         validate_cli_number(args)
         if hasattr(args, "lines") and args.lines < 1:
             raise TeamSolveError("--lines must be greater than zero")
