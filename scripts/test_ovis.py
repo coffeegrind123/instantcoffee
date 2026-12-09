@@ -593,7 +593,10 @@ class Integration(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             agent = os.path.join(td, "agent")
             os.makedirs(agent)
-            env = env_with(PI_CODING_AGENT_DIR=agent, PI_AUTO_UPDATE="0", BROWSER_MCP_AUTOUP="0", **extra)
+            # The local launcher, pinned: the tracked .env may name the hosted
+            # backend, which needs an API key CI does not have.
+            env = env_with(PI_CODING_AGENT_DIR=agent, PI_AUTO_UPDATE="0", BROWSER_MCP_AUTOUP="0",
+                           STACK_BACKEND="local", ORCHESTRATOR="0", **extra)
             proc = subprocess.run([BASH, PI_LOCAL, "--print-only"], capture_output=True, text=True,
                                   env=env, timeout=120, stdin=subprocess.DEVNULL)
             line = next((ln for ln in proc.stdout.splitlines() if ln.startswith("pi ")), "")
