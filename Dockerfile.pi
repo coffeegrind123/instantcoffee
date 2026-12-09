@@ -84,12 +84,13 @@ ENV CHROME_PATH=/usr/bin/google-chrome
 # rtk's telemetry is opt-in and off by default; pinned off here too because this
 # stack is meant to run with the network unplugged.
 ENV RTK_TELEMETRY_DISABLED=1
-# pi's own: no install ping to pi.dev, no provider attribution (PI_TELEMETRY), and
-# no startup network at all - catalog refresh, version check, package update
-# checks, fd/rg downloads (PI_OFFLINE). pi-local.sh exports the same from .env;
-# context/pi-1.4-audit-2026-10-31.md has what each one stops.
-ENV PI_TELEMETRY=0 \
-    PI_OFFLINE=1
+# pi's own: no install ping to pi.dev, no provider attribution (PI_TELEMETRY).
+# context/pi-1.4-audit-2026-10-31.md has what it stops. PI_OFFLINE is NOT set
+# here: pi-local.sh defaults it to 1 for the local backend and leaves hosted
+# (anthropic) launches online. An image-level value counts as an explicit
+# caller override, so it kept hosted sessions offline and made
+# `mode.sh anthropic` refuse to switch.
+ENV PI_TELEMETRY=0
 # Marker. scripts/pi-container.sh tests this to know it is already inside and
 # should just run pi rather than reach for docker. A purpose-built variable
 # rather than sniffing for /opt/zendriver-mcp or a PINNED_* value: those are

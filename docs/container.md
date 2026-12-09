@@ -302,11 +302,14 @@ missing at run time. (pi-mcp-adapter used to be the one exception, installed
 into `~/.pi/agent/npm` on first run; it was retired for pi's built-in MCP on
 2026-10-31, which ships with pi itself.)
 
-pi's own network traffic is off in the image: `PI_TELEMETRY=0` (no install ping
-to pi.dev, no provider attribution) and `PI_OFFLINE=1` (no catalog refresh,
-version check, package update checks or fd/rg downloads, which is why `fd-find`
-and `ripgrep` are installed). `PI_AUTO_UPDATE` is unaffected: `pi-local.sh` runs
-npm for that.
+pi's own network traffic: the image sets `PI_TELEMETRY=0` (no install ping to
+pi.dev, no provider attribution). `PI_OFFLINE=1` (no catalog refresh, version
+check, package update checks or fd/rg downloads, which is why `fd-find` and
+`ripgrep` are installed) comes from `pi-local.sh`, which sets it for the local
+backend only. It is deliberately not an image `ENV`: the launcher reads an
+inherited value as an explicit override, which kept Anthropic sessions offline
+and made `mode.sh anthropic` refuse to switch. `PI_AUTO_UPDATE` is unaffected:
+`pi-local.sh` runs npm for that.
 
 `x11-utils` is a hard dependency, not a convenience. `scripts/browser.sh` probes
 the display with `xdpyinfo` before launching Chrome; without it the probe falls
