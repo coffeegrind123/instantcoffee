@@ -45,7 +45,7 @@ path is hosted.
 3. The launch line ends `orchestrator (15x deepseek/deepseek-flash, depth 2)`.
 
 Hosted mode instead reports `orchestrator (15x
-anthropic/claude-haiku-5-5, advisor anthropic/claude-fable-5-1, depth 2)`.
+anthropic/claude-haiku-5-5, advisor anthropic/claude-fable-5-2, depth 2)`.
 
 It is pi-side only: llama is untouched, so no restart is involved. Local model
 profiles do not overwrite team settings. `mode.sh` snapshots the local team

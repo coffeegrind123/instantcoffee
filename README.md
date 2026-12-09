@@ -54,7 +54,7 @@ In Anthropic mode the inference path is instead:
 pi --provider anthropic  ──HTTPS──►  api.anthropic.com
   main       claude-opus-5-5
   subagents  claude-haiku-5-5
-  advisor    claude-fable-5-1
+  advisor    claude-fable-5-2
 ```
 
 There is no llama, forge, Docker inference container, GPU requirement, model

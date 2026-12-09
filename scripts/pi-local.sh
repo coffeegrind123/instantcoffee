@@ -311,7 +311,7 @@ else
   # concerns rather than a second provider implementation.
   MAIN_MODEL="$(env_get ANTHROPIC_MODEL)";          : "${MAIN_MODEL:=claude-opus-5-5}"
   SUBAGENT_ID="$(env_get ANTHROPIC_SUBAGENT_MODEL)"; : "${SUBAGENT_ID:=claude-haiku-5-5}"
-  ADVISOR_ID="$(env_get ANTHROPIC_ADVISOR_MODEL)";   : "${ADVISOR_ID:=claude-fable-5-1}"
+  ADVISOR_ID="$(env_get ANTHROPIC_ADVISOR_MODEL)";   : "${ADVISOR_ID:=claude-fable-5-2}"
   CTX="$(env_get PI_CONTEXT_WINDOW)";                : "${CTX:=1000000}"
 
   CACHE_SHORT="$(env_get PI_CACHE_SHORT_SECONDS)";   : "${CACHE_SHORT:=300}"

@@ -10,7 +10,7 @@ backend from local llama.cpp/forge to the hosted Anthropic Messages API.
 | pi provider | `forge` | `anthropic` |
 | session model | selected Qwen GGUF | `claude-opus-5-5` |
 | subagent model | `deepseek/deepseek-flash` in orchestrator mode | `anthropic/claude-haiku-5-5` |
-| advisor | inherits the child model | `anthropic/claude-fable-5-1` |
+| advisor | inherits the child model | `anthropic/claude-fable-5-2` |
 | window | 96K / 128K / 192K by local mode | 1,000,000 |
 | compaction | context-derived | fires around 280K, keeps around 150K |
 | prompt cache | llama KV/prefix cache | Anthropic ephemeral cache, 300 s / 3600 s tiers |

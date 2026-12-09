@@ -211,10 +211,10 @@ The `coding` profile is the primary path:
 | Role | Claude model | Effort | Access |
 | --- | --- | --- | --- |
 | Router, failure triage, cut-off summary | Haiku 5.5 | medium | read tools only |
-| Plan | Fable 5.1 | high | no tools (gathered outline) |
-| Manager, final audit | Fable 5.1 | high | read tools only |
-| Judge | Fable 5.1 | high | no tools (task, contract, diff, reproduction) |
-| Diverge (`--fanout`) | Fable 5.1 | high | no tools |
+| Plan | Fable 5.2 | high | no tools (gathered outline) |
+| Manager, final audit | Fable 5.2 | high | read tools only |
+| Judge | Fable 5.2 | high | no tools (task, contract, diff, reproduction) |
+| Diverge (`--fanout`) | Fable 5.2 | high | no tools |
 | Independent ideators, review, readonly-justify | Sonnet 5.5 | high | no tools (gathered evidence) |
 | Survey, cases (`--fanout`) | Sonnet 5.5 | high | read tools only |
 | Direct attempts, implementation | Opus 5.5 | high | read/write/bash |
@@ -254,7 +254,7 @@ run with `--multi-day`.
 The model ids and effort levels are configurable in `.env` or `.env.local`:
 
 ```dotenv
-TEAM_SOLVE_FABLE_MODEL=claude-fable-5-1
+TEAM_SOLVE_FABLE_MODEL=claude-fable-5-2
 TEAM_SOLVE_OPUS_MODEL=claude-opus-5-5
 TEAM_SOLVE_SONNET_MODEL=claude-sonnet-5-5
 TEAM_SOLVE_HAIKU_MODEL=claude-haiku-5-5

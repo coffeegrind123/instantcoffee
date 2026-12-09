@@ -529,7 +529,7 @@ async function collectStatus(pi: ExtensionAPI, env: StackEnv, compose: ComposeIn
 			models: {
 				main: env.get("ANTHROPIC_MODEL") || "claude-opus-5-5",
 				subagent: env.get("ANTHROPIC_SUBAGENT_MODEL") || "claude-haiku-5-5",
-				advisor: env.get("ANTHROPIC_ADVISOR_MODEL") || "claude-fable-5-1",
+				advisor: env.get("ANTHROPIC_ADVISOR_MODEL") || "claude-fable-5-2",
 			},
 			contextWindow: Number(env.get("PI_CONTEXT_WINDOW") || "1000000"),
 			cache: {
@@ -1085,7 +1085,7 @@ export default function stackExtension(pi: ExtensionAPI) {
 			`api key       ${configured.get("ANTHROPIC_API_KEY") ? "present" : "MISSING — add ANTHROPIC_API_KEY to .env.local"}`,
 			`main          ${configured.get("ANTHROPIC_MODEL") || "claude-opus-5-5"}`,
 			`subagents     ${configured.get("ANTHROPIC_SUBAGENT_MODEL") || "claude-haiku-5-5"}`,
-			`advisor       ${configured.get("ANTHROPIC_ADVISOR_MODEL") || "claude-fable-5-1"}`,
+			`advisor       ${configured.get("ANTHROPIC_ADVISOR_MODEL") || "claude-fable-5-2"}`,
 			`context       ${configured.get("PI_CONTEXT_WINDOW") || "1000000"}`,
 			`cache         ${configured.get("PI_CACHE_WARMING") || "idle"}/${configured.get("PI_CACHE_RETENTION") || "long"}`,
 			"",

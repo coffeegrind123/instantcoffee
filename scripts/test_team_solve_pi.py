@@ -339,7 +339,7 @@ class TeamSolvePi(unittest.TestCase):
         self.assertEqual(result_json["final_check"]["exit"], 0)
         self.assertEqual(state["roles"]["01:solve"]["model"], "anthropic/claude-opus-5-5")
         self.assertEqual(state["roles"]["00:router"]["model"], "anthropic/claude-haiku-5-5")
-        self.assertEqual(state["roles"]["01:plan"]["model"], "anthropic/claude-fable-5-1")
+        self.assertEqual(state["roles"]["01:plan"]["model"], "anthropic/claude-fable-5-2")
         self.assertEqual(json.loads((run_dir / "tasks.json").read_text())[0]["status"], "done")
         self.assertEqual(state["tasks"], result_json["tasks"])
         self.assertFalse((run_dir / "round-01" / "check.log").read_text().strip())
@@ -714,7 +714,7 @@ class TeamSolvePi(unittest.TestCase):
         self.assertTrue(state["multi_day"])
         self.assertEqual(
             state["roles"]["01:plan"]["model"],
-            "anthropic/claude-fable-5-1",
+            "anthropic/claude-fable-5-2",
         )
         self.assertEqual(
             state["roles"]["01:solve"]["model"],
@@ -1390,7 +1390,7 @@ class TeamSolveUnits(unittest.TestCase):
                     "role": "plan",
                     "round": 1,
                     "status": "done",
-                    "model": "anthropic/claude-fable-5-1",
+                    "model": "anthropic/claude-fable-5-2",
                     "thinking": "high",
                     "prompt_sha256": prompt_sha,
                     "output_sha256": self.module.hashlib.sha256(b"cached plan\n").hexdigest(),
@@ -1401,7 +1401,7 @@ class TeamSolveUnits(unittest.TestCase):
                     1,
                     "plan",
                     prompt_sha,
-                    model="anthropic/claude-fable-5-1",
+                    model="anthropic/claude-fable-5-2",
                     thinking="high",
                 ),
                 "cached plan\n",
@@ -1420,7 +1420,7 @@ class TeamSolveUnits(unittest.TestCase):
                     1,
                     "plan",
                     prompt_sha,
-                    model="anthropic/claude-fable-5-1",
+                    model="anthropic/claude-fable-5-2",
                     thinking="xhigh",
                 )
             )
@@ -1658,7 +1658,7 @@ class TeamSolveUnits(unittest.TestCase):
 
     def test_default_model_allocation_matches_model_strengths(self) -> None:
         models = {
-            "fable": ("anthropic/claude-fable-5-1", "high"),
+            "fable": ("anthropic/claude-fable-5-2", "high"),
             "opus": ("anthropic/claude-opus-5-5", "high"),
             "sonnet": ("anthropic/claude-sonnet-5-5", "high"),
             "haiku": ("anthropic/claude-haiku-5-5", "medium"),
@@ -1676,15 +1676,15 @@ class TeamSolveUnits(unittest.TestCase):
     def test_multi_day_runs_promote_long_horizon_roles_to_fable(self) -> None:
         self.assertEqual(
             self.module.role_spec("everyday", "plan", multi_day=True)[:2],
-            ("anthropic/claude-fable-5-1", "high"),
+            ("anthropic/claude-fable-5-2", "high"),
         )
         self.assertEqual(
             self.module.role_spec("writing", "audit", multi_day=True)[0],
-            "anthropic/claude-fable-5-1",
+            "anthropic/claude-fable-5-2",
         )
         self.assertEqual(
             self.module.role_spec("high-volume", "audit", multi_day=True)[0],
-            "anthropic/claude-fable-5-1",
+            "anthropic/claude-fable-5-2",
         )
 
     def test_roles_cannot_start_nested_team_runs(self) -> None:

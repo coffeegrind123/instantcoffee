@@ -97,7 +97,7 @@ policy into pi's agent directory:
 | --- | --- |
 | main/orchestrator | `claude-opus-5-5` |
 | every subagent | `claude-haiku-5-5` |
-| advisor | `claude-fable-5-1` |
+| advisor | `claude-fable-5-2` |
 
 The launcher's compaction, banner, and status accounting use
 `PI_CONTEXT_WINDOW=1000000`; the actual model window still comes from pi's

@@ -564,7 +564,7 @@ case "$MODE" in
     else
       status_main="$(env_get ANTHROPIC_MODEL)";          : "${status_main:=claude-opus-5-5}"
       status_child_default="$(env_get ANTHROPIC_SUBAGENT_MODEL)"; : "${status_child_default:=claude-haiku-5-5}"
-      status_advisor_default="$(env_get ANTHROPIC_ADVISOR_MODEL)"; : "${status_advisor_default:=claude-fable-5-1}"
+      status_advisor_default="$(env_get ANTHROPIC_ADVISOR_MODEL)"; : "${status_advisor_default:=claude-fable-5-2}"
       status_child="$(env_get SUBAGENT_MODEL)"
       if [[ -z "$status_child" || "$status_child" == "deepseek/deepseek-flash" ]]; then
         status_child="anthropic/${status_child_default}"

@@ -30,7 +30,7 @@ HOSTED = {
     "STACK_BACKEND": "anthropic",
     "ANTHROPIC_MODEL": "claude-opus-5-5",
     "ANTHROPIC_SUBAGENT_MODEL": "claude-haiku-5-5",
-    "ANTHROPIC_ADVISOR_MODEL": "claude-fable-5-1",
+    "ANTHROPIC_ADVISOR_MODEL": "claude-fable-5-2",
     "PI_CONTEXT_WINDOW": "1000000",
     "PI_CACHE_SHORT_SECONDS": "300",
     "PI_CACHE_LONG_SECONDS": "3600",
@@ -45,7 +45,7 @@ HOSTED = {
     "ORCHESTRATOR": "1",
     "SUBAGENTS_ENABLED": "1",
     "SUBAGENT_MODEL": "anthropic/claude-haiku-5-5",
-    "ADVISOR_MODEL": "anthropic/claude-fable-5-1",
+    "ADVISOR_MODEL": "anthropic/claude-fable-5-2",
 }
 
 
