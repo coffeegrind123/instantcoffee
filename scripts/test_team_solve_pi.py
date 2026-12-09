@@ -153,7 +153,9 @@ elif role == "triage":
 elif role == "plan":
     text = (
         "## Deliverable\nchanges to this tree\n\n"
-        "## Reproduce\n" + os.environ.get("TEAM_SOLVE_TEST_PLAN_REPRODUCE", "no") + " - test plan\n\n"
+        + ("## Check\n" + os.environ["TEAM_SOLVE_TEST_PLAN_CHECK"] + "\n\n"
+           if os.environ.get("TEAM_SOLVE_TEST_PLAN_CHECK") else "")
+        + "## Reproduce\n" + os.environ.get("TEAM_SOLVE_TEST_PLAN_REPRODUCE", "no") + " - test plan\n\n"
         "## Scope\n" + os.environ.get("TEAM_SOLVE_TEST_PLAN_SCOPE", "`.`") + "\n\n"
         "## Done when\n- fixed.txt exists\n\n"
         "## Approach\nwrite the file\n\n"
@@ -163,6 +165,14 @@ elif role == "review":
     text = "verdict: " + os.environ.get("TEAM_SOLVE_TEST_REVIEW", "PASS") + "\nfindings: none"
 elif role == "judge":
     verdict = os.environ.get("TEAM_SOLVE_TEST_JUDGE", "PASS")
+    # TEAM_SOLVE_TEST_JUDGE_SEQ="FAIL PASS": one verdict per judge call, the
+    # last one repeating.
+    sequence = os.environ.get("TEAM_SOLVE_TEST_JUDGE_SEQ", "").split()
+    if sequence:
+        counter = pathlib.Path(os.environ["TEAM_SOLVE_TEST_FAKE_PI_LOG"] + ".judge-calls")
+        calls = int(counter.read_text()) if counter.exists() else 0
+        counter.write_text(str(calls + 1))
+        verdict = sequence[min(calls, len(sequence) - 1)]
     text = "verdict: " + verdict.split(",")[0] + ("\nreproduction: wrong" if "WRONG_REPRO" in verdict else "") + "\nthe change matches the prompt"
 elif role == "readonly-justify":
     text = "verdict: " + os.environ.get("TEAM_SOLVE_TEST_READONLY", "FAIL") + "\ntest: broken"
@@ -1012,17 +1022,123 @@ class TeamSolvePi(unittest.TestCase):
         self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
         self.assertEqual(self.state()["baseline_failures"], "strict")
 
-    def test_a_workspace_outside_git_runs_one_attempt_without_the_net(self) -> None:
+    def test_a_workspace_outside_git_gets_a_shadow_repository(self) -> None:
+        # Outside git a bare repository in .team-solve/shadow.git tracks the
+        # run: every attempt, snapshots, the diff and the keep net, and the
+        # project itself never becomes a repository.
         subprocess.run(["rm", "-rf", str(self.workspace / ".git")], check=True)
         self.env["TEAM_SOLVE_TEST_FIX_ROLES"] = "attempt-a"
         result = self.run_team("run", "create fixed.txt", "--check", "test -f fixed.txt", "--profile", "coding")
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         state = self.state()
         self.assertEqual(state["status"], "solved")
+        self.assertTrue(state["git"]["available"])
+        self.assertTrue(state["git"]["shadow"])
         roles = {record["role"] for record in self.records()}
-        self.assertIn("attempt-a", roles)
-        self.assertNotIn("attempt-b", roles)
-        self.assertTrue(any("not a git repository" in warning for warning in state["warnings"]))
+        self.assertTrue({"attempt-a", "attempt-b", "attempt-c"} <= roles)
+        self.assertFalse((self.workspace / ".git").exists())
+        self.assertTrue((self.workspace / ".team-solve" / "shadow.git" / "HEAD").exists())
+        self.assertIn("fixed.txt", (self.current_run() / "final-diff.txt").read_text())
+
+    def test_a_prompt_alone_is_judged_not_checked(self) -> None:
+        self.env["TEAM_SOLVE_TEST_FIX_ROLES"] = "attempt-a"
+        result = self.run_team("run", "write fixed.txt", "--profile", "coding")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        state = self.state()
+        self.assertEqual(state["status"], "solved")
+        self.assertEqual(state["check_kind"], "judge")
+        self.assertEqual(state["check"], "")
+        self.assertNotIn("baseline_check", state)
+        self.assertIn("judged, not checked", state["summary"])
+        self.assertEqual(state["judge"]["verdict"], "PASS")
+        self.assertIn("Check", state["contract"]["filled"])
+        self.assertIn("## Check\njudge", (self.current_run() / "contract.md").read_text())
+        status = self.run_team("status")
+        self.assertIn("check by  the judge", status.stdout)
+        check = self.run_team("check")
+        self.assertEqual(check.returncode, 0, check.stdout + check.stderr)
+        self.assertIn("the last judge said PASS", check.stdout)
+
+    def test_a_judged_attempt_the_judge_fails_gets_one_repair_the_judge_passes(self) -> None:
+        self.env["TEAM_SOLVE_TEST_FIX_ROLES"] = "attempt-a"
+        self.env["TEAM_SOLVE_TEST_SHELL_FIX"] = "printf 'better\\n' > fixed.txt"
+        self.env["TEAM_SOLVE_TEST_JUDGE_SEQ"] = "FAIL PASS"
+        result = self.run_team("run", "write fixed.txt", "--profile", "coding")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        state = self.state()
+        self.assertEqual(state["status"], "solved")
+        self.assertEqual(state["direct_judge"], "FAIL")
+        self.assertTrue(state["keep"].startswith("kept: the repair"), state["keep"])
+        self.assertEqual((self.workspace / "fixed.txt").read_text(), "better\n")
+        roles = [record["role"] for record in self.records()]
+        self.assertIn("fix", roles)
+
+    def test_a_judged_run_the_judge_keeps_failing_is_not_solved(self) -> None:
+        self.env["TEAM_SOLVE_TEST_FIX_ROLES"] = "attempt-a"
+        self.env["TEAM_SOLVE_TEST_JUDGE"] = "FAIL"
+        result = self.run_team("run", "write fixed.txt", "--profile", "coding")
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        state = self.state()
+        self.assertEqual(state["status"], "failed")
+        self.assertIn("judged, not checked", state["summary"])
+
+    def test_the_planner_settles_a_check_and_its_baseline_runs_first(self) -> None:
+        self.env["TEAM_SOLVE_TEST_FIX_ROLES"] = "attempt-a"
+        self.env["TEAM_SOLVE_TEST_PLAN_CHECK"] = "`test -f fixed.txt`"
+        result = self.run_team("run", "create fixed.txt", "--profile", "coding")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        state = self.state()
+        self.assertEqual(state["status"], "solved")
+        self.assertEqual(state["check"], "test -f fixed.txt")
+        self.assertEqual(state["check_source"], "planner")
+        self.assertEqual(state["baseline_check"]["exit"], 1)
+        self.assertEqual(state["summary"], "verification command passed")
+        roles = [record["role"] for record in self.records()]
+        self.assertLess(roles.index("plan"), roles.index("attempt-a"))
+
+    def test_a_planner_check_that_cannot_run_falls_back_to_the_judge(self) -> None:
+        self.env["TEAM_SOLVE_TEST_FIX_ROLES"] = "attempt-a"
+        self.env["TEAM_SOLVE_TEST_PLAN_CHECK"] = "`no-such-command-team-solve-test`"
+        result = self.run_team("run", "create fixed.txt", "--profile", "coding")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        state = self.state()
+        self.assertEqual(state["check_kind"], "judge")
+        self.assertEqual(state["check"], "")
+        self.assertTrue(any("cannot run here" in warning for warning in state["warnings"]))
+        self.assertIn("judged, not checked", state["summary"])
+        self.assertIn("## Check\njudge", (self.current_run() / "contract.md").read_text())
+
+    def test_a_check_the_prompt_names_is_used_when_the_plan_names_none(self) -> None:
+        self.env["TEAM_SOLVE_TEST_FIX_ROLES"] = "attempt-a"
+        result = self.run_team("run", "Create fixed.txt. Check: test -f fixed.txt passes.", "--profile", "coding")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        state = self.state()
+        self.assertEqual(state["check"], "test -f fixed.txt")
+        self.assertEqual(state["check_source"], "planner")
+        self.assertIn("Check", state["contract"]["filled"])
+
+    def test_until_is_the_first_line_of_done_when_and_part_of_the_prompt(self) -> None:
+        self.env["TEAM_SOLVE_TEST_FIX_ROLES"] = "attempt-a"
+        result = self.run_team(
+            "run", "create fixed.txt", "--until", "fixed.txt says fixed", "--check", "test -f fixed.txt",
+            "--profile", "coding",
+        )
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        state = self.state()
+        self.assertEqual(state["until"], "fixed.txt says fixed")
+        contract = (self.current_run() / "contract.md").read_text()
+        self.assertIn("## Done when\n- fixed.txt says fixed\n", contract)
+        self.assertIn("End condition (the run is done only when this holds): fixed.txt says fixed",
+                      (self.current_run() / "task.md").read_text())
+        self.assertEqual(state["check_source"], "operator")
+
+    def test_a_run_needs_a_task_or_a_check(self) -> None:
+        result = self.run_team("run", "--profile", "coding")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("no task", result.stdout + result.stderr)
+        empty = self.run_team("run", "do it", "--until", " ")
+        self.assertNotEqual(empty.returncode, 0)
+        self.assertIn("--until must not be empty", empty.stdout + empty.stderr)
 
     def test_fanout_grows_attempts_until_the_checks_settle_and_consensus_breaks_ties(self) -> None:
         self.env["TEAM_SOLVE_TEST_FIX_ROLES"] = "none"

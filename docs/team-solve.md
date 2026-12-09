@@ -1,25 +1,28 @@
 # Team solve in Anthropic mode
 
-`/team-solve` is a durable, command-checked workflow for work that benefits
-from several fresh Claude contexts. It ports the GVS5H/Memdoor
+`/team-solve` is a durable workflow for work that benefits from several fresh
+Claude contexts. It ports the GVS5H/Memdoor
 plan → ideate → solve → verify loop from the Codex team-solve project into pi,
 with what Memdoor's built-in team-solve and team-solve-fanout measured after it
 (Nov 2026): direct attempts first, a reproduction beside the check, an
 independent judge, and a net that never ends on a tree worse than one the check
 already passed.
 
-The verification command is the authority on completion. A planner, manager,
-reviewer, or judge can explain a result, but none can turn a nonzero exit
-status into success; the judge can fail a change the check passes. The
-orchestrator stores and reruns the command without rewriting it.
+The task can be just a sentence. A verification command, when there is one, is
+the authority on completion: a planner, manager, reviewer, or judge can explain
+a result, but none can turn a nonzero exit status into success, and the judge
+can fail a change the check passes. The orchestrator stores and reruns the
+command without rewriting it. When no command can check the work, the review
+and a fresh judge must both pass it, and the result says **judged, not
+checked**.
 
 ## Requirements
 
 - Anthropic mode is active: `STACK_BACKEND=anthropic`.
 - `ANTHROPIC_API_KEY` is present in the environment or gitignored `.env.local`.
 - `/team-solve` is enabled with `TEAM_SOLVE_ENABLED=1` (the default).
-- `python3` is available. Git is optional, but enables diff snapshots for review
-  and repair roles.
+- `python3` and the `git` binary are available. The workspace itself need not be
+  a git repository: outside one, a private shadow repository tracks the run.
 
 The extension is loaded only by the Anthropic launcher path. Switching the
 configuration back to local mode requires the usual pi relaunch; the running
@@ -31,7 +34,17 @@ From the project pi should edit:
 
 ```text
 /team-solve run "Implement the missing parser and cover its edge cases" --check "python3 -m pytest -q"
+/team-solve run "Rename ReadConfig to LoadConfig everywhere; go test ./... must pass"
+/team-solve run "Write docs/branching.md for new teammates" --until "it names the feature/ prefix and the review rule"
 ```
+
+- With `--check`, that command is the check.
+- Without it, the planner settles one: the command the task names ("Check:
+  `go test ./x/` passes"), else the project's own tests scoped to the task.
+  When nothing can be run, the check is **the judge**.
+- `--until "sentence"` is your end condition in your own words. It goes into
+  the task every role reads and becomes the first line of Done when, word for
+  word; the review and the judge fail the work while it does not hold.
 
 The command starts a detached orchestrator and returns immediately. It does not
 hold the pi session open for a multi-hour or multi-day run.
@@ -63,7 +76,7 @@ The method follows Memdoor's built-in team-solve (Nov 2026): start with the
 single call, and spend the team only when it does not pass.
 
 ```
-base snapshot ─ baseline check ─ route ─ plan ─ reproduce? ─ attempt a ─ attempt b ─ attempt c ─ pick ─ test-0
+base snapshot ─ [baseline] ─ route ─ plan ─ [baseline] ─ reproduce? ─ attempt a ─ attempt b ─ attempt c ─ pick ─ test-0
                                                                                                          │
                       ┌──────────────────────── passed ──────────────────────────────────────────────────┤
                       ▼                                                                                   ▼ did not pass
@@ -73,13 +86,21 @@ base snapshot ─ baseline check ─ route ─ plan ─ reproduce? ─ attempt a
 ```
 
 1. **Base snapshot and baseline.** The tree as found is snapshotted (see *The
-   keep net*) and the check runs once on it.
+   keep net*). With `--check`, the check runs once on it.
 2. **Route and plan.** Haiku picks the workload profile. The planner, one call
    with no tools on an outline of the project, writes `plan.md`, and its first
-   sections become `contract.md`: the Deliverable, whether to reproduce, the
-   Scope (the paths the work may touch), and Done when. A section the planner
-   leaves out is filled safely: the Scope from the paths the task names, else
-   `.`; Done when from the prompt itself.
+   sections become `contract.md`: the Deliverable, the Check, whether to
+   reproduce, the Scope (the paths the work may touch), and Done when. A section
+   the planner leaves out is filled safely: the Scope from the paths the task
+   names, else `.`; Done when from the prompt itself. `--until "sentence"` is
+   the first line of Done when, word for word.
+   **The Check.** `--check` is the Check, and the planner copies it. Without
+   one, the planner settles a command from the project (its tests, build or
+   linters, scoped to the task); else the command the prompt names
+   (`Check: go test ./x/ passes.`); else `judge`, when nothing here can check
+   the work. A command the planner settled runs once on the tree as found
+   before any attempt: its baseline. A command the shell cannot run there
+   (exit 126 or 127) is dropped and the judge decides, with a warning.
 3. **Reproduce.** When the planner reads a defect in the prompt, or the check
    already passes before any change, one worker writes `repro`. It is an
    executable in the run directory that exits non-zero while the defect is
@@ -98,16 +119,20 @@ base snapshot ─ baseline check ─ route ─ plan ─ reproduce? ─ attempt a
    on the pick. A pass goes to the review. Anything else goes to the team, which
    starts from the picked attempt.
 7. **Direct path.** One tool-less review call on the diff, the check output,
-   and the scope report. A review FAIL gets one `fix` turn. The fix replaces the
+   and the scope report. When nothing ran that could decide (no command, or a
+   check that cannot decide), a review PASS goes to the judge too. A review
+   FAIL, or a judge FAIL there, gets one `fix` turn. The fix replaces the
    attempt only when it passes the check, the judge does not fail it, *and* the
    reproduction passes. Without a reproduction both pass the tests, and it is
-   the review's word against the attempt. Otherwise the attempt goes back and
-   the fix is saved at `refs/team-solve/<run>/fix`.
+   the review's word against the attempt. With no command, the judge is that
+   check: a fix the judge passes replaces the attempt. Otherwise the attempt
+   goes back and the fix is saved at `refs/team-solve/<run>/fix`.
 8. **Team path.** Two tool-less ideators propose in parallel. The solver
    corrects the picked attempt. Then check, triage, review, and manager run each
    round, and repair rounds continue until the check passes and the manager says
    DONE, for up to ten rounds by default. Every round that passes the check is
-   snapshotted.
+   snapshotted. With no command to decide, a round the review passes goes to
+   the judge, and a judged PASS is snapshotted the same way.
 9. **Judge and keep.** One fresh tool-less call that has seen none of the
    team's reasoning judges the final change against the prompt. It can rule
    the reproduction `wrong`, which discards it, and the check becomes the
@@ -167,6 +192,10 @@ stop and the total budget still end the run.
 - **fallback**: when the review failed, or the final check fails the work keep
   kept, the next-ranked attempt replaces it if it passes the check and the
   judge.
+
+A check the planner settled counts only the failures a change adds, as
+`--baseline-failures allow` does for the operator's: it was the planner's
+choice, not a promise that the tree passes it.
 
 A passing baseline short-circuits the run only when no goal was given (the task
 is then "make the check pass"). With a goal, a check that already passes proves
@@ -272,9 +301,9 @@ restarts an unfinished or failed run with a fresh total budget.
 
 ## The check contract
 
-The check is a shell command supplied by the operator and run in the workspace
-with `bash --noprofile --norc -c`. Use an existing objective test, build, or
-reproduction command:
+The check is a shell command, supplied by the operator or settled by the
+planner, run in the workspace with `bash --noprofile --norc -c`. Use an
+existing objective test, build, or reproduction command:
 
 ```text
 /team-solve run "Fix the race" --check "go test ./..."
@@ -286,6 +315,9 @@ The work passes when the command exits 0, the reproduction (when there is one)
 exits 0, and the replay of edited tests finds no test broken that the prompt
 does not ask to change. A judge FAIL fails a run whose check passes. Nothing
 turns a failing check into a pass, except one explicit option:
+
+With no command, the review and the judge decide, and `status`, the summary and
+`result.json` (`check_kind: judge`) say **judged, not checked**.
 
 `--baseline-failures allow` is for a check that already fails before the run
 for reasons unrelated to the task. The failing tests are read from the log
@@ -335,16 +367,20 @@ replay of edited tests). List them with
 `git show <ref>:<path>`. Delete them with
 `git for-each-ref --format='%(refname)' refs/team-solve/<run-id> | xargs -n1 git update-ref -d`.
 
-Outside git there are no snapshots: one direct attempt, no keep net, no scope
-report, and no replay of edited tests. The run records a warning saying so.
+Outside git, a bare shadow repository in `.team-solve/shadow.git` with the
+workspace as its work tree holds the same snapshots and refs, so a plain folder
+gets every attempt, the keep net, the scope report, and the replay of edited
+tests; run the commands above with
+`GIT_DIR=.team-solve/shadow.git GIT_WORK_TREE=.`. The project never becomes a
+repository.
 
 ## Artifacts
 
 Each run writes under `.team-solve/runs/<run-id>/`:
 
 ```text
-task.md                 task statement given to every role (the Prompt)
-contract.md             Deliverable, Reproduce, Scope, Done when, from the plan
+task.md                 task statement given to every role (the Prompt, and --until)
+contract.md             Deliverable, Check, Reproduce, Scope, Done when, from the plan
 repro                   the reproduction, when one was written and proven
 repro.unproven          a reproduction that passed on the tree as found
 repro.rejected          a reproduction the judge ruled misreads the prompt
@@ -368,8 +404,11 @@ round-NN/tasks-initial.json
 round-NN/tasks-before.json
 round-NN/proposals/     ideator A and B outputs
 round-NN/*.jsonl        raw pi event streams per attempt
+round-01/direct.md      the direct attempt's summary; direct-check.log, direct-diff.txt
 round-NN/check.log      captured verification output
-round-NN/diff.txt       tracked and untracked workspace changes
+round-NN/diff.txt       every change since the run started, with the scope report
+round-NN/scope.txt      each changed file against the Scope
+round-NN/judge.md       the judge's verdict, when it ran
 round-NN/*.cutoff.md    partial output from a role cut off at its limit
 round-NN/cutoff.md      Haiku summary of the cut-off attempt
 round-NN/*.md           triage, review, manager, repair, and audit ledgers
@@ -377,9 +416,19 @@ final-check.log         authoritative final check
 final-diff.txt          final change snapshot
 ```
 
-`.team-solve/` is private runtime state. It is gitignored because it can contain
-source diffs, prompts, logs, and workspace paths. It should not be published or
-copied into a public repository.
+`.team-solve/` is private runtime state. It carries its own `.gitignore` because
+it can contain source diffs, prompts, logs, and workspace paths. It should not be
+published or copied into a public repository.
+
+**Snapshots.** Each state of the workspace is a git tree written through a
+private index, so the project's index, branch and stash are never touched, and
+the diff since the start shows neither the operator's own uncommitted work nor
+a file untracked before the run as the team's. Sensitive paths (`.env*`,
+`*.pem`, `*.key`, `*secret*`, `*credential*`, ...) are excluded from every
+snapshot, so their contents never enter the object store. A role that moves
+HEAD has it put back. Outside a git repository the shadow repository provides
+the same diffs and snapshots. The run's refs (`refs/team-solve/<run>/`) stay
+until you delete them (see *The keep net*).
 
 ## Direct command-line use
 

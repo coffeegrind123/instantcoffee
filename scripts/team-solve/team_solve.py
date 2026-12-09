@@ -59,6 +59,7 @@ from prompts import (  # noqa: E402
 )
 
 STATE_DIR = ".team-solve"
+UNTIL_LABEL = "End condition (the run is done only when this holds):"
 # 2: stage markers, git snapshots, the contract, direct attempts. A version 1
 # run has no snapshot of the tree as found, so it cannot be resumed safely.
 STATE_VERSION = 2
@@ -627,7 +628,7 @@ def sensitive_path(name: str) -> bool:
 
 def git_excludes() -> list[str]:
     return [
-        ":(exclude).team-solve",
+        ":(exclude,glob)**/.team-solve/**",
         ":(exclude).env",
         ":(exclude).env.*",
         ":(exclude,glob)**/.env",
@@ -719,7 +720,12 @@ class Orchestrator:
         self.stop_requested = False
         self.cancel_requested = threading.Event()
         self.pi_bin = setting("TEAM_SOLVE_PI_BIN", "pi")
-        self.git = GitWorkspace(workspace, git_excludes(), str(state.get("run_id") or "unknown"))
+        self.git = GitWorkspace(
+            workspace,
+            git_excludes(),
+            str(state.get("run_id") or "unknown"),
+            shadow_dir=state_home(workspace) / "shadow.git",
+        )
         self.role_timeout = parse_duration(
             str(state.get("role_timeout_sec") or setting("TEAM_SOLVE_ROLE_TIMEOUT", "4h")),
             "TEAM_SOLVE_ROLE_TIMEOUT",
@@ -922,7 +928,8 @@ class Orchestrator:
             return [task, contract]
         if role == "fix":
             first = self.run_dir / "round-01"
-            return [task, contract, first / "review.md", first / "direct-check.log", first / "direct-scope.txt"]
+            return [task, contract, first / "review.md", first / "judge.md", first / "direct-check.log",
+                    first / "direct-scope.txt"]
         if role == "solve":
             first = self.run_dir / "round-01"
             return [
@@ -1055,7 +1062,7 @@ class Orchestrator:
             attached = self.context_path(round_no, role)
             return (
                 f"The attached file ({attached.name}) holds everything for this answer.\n"
-                f"Operator's verification command: {self.state['check']}\n"
+                f"Verification command: {self.check_text()}\n"
                 + {
                     "plan": "Answer with the plan, starting with the line ## Deliverable.",
                     "ideate-a": "Answer with your proposal alone.",
@@ -1077,7 +1084,7 @@ class Orchestrator:
                 )
             return (
                 f"Workspace: {self.workspace}\n"
-                f"Verification command (do not edit): {self.state['check']}\n"
+                f"Verification command (do not edit): {self.check_text()}\n"
                 f"Write your attempt check here, and nothing else outside the workspace: {check}\n"
                 f"{repro_line}"
                 f"{informed}"
@@ -1089,7 +1096,7 @@ class Orchestrator:
             return (
                 f"Workspace: {self.workspace}\n"
                 f"Task file: {self.run_dir / 'task.md'}\n"
-                f"Operator's verification command: {self.state['check']}\n"
+                f"Verification command: {self.check_text()}\n"
                 "Do not delegate to another agent."
             )
         if role == "cases":
@@ -1114,7 +1121,7 @@ class Orchestrator:
                 f"Contract: {contract}\n"
                 f"Write the reproduction here: {self.repro_path}\n"
                 f"Run directory (the only place you may write): {self.run_dir}\n"
-                f"Operator's verification command: {self.state['check']}\n"
+                f"Verification command: {self.check_text()}\n"
                 "Do not delegate to another agent."
             )
         if role == "audit":
@@ -1134,7 +1141,7 @@ class Orchestrator:
             f"Workspace: {self.workspace}\n"
             f"Task file: {self.run_dir / 'task.md'}\n"
             f"Contract (Deliverable, Scope, Done when): {contract}\n"
-            f"Check command (do not edit): {self.state['check']}\n"
+            f"Check command (do not edit): {self.check_text()}\n"
             f"{repro_line}"
             f"Run directory: {self.run_dir}\n"
             f"Round: {round_no}\n"
@@ -1150,7 +1157,12 @@ class Orchestrator:
         if role == "fix":
             return (
                 base
-                + f"Read {first / 'review.md'} (the review that failed the attempt), "
+                + (
+                    f"Read {first / 'review.md'} and {first / 'judge.md'} (the review passed the attempt; "
+                    "the judge failed it), "
+                    if self.state.get("direct_judge") == "FAIL"
+                    else f"Read {first / 'review.md'} (the review that failed the attempt), "
+                )
                 + f"{first / 'direct-check.log'}, {first / 'direct-scope.txt'}, and the changed files."
             )
         if role == "solve":
@@ -1695,10 +1707,29 @@ class Orchestrator:
             else self.check_timeout
         )
 
+    def check_text(self) -> str:
+        """The check as every role reads it: the command, or why there is none."""
+        if self.state.get("check"):
+            source = " (settled by the planner)" if self.state.get("check_source") == "planner" else ""
+            return f"{self.state['check']}{source}"
+        if self.state.get("check_kind") == "judge":
+            return "none: nothing can be run, so a fresh judge decides with the review"
+        return "none given: the planner settles one from the project, or the judge decides"
+
     def run_check(self, destination: Path, *, record: bool = True) -> dict[str, Any]:
         timeout_seconds = self.check_seconds()
         destination.parent.mkdir(parents=True, exist_ok=True)
         started = time.time()
+        if not self.state.get("check"):
+            # No command: the judge decides. `exit: None` is how evaluate()
+            # tells this apart from a command that ran.
+            atomic_text(destination, "check: no command to run; the judge decides\n")
+            result = {"exit": None, "timed_out": False, "seconds": 0.0, "at": utc_now(),
+                      "log": os.path.relpath(destination, self.run_dir)}
+            if record:
+                self.state["last_check"] = result
+                self.save()
+            return result
         log(f"  [check] {self.state['check']}")
         with destination.open("wb") as out:
             exit_code, timed_out = self.run_process(
@@ -1755,14 +1786,21 @@ class Orchestrator:
         """
         result = self.run_check(destination, record=False)
         text = destination.read_text(encoding="utf-8", errors="replace")
-        passed: bool | None = result["exit"] == 0
+        passed: bool | None = None if result["exit"] is None else result["exit"] == 0
         notes: list[str] = []
         baseline = self.state.get("baseline_check") or {}
+        # A check the planner chose was not the operator's promise that the
+        # tree passes it: like upstream, it counts only the failures a change
+        # adds. The operator's own command stays strict unless they allow it.
+        allow = (
+            self.state.get("baseline_failures") == "allow"
+            or self.state.get("check_source") == "planner"
+        )
         if (
-            not passed
-            and self.state.get("baseline_failures") == "allow"
+            passed is False
+            and allow
             and baseline
-            and baseline.get("exit") != 0
+            and baseline.get("exit") not in (None, 0)
         ):
             baseline_text = self.baseline_log_text()
             before = listed_failures(baseline_text)
@@ -1788,7 +1826,7 @@ class Orchestrator:
                     result["preexisting_failures"] = before
                     notes.append(
                         f"the check fails on the tree as found too ({len(before)} failing there); "
-                        "this change adds no failing test: it passes under --baseline-failures allow"
+                        "this change adds no failing test: it passes (only the failures a change adds count)"
                     )
             elif normalised_log(text) == normalised_log(baseline_text) and not touched:
                 passed = False
@@ -1992,7 +2030,9 @@ class Orchestrator:
     def stage_base(self) -> None:
         if self.stage("base"):
             return
-        info: dict[str, Any] = {"available": self.git.available}
+        info: dict[str, Any] = {"available": self.git.available, "shadow": self.git.shadow}
+        if self.git.shadow:
+            log(f"[team-solve] not a git repository: {state_home(self.workspace) / 'shadow.git'} tracks the run")
         if self.git.available:
             try:
                 snapshot = self.git.snapshot("base")
@@ -2007,7 +2047,7 @@ class Orchestrator:
                 self.warn(f"no git snapshot of the tree as found ({exc}); the keep net is off")
         else:
             self.warn(
-                "the workspace is not a git repository: one direct attempt, no snapshots, "
+                "no git available for the workspace: one direct attempt, no snapshots, "
                 "no keep net, no scope report, no replay of edited tests"
             )
         self.state["git"] = info
@@ -2048,11 +2088,14 @@ class Orchestrator:
         self.mark("plan", planned=bool(plan.strip()))
 
     def settle_contract(self, plan: str) -> None:
-        """The plan's Deliverable, Reproduce, Scope and Done when into contract.md.
+        """The plan's Deliverable, Check, Reproduce, Scope and Done when into contract.md.
 
         A section the planner left out is filled safely, so a run never stops
-        on its plan: the Scope from the paths the task names (else the whole
-        tree), Done when from the Prompt itself, no reproduction.
+        on its plan: the Check from the one the Prompt names, else the judge;
+        the Scope from the paths the task names (else the whole tree), Done
+        when from the Prompt itself, no reproduction. Two things only the
+        operator sets win over the planner: --check is the Check, and --until
+        is the first line of Done when, word for word (upstream settle.sh).
         """
         sections = markdown_sections(plan)
         filled: list[str] = []
@@ -2060,6 +2103,18 @@ class Orchestrator:
         if not deliverable:
             deliverable = "changes to this tree"
             filled.append("Deliverable")
+        # A run saved before prompt-only runs has a check and no source: the operator's.
+        check_source = self.state.get("check_source", "operator" if self.state.get("check") else "")
+        if check_source == "operator":
+            kind, command = "command", str(self.state["check"])
+        else:
+            kind, command = settled_check(sections.get("check", ""), self.state["task_text"])
+            if kind == "prompt":
+                kind = "command"
+                filled.append("Check")
+            elif kind == "judge" and not re.match(r"(?i)^\W*judge\b", sections.get("check", "").strip()):
+                filled.append("Check")
+            check_source = "planner" if kind == "command" else ""
         reproduce_text = sections.get("reproduce", "").strip()
         reproduce = bool(re.match(r"(?i)^`?yes\b", reproduce_text))
         if not reproduce_text:
@@ -2075,22 +2130,68 @@ class Orchestrator:
             scope = named or ["."]
             filled.append("Scope")
         done_when = sections.get("done when", "").strip()
-        if not done_when:
+        until = str(self.state.get("until") or "").strip()
+        if until:
+            rest = [line for line in done_when.splitlines() if line.strip() and until not in line]
+            done_when = "\n".join([f"- {until}"] + rest)
+        elif not done_when:
             done_when = "- (inferred) Everything the Prompt in task.md asks for, and nothing it does not."
             filled.append("Done when")
+        check_line = f"`{command}`" if kind == "command" else "judge (nothing here can check the work: a fresh judge decides)"
         contract = (
             "# Contract\n\n"
             "task.md is the Prompt. This contract is the planner's reading of it.\n\n"
             f"## Deliverable\n{deliverable}\n\n"
+            f"## Check\n{check_line}\n\n"
             f"## Reproduce\n{reproduce_text}\n\n"
             "## Scope\n" + "\n".join(f"`{path}`" for path in scope) + "\n\n"
             f"## Done when\n{done_when}\n"
         )
         atomic_text(self.run_dir / "contract.md", contract)
         self.state["contract"] = {"reproduce": reproduce, "scope": scope, "filled": filled}
+        self.state["check_kind"] = kind
+        self.state["check_source"] = check_source
+        if kind == "command":
+            self.state["check"] = command
+        log(f"[team-solve] check settled: {kind}" + (f" `{command}` ({check_source})" if command and kind == "command" else ""))
         if filled:
             log(f"[team-solve] contract: filled safely: {', '.join(filled)}")
         self.save()
+
+    def stage_settled_baseline(self) -> None:
+        """The planner's check on the tree as found, before any attempt runs.
+
+        The roles before this point change nothing (survey and plan are put
+        back), so this is the tree the run started from. A command the shell
+        cannot find or run (exit 127 or 126) can never pass: the planner chose
+        one this project does not have, and the judge decides instead.
+        """
+        if self.stage("settled-baseline"):
+            return
+        if self.state.get("check_source") != "planner" or self.state.get("baseline_check"):
+            self.mark("settled-baseline", ran=False)
+            return
+        self.set_phase("baseline", 1)
+        baseline = self.run_check(self.run_dir / "round-00" / "baseline-check.log")
+        if baseline["exit"] in (126, 127):
+            self.warn(
+                f"the planner's check `{self.state['check']}` cannot run here (exit {baseline['exit']}); "
+                "the judge decides instead"
+            )
+            self.state.update(check="", check_kind="judge", check_source="")
+            contract = self.contract_text()
+            if contract:
+                contract = re.sub(
+                    r"(?ms)^## Check\n.*?(?=^## )",
+                    "## Check\njudge (the planner's command cannot run here: a fresh judge decides)\n\n",
+                    contract,
+                )
+                atomic_text(self.run_dir / "contract.md", contract)
+            self.state.pop("last_check", None)
+        else:
+            self.state["baseline_check"] = baseline
+            log(f"[team-solve] baseline: the settled check exits {baseline['exit']} on the tree as found")
+        self.mark("settled-baseline", ran=True, exit=baseline["exit"])
 
     def stage_reproduce(self) -> None:
         """A check that fails until the Prompt's defect is gone, proven on the tree as found.
@@ -2428,11 +2529,11 @@ class Orchestrator:
             reason = str(exc)
         except (ValueError, TypeError) as exc:
             reason = f"router returned invalid JSON: {exc}"
-        profile = heuristic_profile(self.state["task_text"], self.state["check"])
+        profile = heuristic_profile(self.state["task_text"], self.state.get("check") or "")
         if self.state.get("multi_day") is None:
             self.state["multi_day"] = heuristic_multi_day(
                 self.state["task_text"],
-                self.state["check"],
+                self.state.get("check") or "",
             )
         self.state["resolved_profile"] = profile
         self.state["route_reason"] = f"fallback after {reason}"
@@ -2482,7 +2583,7 @@ class Orchestrator:
         """
         result: dict[str, Any] = {"edited": [], "broken": [], "verdict": None, "ok": True}
         base = self.base_snapshot()
-        if base is None:
+        if base is None or not self.state.get("check"):
             return result
         now = self.git.tree_now()
         edited = [
@@ -2657,11 +2758,18 @@ class Orchestrator:
         verdict = self.review(1, round_dir / "direct-check.log", round_dir / "direct-scope.txt", result)
         reviewed = "PASS" if verdict == "PASS" or (verdict is None and test0.get("check_passed") is True) else "FAIL"
         self.state["direct_review"] = verdict
+        undecided = test0.get("check_passed") is None
         if reviewed == "PASS":
-            if test0.get("check_passed") is None:
-                self.judge(1)
-            self.write_keep("kept: the direct attempt, untouched (the review passed it)")
-            return 1
+            if not undecided:
+                self.write_keep("kept: the direct attempt, untouched (the review passed it)")
+                return 1
+            # Nothing ran that could decide: the judge's word is the check.
+            judged = self.judge(1)
+            self.state["direct_judge"] = judged
+            if judged != "FAIL":
+                self.write_keep(f"kept: the direct attempt, untouched (the review passed it, judge {judged or 'none'})")
+                return 1
+            log("[team-solve] the judge failed the direct attempt; one repair follows")
         self.set_phase("fix", 2)
         (self.run_dir / "round-02").mkdir(parents=True, exist_ok=True)
         self.try_role(2, "fix")
@@ -2674,11 +2782,16 @@ class Orchestrator:
             verdict = verdict if verdict == "FAIL" else None
         proven = proven_by(fixed["passed"], verdict)
         repro_ok = self.repro_active() and fixed.get("repro_exit") == 0
+        # Where no command decides, the judge is what tells the two apart: it
+        # passed the repair, and the review or the judge failed the attempt.
+        judged_apart = undecided and fixed["passed"] is None and verdict == "PASS"
         self.save_candidate("fix")
-        if proven and repro_ok:
+        if proven and (repro_ok or judged_apart):
             self.write_keep(
-                "kept: the repair (check passes with the reproduction, judge "
-                f"{verdict or 'none'}; the direct attempt passed test-0, the review failed it)"
+                "kept: the repair ("
+                + ("check passes with the reproduction" if repro_ok else "nothing could be run; the judge passed it")
+                + f", judge {verdict or 'none'}; the direct attempt passed test-0, "
+                + ("the judge failed it)" if self.state.get("direct_judge") == "FAIL" else "the review failed it)")
             )
         else:
             self.restore_candidate("direct")
@@ -2737,7 +2850,18 @@ class Orchestrator:
             self.capture_diff(round_dir / "diff.txt")
             self.set_phase("triage", round_no)
             self.try_role(round_no, "triage")
-            self.review(round_no, round_dir / "check.log", round_dir / "scope.txt", check)
+            reviewed = self.review(round_no, round_dir / "check.log", round_dir / "scope.txt", check)
+            if check["passed"] is None and reviewed == "PASS" and self.has_changes():
+                # Nothing ran that could decide: a round the review passes goes
+                # to the judge, and a judged PASS is a proven state the keep
+                # net can put back if a later round breaks it.
+                if self.judge(round_no) == "PASS":
+                    passed = True
+                    self.save_candidate(f"round-{round_no:02d}")
+                    proven = self.state.setdefault("proven", [])
+                    if f"round-{round_no:02d}" not in proven:
+                        proven.append(f"round-{round_no:02d}")
+                    self.save()
             self.set_phase("manage", round_no)
             self.state.pop("next_task", None)
             manager = self.try_role(round_no, "manager")
@@ -2771,6 +2895,8 @@ class Orchestrator:
                 next_task = (
                     "Fix the failing verification command at its root cause, "
                     "or switch to a different approach from the proposals."
+                    if check["passed"] is False
+                    else "Address the required next action in the review."
                 )
                 self.state["next_task"] = next_task
                 self.save_tasks(
@@ -2887,9 +3013,14 @@ class Orchestrator:
             return 0 if self.state.get("status") == "solved" else 1
 
         self.stage_base()
+        if "check_source" not in self.state:
+            # A run saved before prompt-only runs had the operator's check.
+            self.state["check_source"] = "operator" if self.state.get("check") else ""
+            self.state["check_kind"] = "command" if self.state.get("check") else ""
+            self.save()
         baseline_path = self.run_dir / "round-00" / "baseline-check.log"
         baseline = self.state.get("baseline_check")
-        if not baseline:
+        if not baseline and self.state.get("check_source") == "operator":
             baseline = self.run_check(baseline_path)
             self.state["baseline_check"] = baseline
             self.save()
@@ -2897,7 +3028,12 @@ class Orchestrator:
         # With no goal the task is "make the check pass", and a passing check
         # is that. With a goal, a check that already passes proves nothing:
         # the reproduction stage writes one that fails until the work is done.
-        if baseline["exit"] == 0 and not self.state.get("improve") and not self.state.get("goal_given"):
+        if (
+            baseline
+            and baseline["exit"] == 0
+            and not self.state.get("improve")
+            and not self.state.get("goal_given")
+        ):
             self.state["resolved_profile"] = self.state["profile"] if self.state["profile"] != "auto" else "skipped"
             self.state["route_reason"] = "baseline passed; no routing task was started"
             self.finish("solved", "verification command already passed; no model work was needed")
@@ -2910,6 +3046,7 @@ class Orchestrator:
 
         self.stage_survey()
         self.stage_plan()
+        self.stage_settled_baseline()
         self.stage_reproduce()
         self.stage_fanout_inputs()
         self.stage_attempts()
@@ -2961,10 +3098,14 @@ class Orchestrator:
                 )
             if final_check.get("repro_exit") == 0:
                 summary += "; the reproduction passes"
+        elif solved and not self.state.get("check"):
+            summary = "judged, not checked: no command could check it; the independent judge passed the change"
         elif solved:
             summary = "the check could not decide; the independent judge passed the change"
         elif passed and verdict == "FAIL":
             summary = "verification command passed, but the independent judge failed the change (see judge.md)"
+        elif passed is None and not self.state.get("check"):
+            summary = f"judged, not checked: the independent judge did not pass the change ({verdict or 'no verdict'})"
         elif passed is None:
             summary = "the check could not decide and the judge did not pass the change"
         elif final_check.get("readonly_ok") is False:
@@ -3017,7 +3158,7 @@ class Orchestrator:
                 "# What the run changed since it started (a unified diff; new files in full)\n\n```diff\n"
                 + self.diff_since_base()
                 + "```\n\n# What the verification command printed\n\n"
-                + f"Command: `{self.state['check']}`\nStatus: {status} (exit {result.get('exit', '?')})\n\n```\n"
+                + f"Command: {self.check_text()}\nStatus: {status} (exit {result.get('exit', '?')})\n\n```\n"
                 + read_tail_chars(extra["check_log"], 60_000)
                 + "\n```\n\n# The scope report\n\n```\n"
                 + read_text(extra["scope_path"])
@@ -3032,6 +3173,20 @@ class Orchestrator:
                 + self.diff_since_base()
                 + "```\n"
             )
+            last = self.state.get("last_check") or {}
+            last_log = self.run_dir / str(last.get("log") or "")
+            if not self.state.get("check"):
+                parts.append(
+                    "# The check\n\nNothing here can be run to check this work: your verdict decides it.\n"
+                )
+            elif last.get("passed") is None and last_log.is_file():
+                parts.append(
+                    f"# The check could not decide\n\n`{self.state['check']}` fails on the tree as the run "
+                    "found it too, so its result says nothing about this change by itself. Read what it "
+                    "printed: a change that should make it pass and does not is a FAIL.\n\n```\n"
+                    + read_tail_chars(last_log, 20_000)
+                    + "\n```\n"
+                )
             if self.repro_active():
                 last = self.state.get("last_check") or {}
                 log_path = self.run_dir / str(last.get("log") or "")
@@ -3077,24 +3232,31 @@ class Orchestrator:
     def outline_text(self) -> str:
         """The project's shape for the planner, gathered in one pass."""
         baseline = self.state.get("baseline_check") or {}
-        parts = [
-            "# The operator's verification command\n\n"
-            f"`{self.state['check']}`\n\nOn the tree as found it exited {baseline.get('exit', '?')}; "
-            "the tail of what it printed:\n\n```\n"
-            + tail(self.run_dir / "round-00" / "baseline-check.log", 80)
-            + "\n```\n"
-        ]
+        if self.state.get("check"):
+            parts = [
+                "# The operator's verification command\n\n"
+                f"`{self.state['check']}`\n\nOn the tree as found it exited {baseline.get('exit', '?')}; "
+                "the tail of what it printed:\n\n```\n"
+                + tail(self.run_dir / "round-00" / "baseline-check.log", 80)
+                + "\n```\n"
+            ]
+        else:
+            parts = [
+                "# The verification command\n\n"
+                "None was given. Settle one under ## Check from this project (its tests, build or "
+                "linters, as the files below show), or write judge when nothing here can check the work.\n"
+            ]
         survey = self.run_dir / "survey.md"
         if survey.exists():
             parts.append(
                 "# The code paths the task goes through (survey.md); the Scope covers them\n\n"
                 + read_text(survey)
             )
-        files = project_files(self.workspace, self.git.available)
+        files = project_files(self.workspace, self.git.available and not self.git.shadow)
         parts.append("# The files of the project\n\n```\n" + "\n".join(files[:600]) + "\n```\n")
         if len(files) > 600:
             parts.append(f"({len(files) - 600} more files not listed)\n")
-        if self.git.available and self.git.head_sha():
+        if self.git.available and not self.git.shadow and self.git.head_sha():
             stat = run_text(["git", "log", "-1", "--stat", "--format=%h %s%n%n%b"], self.workspace)
             show = run_text(["git", "show", "--format=", "HEAD", "--", ".", *git_excludes()], self.workspace)
             parts.append(
@@ -3111,7 +3273,7 @@ class Orchestrator:
         """The files the Scope names, as they are now (a directory: its file list)."""
         parts: list[str] = []
         budget = 300_000
-        files = project_files(self.workspace, self.git.available)
+        files = project_files(self.workspace, self.git.available and not self.git.shadow)
         for entry in parse_scope(self.contract_text()):
             path = self.workspace / entry
             if entry != "." and path.is_file() and not sensitive_path(entry):
@@ -3423,6 +3585,41 @@ def parse_verdict(text: str) -> str | None:
     return match.group(1).upper() if match else None
 
 
+def prompt_check(prompt: str) -> str:
+    """A Check the Prompt names in so many words: "Check: <cmd> passes" or "exits 0"."""
+    for line in prompt.splitlines():
+        index = line.find("Check:")
+        if index < 0:
+            continue
+        rest = line[index + 6:].lstrip(" \t")
+        rest = rest[1:] if rest.startswith("`") else rest
+        match = re.search(r"`?[ \t]+(passes|exits 0)([^A-Za-z0-9_]|$)", rest)
+        if match:
+            command = rest[: match.start()].strip()
+            if command and "`" not in command:
+                return command
+    return ""
+
+
+def settled_check(section: str, prompt: str) -> tuple[str, str]:
+    """The planner's ## Check: ("command", cmd), ("judge", ""), or, when the
+    planner named neither, ("prompt", cmd) from the Prompt's own words, else
+    the judge. The word samples has no runner here, so it is the judge too.
+    """
+    text = section.strip()
+    first = re.sub(r"[^a-z]", "", (text.split() or [""])[0].lower())
+    ticked = re.search(r"`([^`]+)`", text)
+    command = ticked.group(1).strip() if ticked else ""
+    if first in ("judge", "samples") or command in ("judge", "samples"):
+        return "judge", ""
+    if command:
+        return "command", command
+    named = prompt_check(prompt)
+    if named:
+        return "prompt", named
+    return "judge", ""
+
+
 def proven_by(passed: bool | None, verdict: str | None) -> bool:
     """The one proof rule: the check passes and the judge did not fail it,
     or the check cannot decide and the judge passed it."""
@@ -3525,6 +3722,9 @@ def write_result_unlocked(run_dir: Path, workspace: Path, state: dict[str, Any])
         "multi_day": bool(state.get("multi_day")),
         "route_reason": state.get("route_reason"),
         "check": state.get("check"),
+        "check_kind": state.get("check_kind"),
+        "check_source": state.get("check_source"),
+        "until": state.get("until") or None,
         "baseline_check": state.get("baseline_check"),
         "last_check": state.get("last_check"),
         "final_check": state.get("final_check"),
@@ -3585,12 +3785,21 @@ def initial_config(args: argparse.Namespace, workspace: Path) -> dict[str, Any]:
         task_text = task_path.read_text(encoding="utf-8", errors="replace")
     elif args.goal:
         task_text = " ".join(args.goal).strip()
-    if not task_text:
-        goal_given = False
-        task_text = f"Make this verification command pass without weakening it:\n\n{args.check}"
-    check = args.check.strip()
-    if not check:
+    check = (args.check or "").strip()
+    if args.check is not None and not check:
         raise TeamSolveError("--check must not be empty")
+    until = (getattr(args, "until", None) or "").strip()
+    if getattr(args, "until", None) is not None and not until:
+        raise TeamSolveError("--until must not be empty")
+    if not task_text.strip():
+        if not check:
+            raise TeamSolveError(
+                'no task: give one ("what to do"), --task-file FILE, or a --check command to make pass'
+            )
+        goal_given = False
+        task_text = f"Make this verification command pass without weakening it:\n\n{check}"
+    if until:
+        task_text = task_text.rstrip("\n") + f"\n\n{UNTIL_LABEL} {until}\n"
     profile = args.profile or setting("TEAM_SOLVE_DEFAULT_PROFILE", "auto")
     if profile not in PROFILE_CHOICES:
         raise TeamSolveError(
@@ -3652,6 +3861,9 @@ def initial_config(args: argparse.Namespace, workspace: Path) -> dict[str, Any]:
         "task_sha256": hashlib.sha256(task_text.encode()).hexdigest(),
         "goal_given": goal_given,
         "check": check,
+        "check_source": "operator" if check else "",
+        "check_kind": "command" if check else "",
+        "until": until,
         "attempts": attempts,
         "fanout": fanout,
         "baseline_failures": baseline_failures,
@@ -3678,7 +3890,6 @@ def config_matches(state: dict[str, Any], config: dict[str, Any]) -> bool:
         "version",
         "workspace",
         "task_sha256",
-        "check",
         "profile",
         "max_rounds",
         "improve",
@@ -3687,7 +3898,14 @@ def config_matches(state: dict[str, Any], config: dict[str, Any]) -> bool:
         "fanout",
         "baseline_failures",
     )
-    return all(state.get(key) == config.get(key) for key in keys)
+    # The planner may have settled a check the operator did not give, so the
+    # operator's own --check is what a resume has to match.
+    operator = state.get("check") if state.get("check_source", "operator") == "operator" else ""
+    return (
+        all(state.get(key) == config.get(key) for key in keys)
+        and (operator or None) == (config.get("check") or None)
+        and (state.get("until") or None) == (config.get("until") or None)
+    )
 
 
 def write_task(run_dir: Path, task_text: str) -> None:
@@ -3784,6 +4002,10 @@ def cmd_resume(args: argparse.Namespace) -> int:
                 f"{state.get('version') or 1}) and has no snapshot of the tree as found; "
                 "start a new run with /team-solve run ... --fresh"
             )
+        if state.get("finished") and state.get("status") == "solved" and not state.get("check"):
+            # Judged, not checked: no command to rerun, and re-judging is a new run.
+            print_status(workspace, state)
+            return 0
         if state.get("finished") and state.get("status") == "solved":
             checker = Orchestrator(
                 workspace,
@@ -3844,6 +4066,14 @@ def print_status(workspace: Path, state: dict[str, Any]) -> None:
     profile = state.get("resolved_profile") or state.get("profile")
     print(f"profile   {profile}  {state.get('route_reason', '')}".rstrip())
     print(f"horizon   {'multi-day' if state.get('multi_day') else 'session'}")
+    kind = state.get("check_kind") or ("command" if state.get("check") else "unsettled")
+    how = {
+        "command": f"command `{state.get('check')}` ({state.get('check_source') or 'operator'})",
+        "judge": "the judge (judged, not checked: no command could check it)",
+    }.get(kind, "not settled yet (the planner settles a command, or the judge)")
+    print(f"check by  {how}")
+    if state.get("until"):
+        print(f"until     {state['until']}")
     tasks = state.get("tasks") or []
     if tasks:
         done = sum(
@@ -4047,7 +4277,10 @@ def cmd_check(args: argparse.Namespace) -> int:
         run_dir, state = existing
         check = args.check or state.get("check")
         if not check:
-            raise TeamSolveError("the saved run has no check command")
+            judge = state.get("judge") or {}
+            verdict = judge.get("verdict") or "none"
+            print(f"no command to run: the run is judged, and the last judge said {verdict}")
+            return 0 if verdict == "PASS" and state.get("status") == "solved" else 1
         effective_state = dict(state)
         effective_state["check"] = check
         orchestrator = Orchestrator(
@@ -4204,7 +4437,7 @@ def cmd_preview(args: argparse.Namespace) -> int:
     profile = args.profile
     print(f"backend   {backend}")
     print(f"profile   {profile}")
-    print(f"check     {args.check}")
+    print(f"check     {args.check or 'settled by the planner (a command, or the judge)'}")
     print("")
     profiles = (
         [profile]
@@ -4256,8 +4489,13 @@ def cmd_help(_args: argparse.Namespace) -> int:
 
 
 COMMAND_HELP = """\
-/team-solve run [goal words] --check "COMMAND" [options]
-    Start or resume a durable, command-checked Anthropic team run.
+/team-solve run "what to do" [--until "end condition"] [--check "COMMAND"] [options]
+    Start or resume a durable Anthropic team run.
+    --check COMMAND         the verification command (exit 0 = right). Without
+                            one the planner settles one from the project, or a
+                            fresh judge decides when nothing can be run
+    --until SENTENCE        your end condition in plain words: binding for the
+                            review and the judge, first line of Done when
     --task-file FILE        use a statement file instead of inline goal words
     --profile PROFILE       auto, coding, everyday, research, writing, general, high-volume
     --rounds N              maximum repair rounds (default 10)
@@ -4289,14 +4527,15 @@ COMMAND_HELP = """\
 /team-solve stop
     Stop the detached run and its active pi/check child process.
 
-/team-solve preview --check "COMMAND" [--profile PROFILE] [--multi-day]
+/team-solve preview [--check "COMMAND"] [--profile PROFILE] [--multi-day]
     Print the model/role allocation without making a model call.
 
-Ground truth is always the verification command, run beside a reproduction
-when the task describes a defect. A model cannot mark a failing check as done;
-the independent judge can fail a passing one. The run never ends on a tree
-worse than one the check already passed. Runs continue after leaving pi; use
-status/resume/stop here.
+Ground truth is the verification command when there is one, run beside a
+reproduction when the task describes a defect. A model cannot mark a failing
+check as done; the independent judge can fail a passing one. With no command,
+the review and a fresh judge must both pass the work, and status says "judged,
+not checked". The run never ends on a tree worse than one already proven.
+Runs continue after leaving pi; use status/resume/stop here.
 """
 
 
@@ -4336,7 +4575,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     preview = sub.add_parser("preview", help="show model allocation")
     preview.add_argument("--profile", choices=PROFILE_CHOICES, default="auto")
-    preview.add_argument("--check", default='<verification command>')
+    preview.add_argument("--check", default="")
     preview.add_argument(
         "--multi-day",
         action=argparse.BooleanOptionalAction,
@@ -4352,7 +4591,11 @@ def build_parser() -> argparse.ArgumentParser:
 def add_run_options(parser: argparse.ArgumentParser, *, resume: bool) -> None:
     parser.add_argument("--dir", default=".")
     parser.add_argument("--task-file")
-    parser.add_argument("--check", required=not resume)
+    parser.add_argument(
+        "--check",
+        help="the verification command (optional: without one the planner settles one, or the judge decides)",
+    )
+    parser.add_argument("--until", help="the end condition in plain words; the run is done only when it holds")
     parser.add_argument("--profile", choices=PROFILE_CHOICES)
     parser.add_argument("--rounds", type=int)
     parser.add_argument("--max-hours", type=float)

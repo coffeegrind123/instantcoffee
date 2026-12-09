@@ -10,8 +10,8 @@ guardrail proxy, driven by the [pi](https://pi.dev) coding agent. The optional
 session model, Haiku for subagents, and Fable as the planning advisor. Local
 pins remain in `versions.lock`; both backends share the core extensions,
 orchestrator, browser, loop, persona, and observability. Anthropic mode adds
-`/team-solve`, a durable multi-model workflow evaluated only by a verification
-command.
+`/team-solve`, a durable multi-model workflow that drives a task to done: a
+verification command decides when there is one, a fresh judge when there is not.
 
 The interesting part is not that a 27B model fits in 24 GiB — it is what it takes
 to make it *pleasant*. Speculative decoding so it types fast enough to wait for.
@@ -84,8 +84,8 @@ documented for.
 Anthropic mode needs an Anthropic API key and network access, but none of the
 GPU, model-download, or forge requirements above.
 
-`/team-solve` additionally needs `python3`. Git is optional, but without it a
-run gets one direct attempt, no snapshots, and no keep net.
+`/team-solve` additionally needs `python3` and the `git` binary; the workspace
+itself need not be a git repository (a shadow repository tracks the run).
 
 ## Two backends
 
@@ -115,21 +115,25 @@ printf 'ANTHROPIC_API_KEY=sk-ant-...\n' >> .env.local
 `/anthropic status` reports whether the key and seats are configured.
 `/stack status` reports the active backend; `/stack env` redacts credentials.
 
-Anthropic mode also loads `/team-solve`, a durable command-checked team of
-fresh Claude roles. It starts with three plain single-call attempts and spends
-the team only when the best of them does not pass. The default coding allocation
-uses Fable for planning, management, audit, and the independent judge; Opus for
-the attempts, implementation, and repair; Sonnet for independent ideation and
-review; and Haiku for routing and triage:
+Anthropic mode also loads `/team-solve`, a durable team of fresh Claude roles.
+It starts with three plain single-call attempts and spends the team only when
+the best of them does not pass. The default coding allocation uses Fable for
+planning, management, audit, and the independent judge; Opus for the attempts,
+implementation, and repair; Sonnet for independent ideation and review; and
+Haiku for routing and triage:
 
 ```text
 /team-solve run "Fix the failing suite" --check "pytest -q"
+/team-solve run "Write docs/branching.md" --until "it names the feature/ prefix"
 /team-solve status
 ```
 
-The verification command decides completion, beside a reproduction when the
-task describes a defect. The run never ends on a tree worse than one the check
-already passed, and the default 72-hour budget supports multi-day work. See
+A verification command decides completion when there is one, beside a
+reproduction when the task describes a defect. Give none and the planner
+settles one from the project; with nothing to run, the review and a fresh judge
+must both pass the work. `--until "sentence"` makes your own end condition
+binding. The run never ends on a tree worse than one already proven, and the
+default 72-hour budget supports multi-day work. See
 [docs/team-solve.md](docs/team-solve.md).
 
 ## Quick start

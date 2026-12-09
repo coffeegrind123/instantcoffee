@@ -17,7 +17,7 @@ docs/                   public documentation, split out of the README 2026-08-25
   modes.md              the regimes and window tiers, their models, every sampler value
   pi.md                 /stack, /loop, subagents, /prinny, provider config
   anthropic.md          hosted Anthropic mode, cache policy, team solve, return path
-  team-solve.md         durable command-checked team workflow and Claude role allocation
+  team-solve.md         durable team workflow (command- or judge-checked) and Claude role allocation
   context-budget.md     MCP as a CLI, filtered bash output, the browser
   reasoning.md          REASONING_EFFORT and thinking language
   quants.md             what fits in 24 GiB and what each step down costs

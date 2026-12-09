@@ -70,17 +70,54 @@ class Change:
     path: str
 
 
-class GitWorkspace:
-    """The workspace as git sees it, or `available == False` outside git."""
+# Written to a shadow repository's info/exclude: build output and dependency
+# trees a plain folder has no .gitignore to keep out of every snapshot.
+SHADOW_EXCLUDES = (
+    ".team-solve/",
+    "__pycache__/",
+    "node_modules/",
+    ".venv/",
+    "venv/",
+    "target/",
+    ".mypy_cache/",
+    ".pytest_cache/",
+    "*.pyc",
+)
 
-    def __init__(self, workspace: Path, excludes: list[str], run_id: str):
+
+class GitWorkspace:
+    """The workspace as git sees it.
+
+    Outside a git repository, `shadow_dir` (in the run's state directory)
+    becomes a bare repository with the workspace as its work tree, so a plain
+    folder gets the same snapshots, diffs, scope report and keep net. The
+    project never sees it: nothing is written into the workspace but the state
+    directory, which every pathspec excludes. Without `shadow_dir`,
+    `available` is False outside git.
+    """
+
+    def __init__(self, workspace: Path, excludes: list[str], run_id: str, shadow_dir: Path | None = None):
         self.workspace = workspace
         self.excludes = excludes
         self.run_id = run_id
         self.top: Path | None = None
+        self.shadow = False
+        self.env: dict[str, str] = {}
         probe = self._raw(["rev-parse", "--show-toplevel"], cwd=workspace, check=False)
         if probe.returncode == 0 and probe.stdout.strip():
             self.top = Path(probe.stdout.strip())
+        elif shadow_dir is not None and workspace.is_dir():
+            self._init_shadow(shadow_dir)
+
+    def _init_shadow(self, shadow_dir: Path) -> None:
+        if not (shadow_dir / "HEAD").exists():
+            shadow_dir.parent.mkdir(parents=True, exist_ok=True)
+            self._raw(["init", "-q", "--bare", str(shadow_dir)], cwd=shadow_dir.parent)
+            with (shadow_dir / "info" / "exclude").open("a", encoding="utf-8") as handle:
+                handle.write("\n".join(SHADOW_EXCLUDES) + "\n")
+        self.env = {"GIT_DIR": str(shadow_dir), "GIT_WORK_TREE": str(self.workspace)}
+        self.shadow = True
+        self.top = self.workspace
 
     @property
     def available(self) -> bool:
@@ -97,10 +134,12 @@ class GitWorkspace:
         text: bool = True,
     ) -> subprocess.CompletedProcess:
         try:
+            base = {key: value for key, value in os.environ.items()
+                    if key not in ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE")}
             result = subprocess.run(
                 ["git", *args],
                 cwd=cwd,
-                env={**os.environ, **(env or {})},
+                env={**base, **self.env, **(env or {})},
                 input=data if not text else (data.decode() if data is not None else None),
                 capture_output=True,
                 text=text,

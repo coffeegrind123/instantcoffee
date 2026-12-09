@@ -103,7 +103,7 @@ Switching backend rewrites the mode and provider configuration; provider
 selection is launch-time, so relaunch pi to activate it.
 
 In Anthropic mode the launcher also loads `/team-solve`, the durable
-command-checked team workflow documented in
+team workflow (checked by a command, or by a judge when none can run) documented in
 **[team-solve.md](team-solve.md)**. It is absent in local mode and can be
 disabled with `TEAM_SOLVE_ENABLED=0`.
 

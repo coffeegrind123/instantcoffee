@@ -10,6 +10,22 @@ For the reasoning behind a change rather than the fact of it, see
 
 ---
 
+**Team solve takes a task without a command (2026-12-09).** `/team-solve run
+"what to do"` no longer needs `--check`. The planner settles a Check from the
+project, else the one the prompt names ("Check: go test ./x/ passes."), else
+a fresh judge decides when nothing can be run; status then says "judged, not
+checked". `--until "sentence"` makes your own end condition binding: it is the
+first line of Done when, and the review and the judge fail while it does not
+hold. A check the planner settles runs once on the tree as found before any
+attempt, counts only the failures a change adds, and falls back to the judge
+when the shell cannot run it (exit 126/127). With no command, the judge decides
+the direct attempt, a judged FAIL gets one repair, and each team round the
+review passes goes to the judge so a judged state is kept like a checked one.
+Outside git, a shadow repository in `.team-solve/shadow.git` tracks the run, so
+a plain folder gets all the attempts, snapshots, Scope report and keep net.
+First written on 2026-11-07 against the earlier port (8f03541); this merges it
+into the Dec 1 port.
+
 **Team solve: direct attempts, reproduction, judge, and the keep net (2026-12-01).**
 Ported from Memdoor's built-in team-solve and team-solve-fanout (Nov 3-14),
 which our port predated. A run now:
