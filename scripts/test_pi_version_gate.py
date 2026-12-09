@@ -90,7 +90,10 @@ class LaunchFlags(unittest.TestCase):
             with open(os.path.join(agent, "settings.json"), "w") as fh:
                 json.dump({"packages": ["npm:pi-mcp-adapter@2.26.0", "npm:something-else@1.0.0"]}, fh)
             env = dict(os.environ)
+            # The backend and orchestrator pinned: these are the local launcher's
+            # flags, and the tracked .env may hold either mode's values.
             env.update({"PATH": f"{bindir}:{os.environ['PATH']}", "PI_CODING_AGENT_DIR": agent,
+                        "STACK_BACKEND": "local", "ORCHESTRATOR": "0",
                         "BROWSER_MCP_ENABLED": "1", "BROWSER_MCP_NATIVE": "1", "BROWSER_MCP_AUTOUP": "0"})
             proc = subprocess.run([PI_LOCAL, "--print-only"], capture_output=True, text=True,
                                   env=env, timeout=120, stdin=subprocess.DEVNULL)
@@ -149,7 +152,10 @@ class PrintOnlyHasNoSideEffects(unittest.TestCase):
             bindir = fake_pi(os.path.join(td, "pi"), "1.4.0")
             agent = os.path.join(td, "agent")
             env = dict(os.environ)
+            # The backend and orchestrator pinned: these are the local launcher's
+            # flags, and the tracked .env may hold either mode's values.
             env.update({"PATH": f"{bindir}:{os.environ['PATH']}", "PI_CODING_AGENT_DIR": agent,
+                        "STACK_BACKEND": "local", "ORCHESTRATOR": "0",
                         "BROWSER_MCP_ENABLED": "1", "BROWSER_MCP_NATIVE": "1", "BROWSER_MCP_AUTOUP": "1",
                         "PI_AUTO_UPDATE": "0"})
             args = [os.path.join(mirror, "scripts", "pi-local.sh"), "--print-only"]

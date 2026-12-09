@@ -124,6 +124,10 @@ exit 0
             "ANTHROPIC_MODEL": "claude-main-test",
             "ANTHROPIC_SUBAGENT_MODEL": "claude-child-test",
             "ANTHROPIC_ADVISOR_MODEL": "claude-advisor-test",
+            # The orchestrator seats as `mode.sh anthropic` writes them. Pinned
+            # here so the tracked .env's mode (either backend) never leaks in.
+            "SUBAGENT_MODEL": "anthropic/claude-child-test",
+            "ADVISOR_MODEL": "anthropic/claude-advisor-test",
             "PI_CONTEXT_WINDOW": "1000000",
             "PI_CACHE_WARMING": "idle",
             "PI_CACHE_RETENTION": "long",
