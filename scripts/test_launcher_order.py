@@ -446,7 +446,7 @@ exit 0
 
     def test_container_print_only_forwards_the_key_name_not_its_value(self) -> None:
         result = subprocess.run(
-            [str(PI_CONTAINER), "--print-only"],
+            [str(PI_CONTAINER), "-C", "/home/piuser", "--print-only"],
             cwd=REPO,
             env=self.env("anthropic"),
             text=True,
@@ -460,7 +460,7 @@ exit 0
 
     def test_container_prompt_cannot_inject_control_flags_after_print_mode(self) -> None:
         result = subprocess.run(
-            [str(PI_CONTAINER), "--print-only", "-p", "--stop"],
+            [str(PI_CONTAINER), "-C", "/home/piuser", "--print-only", "-p", "--stop"],
             cwd=REPO,
             env=self.env("anthropic"),
             text=True,
@@ -476,7 +476,7 @@ exit 0
 
     def test_container_double_dash_ends_control_parsing(self) -> None:
         result = subprocess.run(
-            [str(PI_CONTAINER), "--print-only", "--", "--stop"],
+            [str(PI_CONTAINER), "-C", "/home/piuser", "--print-only", "--", "--stop"],
             cwd=REPO,
             env=self.env("anthropic"),
             text=True,
@@ -489,6 +489,39 @@ exit 0
             any(" stop" in line or "stop " in line for line in self.read_log(self.docker_log)),
             self.read_log(self.docker_log),
         )
+
+    def test_container_refuses_a_directory_it_cannot_see(self) -> None:
+        # 2026-12-09: launched from an unmounted directory, the session used to
+        # start in the container home, and /team-solve took all of it as its
+        # workspace. Now the launch stops and names the fixes.
+        outside = self.root / "not-mounted"
+        outside.mkdir()
+        result = subprocess.run(
+            [str(PI_CONTAINER), "--print-only"],
+            cwd=outside,
+            env=self.env("anthropic"),
+            text=True,
+            capture_output=True,
+            timeout=30,
+        )
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn("is not mounted into the container", result.stderr)
+        self.assertIn("pi-local.sh", result.stderr)
+        self.assertNotIn("docker exec -it", result.stdout)
+
+    def test_container_maps_home_to_its_home(self) -> None:
+        home = self.root / "home"
+        home.mkdir(exist_ok=True)
+        result = subprocess.run(
+            [str(PI_CONTAINER), "--print-only"],
+            cwd=home,
+            env=self.env("anthropic"),
+            text=True,
+            capture_output=True,
+            timeout=30,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("-w /home/piuser ", result.stdout)
 
 
 if __name__ == "__main__":

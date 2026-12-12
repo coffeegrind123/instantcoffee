@@ -505,15 +505,22 @@ resolve_workdir() {
     fi
   fi
 
-  # Loud, and with the fix in it. A one-line "not visible" is how you end up in
-  # a session that runs perfectly against the wrong — empty — directory.
-  warn "${PWD} is not mounted into the container, so pi cannot see it."
-  warn "Starting in ${CHOME} instead, which holds:"
-  docker exec "$NAME" sh -c "ls -1 '${CHOME}' 2>/dev/null | head -8 | sed 's/^/       /'" >&2 || true
-  warn "To work on ${PWD}, mount it — in .env.local, and using the host path:"
-  warn "    PI_CONTAINER_EXTRA_ARGS=-v <host path>:${CHOME}/$(basename "$PWD")"
-  warn "then ./scripts/pi-container.sh --recreate. Or pass -C <dir> for somewhere it can already see."
-  printf '%s' "$CHOME"
+  # Home for home: the one directory that always has an equivalent.
+  if [[ "$PWD" == "$HOME" ]]; then
+    printf '%s' "$CHOME"; return 0
+  fi
+
+  # A refusal, not a fallback. Falling back to ${CHOME} used to start the
+  # session there with a warning, and on 2026-12-09 a /team-solve run launched
+  # from an unmounted ~/dsa2 took the whole container home as its workspace and
+  # rewrote vendor/pi-loop-mode in the stack's own checkout instead.
+  die "${PWD} is not mounted into the container, so pi cannot see it.
+     The container's home (${CHOME}) holds:
+$(docker exec "$NAME" sh -c "ls -1 '${CHOME}' 2>/dev/null | head -8 | sed 's/^/       /'" 2>/dev/null || true)
+     To work on ${PWD}: mount it, in .env.local and using the host path,
+         PI_CONTAINER_EXTRA_ARGS=-v <host path>:${CHOME}/$(basename "$PWD")
+     then ./scripts/pi-container.sh --recreate; or run ./scripts/pi-local.sh
+     here instead; or pass -C <dir> for a directory the container can see."
 }
 
 # env_forward_args forwards keys by name, never by value. Exporting the hosted
