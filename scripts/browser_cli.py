@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Drive a long-lived Zendriver MCP browser server from the shell.
+"""Drive a long-lived zendriver-mcp-next browser server from the shell.
 
 Called through ./scripts/browser.sh, which resolves the .env knobs first. See
 skills/browser/SKILL.md for the loop this is meant to be used with.
@@ -30,6 +30,7 @@ import argparse
 import json
 import os
 import re
+import shutil
 import signal
 import subprocess
 import sys
@@ -49,7 +50,26 @@ HOST = os.environ.get("BROWSER_MCP_HOST") or "127.0.0.1"
 PORT = int(os.environ.get("BROWSER_MCP_PORT") or "8931")
 PATH = os.environ.get("BROWSER_MCP_PATH") or "/mcp"
 URL = f"http://{HOST}:{PORT}{PATH}"
-SERVER_DIR = os.environ.get("ZENDRIVER_MCP_DIR") or "/opt/zendriver-mcp"
+# The zendriver-mcp-next command, from its own venv (it runs on the 2.x MCP
+# SDK). The pi image installs it at the first candidate; a host install made
+# for Claude Code is the second.
+SERVER_CANDIDATES = (
+    "/opt/zendriver-mcp-next/bin/zendriver-mcp",
+    "/opt/mcp/zendriver-mcp-next/bin/zendriver-mcp",
+)
+
+
+def server_bin() -> str:
+    given = os.environ.get("ZENDRIVER_MCP_BIN")
+    if given:
+        return given
+    for candidate in SERVER_CANDIDATES:
+        if os.access(candidate, os.X_OK):
+            return candidate
+    return shutil.which("zendriver-mcp") or SERVER_CANDIDATES[0]
+
+
+SERVER_BIN = server_bin()
 PYTHON = os.environ.get("BROWSER_MCP_PYTHON") or sys.executable or "python3"
 DISPLAY = os.environ.get("BROWSER_MCP_DISPLAY") or ""
 STATE_DIR = os.environ.get("BROWSER_MCP_STATE_DIR") or os.path.expanduser(
@@ -78,9 +98,10 @@ WARM = (os.environ.get("BROWSER_MCP_WARM") or "1") == "1"
 PID_FILE = os.path.join(STATE_DIR, f"server-{PORT}.pid")
 LOG_FILE = os.path.join(STATE_DIR, f"server-{PORT}.log")
 
-# Zendriver's own guard text, matched so an "I forgot to open a browser" error
-# can be recovered from instead of returned to the model as a failure.
-NO_BROWSER = "Browser not started"
+# zendriver-mcp-next's stable code for "no browser open", carried in
+# structuredContent.code, so that error can be recovered from instead of
+# returned to the model as a failure.
+NO_BROWSER_CODE = "browser_not_started"
 
 
 def err(msg: str) -> None:
@@ -361,12 +382,12 @@ def start_server(quiet: bool = False) -> None:
         warm_browser(quiet)
         return
 
-    run_py = os.path.join(SERVER_DIR, "run.py")
-    if not os.path.isfile(run_py):
+    if not os.access(SERVER_BIN, os.X_OK):
         die(
-            f"no Zendriver MCP checkout at {SERVER_DIR} (expected {run_py}).\n"
-            "     Clone it and point ZENDRIVER_MCP_DIR at it:\n"
-            "       git clone https://github.com/coffeegrind123/Zendriver-MCP-fork.git"
+            f"no zendriver-mcp-next at {SERVER_BIN}.\n"
+            "     Install it and point ZENDRIVER_MCP_BIN at its zendriver-mcp command:\n"
+            "       uv venv /opt/zendriver-mcp-next && uv pip install --python /opt/zendriver-mcp-next/bin/python \\\n"
+            "         'zendriver-mcp-next @ git+https://github.com/coffeegrind123/zendriver-mcp-next'"
         )
 
     env = dict(os.environ)
@@ -375,12 +396,12 @@ def start_server(quiet: bool = False) -> None:
     # fails deep inside zendriver with an error that does not name the cause.
     if DISPLAY:
         env["DISPLAY"] = DISPLAY
-    # The full tool surface is deliberate. The server's search gateway exists to
-    # shrink an MCP *schema* surface for a client that loads schemas; pi loads
-    # none, and this CLI is already lazy (--search, then one --help). Turning the
-    # gateway on here would only add a call_tool indirection hop and hide 88
-    # tools behind a search that the CLI does better.
-    env.pop("ZENDRIVER_MCP_GATEWAY", None)
+    # The full tool surface is deliberate. The server's catalog surface exists to
+    # shrink an MCP *schema* surface for a client that loads schemas; pi's
+    # codemode indexes every tool itself, and this CLI is already lazy
+    # (--search, then one --help). The catalog would only add a call_tool hop
+    # and hide ~95 tools behind a search that both do better.
+    env["ZENDRIVER_MCP_SURFACE"] = "full"
     # Open Chrome on the first tool that needs it, in the SERVER rather than in
     # this client, so every client gets it — the CLI, and pi's MCP adapter, which
     # would otherwise have to carry start_browser's 2.3 KB schema (~570 tokens,
@@ -397,7 +418,7 @@ def start_server(quiet: bool = False) -> None:
     # to read a web page, not to notice that a service needs restarting.
     proc = subprocess.Popen(
         [PYTHON, os.path.abspath(__file__), "supervise"],
-        cwd=SERVER_DIR,
+        cwd=STATE_DIR,
         env=env,
         stdin=subprocess.DEVNULL,
         stdout=log,
@@ -463,10 +484,8 @@ def supervise() -> "None":
     Spawned detached by start_server(); this process is what PID_FILE names, so
     stopping it stops the server with it.
     """
-    run_py = os.path.join(SERVER_DIR, "run.py")
     argv = [
-        PYTHON,
-        run_py,
+        SERVER_BIN,
         "--transport",
         "streamable-http",
         "--host",
@@ -516,7 +535,7 @@ def supervise() -> "None":
     while True:
         # Its own process group, so reap_group() can take Chrome with it.
         child = subprocess.Popen(
-            argv, cwd=SERVER_DIR, stdin=subprocess.DEVNULL, start_new_session=True
+            argv, cwd=STATE_DIR, stdin=subprocess.DEVNULL, start_new_session=True
         )
         # Watch CHROME, not just the server. The server exiting is the easy case
         # and the one this supervisor was written for; the case that actually
@@ -995,7 +1014,12 @@ def main(argv: list[str]) -> int:
     # One retry after opening a browser: on a fresh server every tool but
     # start_browser fails this way, and the recovery is unambiguous.
     body = text_of(result)
-    if result.get("isError") and NO_BROWSER in body and name != "start_browser" and AUTOSTART:
+    if (
+        result.get("isError")
+        and (result.get("structuredContent") or {}).get("code") == NO_BROWSER_CODE
+        and name != "start_browser"
+        and AUTOSTART
+    ):
         err("==> no browser open; calling start_browser first")
         start = call_tool("start_browser", {})
         if start.get("isError"):

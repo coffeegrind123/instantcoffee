@@ -18,7 +18,7 @@
  *   adapter (5 native + mcp + mcpScript)          14,394
  *   this    (5 direct + codemode)                 13,273
  *
- * The other 93 tools have `codemode` exposure: a script finds them with
+ * The other 115 tools have `codemode` exposure: a script finds them with
  * searchTools() and calls them as tools.mcp__browser__<tool>(args), which is the
  * adapter's `mcp` proxy and its `mcpScript` batching in one tool. The declared
  * tool list never changes mid-session.

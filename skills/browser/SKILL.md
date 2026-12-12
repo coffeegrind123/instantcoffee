@@ -1,7 +1,7 @@
 ---
 name: browser
 description: Drive a real Chrome from the shell with ./scripts/browser.sh — open pages, read them as text, click, type, fill forms, read cookies and network logs, and get past bot protection. Use when a task needs a live web page rather than a file — reading a URL the user gave you, checking whether a site or endpoint works, scraping content, logging in, or testing a page you just changed. Also use when the user says browser, Chrome, web page, URL, scrape, or "look at this site".
-compatibility: Needs python3 and a Zendriver MCP checkout (ZENDRIVER_MCP_DIR in .env). The server starts itself on first use and keeps running until you stop it.
+compatibility: Needs python3 and zendriver-mcp-next (ZENDRIVER_MCP_BIN in .env; the pi image has it). The server starts itself on first use and keeps running until you stop it.
 ---
 
 # A browser, from the shell
@@ -29,7 +29,7 @@ You are a text model. **You cannot see screenshots.** Read pages with
 is element **3**, a link labelled "Sign in", in the header. Every tool that takes a
 `--selector` accepts that number as well as a CSS selector.
 
-There are 98 tools. Find the rest when you need them:
+There are 120 tools. Find the rest when you need them:
 
 ```bash
 ./scripts/browser.sh --search cookie      # tools whose name or purpose matches
@@ -40,8 +40,10 @@ There are 98 tools. Find the rest when you need them:
 Beyond the loop above, there are tools for tabs, forms, cookies and localStorage,
 network and console logs, request blocking and mocking, waiting for a request,
 JS execution, geolocation/timezone/user-agent overrides, human-like typing and
-mouse movement, accessibility snapshots, and Cloudflare challenges. Search before
-assuming something is missing.
+mouse movement, accessibility snapshots, dialogs, downloads, PDFs, Lighthouse,
+traces, screencasts, and Cloudflare challenges. Cookies are `read_page_cookies`,
+`list_all_cookies` and `write_cookie`; a whole login is `save_session` /
+`load_session`. Search before assuming something is missing.
 
 ## Keeping output small
 
@@ -79,7 +81,11 @@ A web page is the single easiest way to burn this session's whole context.
 ## When something fails
 
 - **`no tool named 'x'`** — the message lists near names; or `--search <word>`.
-- **`Browser not started`** or a connection error — handled automatically: the
+- **Every error names a `code` and a `hint`.** The hint says what to do next:
+  follow it rather than retrying the same call. `stale_id` means the page changed
+  (read the tree again); `element_obscured` names what covers the element;
+  `dialog_open` means an alert is blocking the tab (`handle_dialog`).
+- **`browser_not_started`** or a connection error — handled automatically: the
   browser is opened (or replaced) and the call retried. If the same error comes
   back twice, report it and move on.
 - **Calls stop returning at all, and `./scripts/browser.sh status` says

@@ -190,11 +190,14 @@ The model can drive a real Chrome — open pages, read them, click, type, fill
 forms, read cookies and network logs, get past bot protection. **On by default**;
 nothing runs until a tool is called.
 
-Underneath is [Zendriver-MCP-fork](https://github.com/coffeegrind123/Zendriver-MCP-fork)
-— CDP rather than WebDriver, so it is not detected as automation — running as a
-**long-lived HTTP server** that `./scripts/browser.sh` starts, health-checks and
-stops. `ZENDRIVER_MCP_DIR` points at the checkout; it is not vendored, because it
-pulls zendriver and a Chrome.
+Underneath is [zendriver-mcp-next](https://github.com/coffeegrind123/zendriver-mcp-next)
+(replaced Zendriver-MCP-fork 2026-12-09) — CDP rather than WebDriver, so it is
+not detected as automation — running as a **long-lived HTTP server** that
+`./scripts/browser.sh` starts, health-checks and stops, with its full surface
+(`ZENDRIVER_MCP_SURFACE=full`, 120 tools) so pi's codemode indexes every tool.
+`ZENDRIVER_MCP_BIN` names its `zendriver-mcp` command; it is not vendored,
+because it pulls zendriver and a Chrome. The measurements below were taken on
+the fork's 98 tools.
 
 **That process ownership is the fixed point of the design.** The server is not
 something pi spawns: it outlives any one session, survives `/clear`, is shared
@@ -405,7 +408,7 @@ the supervisor together.
 | `BROWSER_MCP_ENABLED` | `1` | Offer the browser at all (loads one of the two skills) |
 | `BROWSER_MCP_NATIVE` | `1` | Native tools via pi's built-in MCP; `0` falls back to the CLI |
 | `BROWSER_MCP_AUTOUP` | `1` | Start the server at launch in native mode (no Chrome yet) |
-| `ZENDRIVER_MCP_DIR` | `/opt/zendriver-mcp` | The Zendriver-MCP checkout to run |
+| `ZENDRIVER_MCP_BIN` | empty: `/opt/zendriver-mcp-next/bin/zendriver-mcp`, then `/opt/mcp/…`, then PATH | The zendriver-mcp-next command to run |
 | `BROWSER_MCP_HOST` / `_PORT` | `127.0.0.1` / `8931` | Where the server listens; `browser-mcp.ts` builds the URL from both |
 | `BROWSER_MCP_DISPLAY` | `:99` | X display for Chrome; empty inherits `DISPLAY` |
 | `BROWSER_MCP_AUTOSTART` | `1` | Let a tool call start the server, and the server open Chrome |

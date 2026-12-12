@@ -1,7 +1,7 @@
 ---
 name: browser-tools
 description: Drive a real Chrome with the mcp__browser__* tools — open pages, read them as text, click, type, fill forms, read cookies and network logs, get past bot protection. Use when a task needs a live web page rather than a file — reading a URL the user gave you, checking whether a site or endpoint works, scraping content, logging in, or testing a page you just changed. Also use when the user says browser, Chrome, web page, URL, scrape, or "look at this site".
-compatibility: The browser starts and restarts itself — there is no setup step. Five tools are always declared; the other 93 are called from codemode scripts.
+compatibility: The browser starts and restarts itself — there is no setup step. Five tools are always declared; the other 115 are called from codemode scripts.
 ---
 
 # A real browser, as tools
@@ -28,12 +28,14 @@ roughly doubles the tree, so ask for it when you need it, not by default.
 
 You are a text model. **You cannot see screenshots.** Read pages as text.
 
-## The other 93 tools, and several steps in one call
+## The other 115 tools, and several steps in one call
 
 Tabs, forms, cookies and localStorage, network and console logs, waiting for a
 request, request blocking and mocking, JS execution, scrolling, user-agent /
 locale / timezone / geolocation overrides, human-like typing, accessibility
-snapshots, Cloudflare challenges. They are called from a `codemode` script. Its
+snapshots, dialogs, downloads, PDFs, Lighthouse, Cloudflare challenges. Cookies
+are `read_page_cookies`, `list_all_cookies` and `write_cookie`; a whole login is
+`save_session` / `load_session`. They are called from a `codemode` script. Its
 input is plain JavaScript; every tool is `tools.<name>(args)`, and a browser
 call resolves to its MCP result (`content`, `isError`).
 
@@ -45,7 +47,7 @@ return [found, await describeTool(found[0].name)];                          // +
 ```
 
 ```
-const r = await tools.mcp__browser__get_cookies({});
+const r = await tools.mcp__browser__read_page_cookies({});
 return r.content[0].text;
 ```
 
@@ -59,8 +61,11 @@ return tree.content[0].text;
 ```
 
 Every browser tool is named `mcp__browser__<tool>`. Search before assuming a
-capability is missing. A failing call rejects; use `Promise.allSettled()` when
-one failure should not abandon the rest. What a script returns is fenced as web
+capability is missing. A failed call comes back with `isError` and
+`structuredContent: { error, code, hint }`: the hint says what to do next, so
+follow it rather than retrying the same call (`stale_id`: read the tree again;
+`element_obscured`: it names the cover; `dialog_open`: `handle_dialog`). Use
+`Promise.allSettled()` when one failure should not abandon the rest. What a script returns is fenced as web
 content like any other browser output.
 
 ## Keeping output small

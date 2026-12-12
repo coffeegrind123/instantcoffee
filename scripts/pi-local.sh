@@ -1049,7 +1049,7 @@ fi
 #   native mode (default)   pi's built-in MCP (pi >= 0.99) connects to that
 #                           server over HTTP; .pi/extensions/browser-mcp.ts
 #                           registers it. The browse loop is five direct tools,
-#                           calls cost 25-417 ms, and the other 93 are reached
+#                           calls cost 25-417 ms, and the other 115 are reached
 #                           from codemode scripts. Replaced pi-mcp-adapter
 #                           2026-10-31 (context/pi-1.4-audit-2026-10-31.md).
 #   cli mode                the model shells out to ./scripts/browser.sh. No
@@ -1060,21 +1060,20 @@ fi
 # port; Chrome itself still waits for a tool that needs it.
 BROWSER_NOTE=""
 if [[ "$(env_get BROWSER_MCP_ENABLED)" == "1" ]]; then
-  # Said now rather than mid-session: without the checkout the first browser call
-  # fails, and the model reads that as "the web is not available to me".
-  ZDIR="$(env_get ZENDRIVER_MCP_DIR)"
-  if [[ -z "$ZDIR" ]]; then
-    # Must support --transport, not merely exist: a clone from before the HTTP
-    # transport passes an -f test and then serves stdio only, 63 tools short.
-    for cand in /opt/zendriver-mcp "$HOME/Zendriver-MCP"; do
-      [[ -f "$cand/run.py" ]] && grep -q -- "--transport" "$cand/run.py" \
-        && { ZDIR="$cand"; break; }
+  # Said now rather than mid-session: without the server the first browser call
+  # fails, and the model reads that as "the web is not available to me". The
+  # candidates are browser_cli.py's: the pi image, a host install, then PATH.
+  ZBIN="$(env_get ZENDRIVER_MCP_BIN)"
+  if [[ -z "$ZBIN" ]]; then
+    for cand in /opt/zendriver-mcp-next/bin/zendriver-mcp /opt/mcp/zendriver-mcp-next/bin/zendriver-mcp \
+                "$(command -v zendriver-mcp 2>/dev/null)"; do
+      [[ -n "$cand" && -x "$cand" ]] && { ZBIN="$cand"; break; }
     done
   fi
   BROWSER_OK=1
-  if [[ ! -f "${ZDIR:-/nonexistent}/run.py" ]]; then
-    warn "No Zendriver MCP checkout at '${ZDIR:-<unset>}' — the browser cannot start."
-    warn "Clone https://github.com/coffeegrind123/Zendriver-MCP-fork and set ZENDRIVER_MCP_DIR,"
+  if [[ ! -x "${ZBIN:-/nonexistent}" ]]; then
+    warn "No zendriver-mcp-next at '${ZBIN:-<unset>}' — the browser cannot start."
+    warn "Install https://github.com/coffeegrind123/zendriver-mcp-next and set ZENDRIVER_MCP_BIN,"
     warn "or set BROWSER_MCP_ENABLED=0 to stop offering it."
     BROWSER_OK=0
   fi
@@ -1109,7 +1108,7 @@ if [[ "$(env_get BROWSER_MCP_ENABLED)" == "1" ]]; then
     pi_flags+=(-e "$BROWSER_EXT" --skill "$BROWSER_SKILL")
     BROWSER_NOTE=", browser (native tools)"
 
-    # codemode: how the 93 non-direct browser tools are reached (searchTools()
+    # codemode: how the 115 non-direct browser tools are reached (searchTools()
     # inside a script), and one call runs a whole browse flow — the adapter's
     # `mcp` proxy and mcpScript in one tool. Measured: 13,273 bytes of tool
     # schemas against the adapter's 14,394. Declared from the first request so

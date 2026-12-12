@@ -10,39 +10,24 @@
 #   ./scripts/browser.sh navigate --url https://example.com
 #   ./scripts/browser.sh down                     stop Chrome and the server
 #
-# This drives the Zendriver MCP server (CDP, not WebDriver, so it is not
+# This drives the zendriver-mcp-next server (CDP, not WebDriver, so it is not
 # detected as automation) over HTTP. Unlike ./scripts/mcp.sh, the server is
 # started ONCE and left running: a browser is stateful, and mcp2cli spawns a
 # fresh server per call — the page you opened would be gone by the next
 # command. See scripts/browser_cli.py for the measurements behind that.
 #
-# Knobs live in .env under "Browser". The checkout it runs is
-# ZENDRIVER_MCP_DIR; nothing here is vendored, because Chrome and zendriver are
-# a 400 MB dependency that has no business inside this repo.
+# Knobs live in .env under "Browser". The server it runs is ZENDRIVER_MCP_BIN,
+# the zendriver-mcp command of a zendriver-mcp-next install in its own venv;
+# nothing here is vendored, because Chrome and zendriver are a 400 MB
+# dependency that has no business inside this repo.
 
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
 require_cmd python3
 
-# ZENDRIVER_MCP_DIR may be unset in an older .env — fall back to the places the
-# checkout normally lives rather than failing on a knob nobody added yet.
-#
-# A candidate has to SUPPORT --transport, not merely exist. A stale clone from
-# before the HTTP transport landed satisfies `-f run.py` perfectly well, and then
-# every knob here points at a server that speaks only stdio and is missing 63
-# tools — a wrong answer that looks like a working one. (One such clone sat in
-# $HOME until 2026-08-16.)
-DIR="$(env_get ZENDRIVER_MCP_DIR)"
-if [[ -z "$DIR" ]]; then
-  for cand in /opt/zendriver-mcp "$HOME/Zendriver-MCP" "$HOME/zendriver-mcp"; do
-    [[ -f "$cand/run.py" ]] && grep -q -- "--transport" "$cand/run.py" && { DIR="$cand"; break; }
-  done
-fi
-if [[ -n "$DIR" && -f "$DIR/run.py" ]] && ! grep -q -- "--transport" "$DIR/run.py"; then
-  die "the Zendriver MCP checkout at $DIR predates the HTTP transport.
-     This stack needs 'run.py --transport streamable-http'. Update it:
-       git -C '$DIR' pull"
-fi
+# Unset means browser_cli.py's own candidates: the pi image's install, then a
+# host install made for Claude Code, then `zendriver-mcp` on PATH.
+BIN="$(env_get ZENDRIVER_MCP_BIN)"
 
 PORT="$(env_get BROWSER_MCP_PORT)";      : "${PORT:=8931}"
 HOST="$(env_get BROWSER_MCP_HOST)";      : "${HOST:=127.0.0.1}"
@@ -109,7 +94,7 @@ case "${1:-}" in
   *) [[ -n "${BROWSER_MCP_AUTOSTART:-1}" ]] && ensure_display ;;
 esac
 
-export ZENDRIVER_MCP_DIR="$DIR"
+[[ -n "$BIN" ]] && export ZENDRIVER_MCP_BIN="$BIN"
 export BROWSER_MCP_HOST="$HOST"
 export BROWSER_MCP_PORT="$PORT"
 export BROWSER_MCP_DISPLAY="$DISP"

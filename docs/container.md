@@ -290,7 +290,7 @@ binary, which is also `command pi` when you want stock pi. A home seeded before
 | --- | --- |
 | `pi` | global npm, installed with `--ignore-scripts` to match how `pi-local.sh` updates it |
 | `rtk`, `mcp2cli`, `uv` | `/usr/local/bin` |
-| Zendriver MCP | `/opt/zendriver-mcp` — the exact path `ZENDRIVER_MCP_DIR` defaults to |
+| zendriver-mcp-next | `/opt/zendriver-mcp-next` (its own venv, MCP SDK 2.x), pinned to a commit; `bin/zendriver-mcp` is the first place `ZENDRIVER_MCP_BIN` falls back to |
 | Chrome + Xvfb on `:99` | matches `BROWSER_MCP_DISPLAY` |
 | docker CLI + compose plugin, `gh`, `git`, `rg`, `jq`, `fd` | |
 | Ovis + herdr | `/opt/ovis`, the pinned prebuilt bundle (sha256-checked), with herdr's pi integration in `integrations/` |

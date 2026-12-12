@@ -238,19 +238,19 @@ RUN set -eux; \
 RUN npm install -g --ignore-scripts "@earendil-works/pi-coding-agent@${PI_VERSION}" && \
     pi --version
 
-# ── Zendriver-MCP ────────────────────────────────────────────────────────────
-# /opt/zendriver-mcp is the exact path ZENDRIVER_MCP_DIR defaults to in .env,
-# and the first candidate both scripts/browser.sh and scripts/pi-local.sh probe.
-#
-# The checkout has to SUPPORT --transport, not merely exist: a clone from before
-# the HTTP transport passes an `-f run.py` test perfectly well and then serves
-# stdio only, 63 tools short — a wrong answer that looks like a working one. The
-# build asserts it here so an image can never ship that clone.
-RUN git clone https://github.com/coffeegrind123/Zendriver-MCP-fork.git /opt/zendriver-mcp && \
-    grep -q -- "--transport" /opt/zendriver-mcp/run.py \
-      || { echo "the Zendriver MCP checkout predates the HTTP transport" >&2; exit 1; } && \
-    cd /opt/zendriver-mcp && \
-    pip install --no-cache-dir --break-system-packages -e .
+# ── zendriver-mcp-next (the browser) ─────────────────────────────────────────
+# Its own venv, never the system Python: it runs on the 2.x MCP SDK, and
+# mcp2cli above is pinned to 1.x. /opt/zendriver-mcp-next/bin/zendriver-mcp is
+# the path ZENDRIVER_MCP_BIN defaults to in scripts/browser_cli.py and
+# scripts/pi-local.sh. Pinned to a commit: the tool names are the skills'
+# contract (skills/browser, skills/browser-tools).
+ARG ZENDRIVER_MCP_NEXT_REF=99935c51b6331e3a1927ebf4ca71b20be46a3f0b
+RUN uv venv --python /usr/bin/python3 /opt/zendriver-mcp-next && \
+    uv pip install --python /opt/zendriver-mcp-next/bin/python --no-cache \
+      "zendriver-mcp-next @ git+https://github.com/coffeegrind123/zendriver-mcp-next@${ZENDRIVER_MCP_NEXT_REF}" && \
+    /opt/zendriver-mcp-next/bin/zendriver-mcp --help | grep -q -- "--transport" \
+      || { echo "zendriver-mcp-next has no --transport" >&2; exit 1; }
+ENV PINNED_ZENDRIVER_MCP_NEXT_REF=${ZENDRIVER_MCP_NEXT_REF}
 
 # ── Ovis: a web and phone client for pi sessions in herdr panes ──────────────
 # github.com/devswha/ovis. Its prebuilt release bundle, pinned and checked
@@ -441,7 +441,7 @@ echo "rtk:     $(rtk --version 2>/dev/null || echo 'not found')"
 echo "mcp2cli: $(mcp2cli --version 2>/dev/null || echo 'not found')"
 echo "uv:      $(uv --version 2>/dev/null || echo 'not found')"
 echo "Chrome:  $(google-chrome --version 2>/dev/null || echo 'not found')"
-echo "Browser: /opt/zendriver-mcp (ZENDRIVER_MCP_DIR)"
+echo "Browser: zendriver-mcp-next ${PINNED_ZENDRIVER_MCP_NEXT_REF:0:7} (ZENDRIVER_MCP_BIN)"
 
 # --- Ovis ----------------------------------------------------------------------
 # The logic is in the checkout (scripts/ovis.sh), so it updates with a git pull
@@ -466,7 +466,8 @@ RUN echo 'cd /home/piuser && [ -f .bashrc ] && source .bashrc' > /root/.bashrc
 RUN mkdir -p /home/piuser && chown -R root:root /home/piuser && git lfs install && groupadd -f docker
 
 LABEL org.opencontainers.image.title="instantcoffee pi agent" \
-      org.opencontainers.image.description="pi coding agent + Zendriver browser stack, in a home of its own" \
+      org.opencontainers.image.description="pi coding agent + zendriver-mcp-next browser stack, in a home of its own" \
+      pi.zendriver-mcp-next.ref="${ZENDRIVER_MCP_NEXT_REF}" \
       pi.rtk.version="${RTK_VERSION}" \
       pi.mcp2cli.version="${MCP2CLI_VERSION}"
 
