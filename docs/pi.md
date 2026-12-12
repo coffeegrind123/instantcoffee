@@ -107,6 +107,13 @@ team workflow (checked by a command, or by a judge when none can run) documented
 **[team-solve.md](team-solve.md)**. It is absent in local mode and can be
 disabled with `TEAM_SOLVE_ENABLED=0`.
 
+`GHIDRA_MCP_ENABLED=1` adds headless Ghidra 12 in either backend:
+ghidra-mcp-next as a stdio server on pi's built-in MCP
+(`.pi/extensions/ghidra-mcp.ts`, its 22 tools as `mcp__ghidra__*`, ~6k tokens a
+request) and the `ghidra-re` skill. The launcher resolves `GHIDRA_MCP_BIN`,
+`GHIDRA_INSTALL_DIR` and `GHIDRA_JAVA_HOME` (the pi image has all three on
+x86-64) and says at launch which one is missing. Off by default.
+
 **Nothing here reconfigures a running server, because nothing can.**
 llama-server answers **501 to `POST /props`** on this build — context size,
 sampling, reasoning budget and MTP are startup flags, full stop — and forge has

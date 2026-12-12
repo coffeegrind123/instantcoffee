@@ -291,6 +291,7 @@ binary, which is also `command pi` when you want stock pi. A home seeded before
 | `pi` | global npm, installed with `--ignore-scripts` to match how `pi-local.sh` updates it |
 | `rtk`, `mcp2cli`, `uv` | `/usr/local/bin` |
 | zendriver-mcp-next | `/opt/zendriver-mcp-next` (its own venv, MCP SDK 2.x), pinned to a commit; `bin/zendriver-mcp` is the first place `ZENDRIVER_MCP_BIN` falls back to |
+| Ghidra 12.2 + JDK 25 + ghidra-mcp-next | `/opt/ghidra`, `/opt/jdk-ghidra`, `/opt/ghidra-mcp-next` (Python 3.13 venv), x86-64 only; used when `GHIDRA_MCP_ENABLED=1` |
 | Chrome + Xvfb on `:99` | matches `BROWSER_MCP_DISPLAY` |
 | docker CLI + compose plugin, `gh`, `git`, `rg`, `jq`, `fd` | |
 | Ovis + herdr | `/opt/ovis`, the pinned prebuilt bundle (sha256-checked), with herdr's pi integration in `integrations/` |
@@ -317,9 +318,13 @@ back to a `pgrep` that a **stale** `/tmp/.X11-unix/X99` socket satisfies — the
 socket outlives the process that created it — so Chrome silently drops to
 headless, and headless is what many sites block or stall.
 
-Ghidra and GhidraMCP are deliberately absent: ~3 GB of JDK and Ghidra for a
-server `mcp/servers.json` does not register. Add the blocks and an
-`mcp/servers.json` entry if you want it.
+Ghidra is in the image on x86-64 (about 1.3 GB: the release zip and Temurin's
+JDK 25, each checked against its published sha256, and ghidra-mcp-next with a
+prebuilt JPype; nothing is compiled). It costs nothing in a session until
+`GHIDRA_MCP_ENABLED=1`: `pi-local.sh` then registers ghidra-mcp-next through
+pi's built-in MCP (`.pi/extensions/ghidra-mcp.ts`, 22 direct tools, ~6k tokens
+a request) and loads `skills/ghidra-re`. Ghidra ships its native decompiler
+prebuilt for x86-64 Linux only, so other architectures skip the block.
 
 ## Ovis: the session in a browser or on a phone
 

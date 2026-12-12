@@ -44,9 +44,9 @@
 # Docker Desktop proxies that name to the host, and forge's published port is
 # reachable through it even bound to 127.0.0.1.
 #
-# Ghidra and GhidraMCP are deliberately absent - ~3 GB of JDK and Ghidra for a
-# server mcp/servers.json does not register. Add the blocks and a `ghidra`
-# entry to mcp/servers.json if you want it.
+# Ghidra (12.2, JDK 25) and ghidra-mcp-next are in the image on x86-64, about
+# 1.3 GB more. pi reaches them through .pi/extensions/ghidra-mcp.ts when
+# GHIDRA_MCP_ENABLED=1; with it off they cost disk and nothing else.
 #
 # ---------------------------------------------------------------------------
 # Before the first session
@@ -252,6 +252,52 @@ RUN uv venv --python /usr/bin/python3 /opt/zendriver-mcp-next && \
       || { echo "zendriver-mcp-next has no --transport" >&2; exit 1; }
 ENV PINNED_ZENDRIVER_MCP_NEXT_REF=${ZENDRIVER_MCP_NEXT_REF}
 
+# ── Ghidra + ghidra-mcp-next ─────────────────────────────────────────────────
+# Prebuilt downloads, each checked against a published sha256: the Ghidra
+# release zip (GitHub's asset digest) and Temurin's JDK 25 (Adoptium's API).
+# Ghidra 12.2 needs JDK 25, and a JDK rather than a JRE so Java GhidraScripts
+# compile. ghidra-mcp-next gets its own Python 3.13 (uv downloads a prebuilt
+# one; the base image has 3.11, and it needs >= 3.12), and JPype must come
+# from a wheel: the build refuses to compile it.
+#
+# Ghidra's native decompiler ships prebuilt for x86-64 Linux only, so on other
+# architectures the block skips itself and says so.
+ARG GHIDRA_VERSION=12.2
+ARG GHIDRA_ZIP=ghidra_12.2_PUBLIC_20261016.zip
+ARG GHIDRA_SHA256=2c2cd776db3c1f6a097ba418922378ac3649cadd5e844a6f5f088ae628a7be67
+ARG JDK_URL=https://github.com/adoptium/temurin25-binaries/releases/download/jdk-25.0.5.1%2B2/OpenJDK25U-jdk_x64_linux_hotspot_25.0.5.1_2.tar.gz
+ARG JDK_SHA256=760f91b22c3efc9bd1b64ff950598231be82928cc807e30691a0e7a2995a62c0
+ARG GHIDRA_MCP_NEXT_REF=570053d5fed96bad2d62af455438d56e71924784
+RUN set -eux; \
+    if [ "$(uname -m)" != "x86_64" ]; then \
+      echo "Ghidra skipped: no prebuilt native decompiler for $(uname -m)"; exit 0; \
+    fi; \
+    tmp="$(mktemp -d)"; \
+    curl -fsSL --max-time 900 -o "$tmp/ghidra.zip" \
+      "https://github.com/NationalSecurityAgency/ghidra/releases/download/Ghidra_${GHIDRA_VERSION}_build/${GHIDRA_ZIP}"; \
+    echo "${GHIDRA_SHA256}  $tmp/ghidra.zip" | sha256sum -c -; \
+    unzip -q "$tmp/ghidra.zip" -d /opt; \
+    ln -s "/opt/ghidra_${GHIDRA_VERSION}_PUBLIC" /opt/ghidra; \
+    curl -fsSL --max-time 600 -o "$tmp/jdk.tgz" "${JDK_URL}"; \
+    echo "${JDK_SHA256}  $tmp/jdk.tgz" | sha256sum -c -; \
+    mkdir -p /opt/jdk-ghidra; \
+    tar xzf "$tmp/jdk.tgz" -C /opt/jdk-ghidra --strip-components=1; \
+    rm -rf "$tmp"; \
+    /opt/jdk-ghidra/bin/java -version
+# A layer of its own, so a failed install does not download Ghidra again.
+RUN set -eux; \
+    [ -d /opt/ghidra ] || exit 0; \
+    UV_PYTHON_INSTALL_DIR=/opt/uv-python uv venv --python 3.13 /opt/ghidra-mcp-next; \
+    src="git+https://github.com/coffeegrind123/ghidra-mcp-next@${GHIDRA_MCP_NEXT_REF}"; \
+    uv pip install --python /opt/ghidra-mcp-next/bin/python --no-cache \
+      --only-binary jpype1 --only-binary pydantic-core \
+      "re-mcp-core @ ${src}#subdirectory=packages/re-mcp-core" \
+      "re-mcp-ghidra[capa] @ ${src}#subdirectory=packages/re-mcp-ghidra"; \
+    test -x /opt/ghidra-mcp-next/bin/ghidra-mcp-next
+ENV GHIDRA_INSTALL_DIR=/opt/ghidra \
+    GHIDRA_JAVA_HOME=/opt/jdk-ghidra \
+    PINNED_GHIDRA_MCP_NEXT_REF=${GHIDRA_MCP_NEXT_REF}
+
 # ── Ovis: a web and phone client for pi sessions in herdr panes ──────────────
 # github.com/devswha/ovis. Its prebuilt release bundle, pinned and checked
 # against the sha256 its own manifest.json publishes: the built web UI, the
@@ -442,6 +488,11 @@ echo "mcp2cli: $(mcp2cli --version 2>/dev/null || echo 'not found')"
 echo "uv:      $(uv --version 2>/dev/null || echo 'not found')"
 echo "Chrome:  $(google-chrome --version 2>/dev/null || echo 'not found')"
 echo "Browser: zendriver-mcp-next ${PINNED_ZENDRIVER_MCP_NEXT_REF:0:7} (ZENDRIVER_MCP_BIN)"
+if [ -x /opt/ghidra-mcp-next/bin/ghidra-mcp-next ]; then
+    echo "Ghidra:  $(basename "$(readlink -f /opt/ghidra)") + ghidra-mcp-next (GHIDRA_MCP_ENABLED turns it on in pi)"
+else
+    echo "Ghidra:  not in this image"
+fi
 
 # --- Ovis ----------------------------------------------------------------------
 # The logic is in the checkout (scripts/ovis.sh), so it updates with a git pull
@@ -466,8 +517,10 @@ RUN echo 'cd /home/piuser && [ -f .bashrc ] && source .bashrc' > /root/.bashrc
 RUN mkdir -p /home/piuser && chown -R root:root /home/piuser && git lfs install && groupadd -f docker
 
 LABEL org.opencontainers.image.title="instantcoffee pi agent" \
-      org.opencontainers.image.description="pi coding agent + zendriver-mcp-next browser stack, in a home of its own" \
+      org.opencontainers.image.description="pi coding agent + zendriver-mcp-next browser + ghidra-mcp-next, in a home of its own" \
       pi.zendriver-mcp-next.ref="${ZENDRIVER_MCP_NEXT_REF}" \
+      pi.ghidra.version="${GHIDRA_VERSION}" \
+      pi.ghidra-mcp-next.ref="${GHIDRA_MCP_NEXT_REF}" \
       pi.rtk.version="${RTK_VERSION}" \
       pi.mcp2cli.version="${MCP2CLI_VERSION}"
 

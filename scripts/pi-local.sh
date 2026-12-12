@@ -1142,6 +1142,50 @@ if [[ "$(env_get BROWSER_MCP_ENABLED)" == "1" ]]; then
   (( BROWSER_OK )) || BROWSER_NOTE=", browser (no checkout)"
 fi
 
+# Ghidra, through pi's built-in MCP (.pi/extensions/ghidra-mcp.ts) as a stdio
+# server: ghidra-mcp-next, headless Ghidra 12. Off by default: its 22 direct
+# tools are ~6k tokens of schema on every request. The three paths are resolved
+# here and exported for the extension, so a missing piece is said now rather
+# than as a failed first call the model reads as "no Ghidra here".
+GHIDRA_NOTE=""
+if [[ "$(env_get GHIDRA_MCP_ENABLED)" == "1" ]]; then
+  first_dir() { local d; for d in "$@"; do [[ -n "$d" && -d "$d" ]] && { printf '%s' "$d"; return 0; }; done; return 1; }
+  GBIN="$(env_get GHIDRA_MCP_BIN)"
+  if [[ -z "$GBIN" ]]; then
+    for cand in /opt/ghidra-mcp-next/bin/ghidra-mcp-next /opt/mcp/ghidra-mcp-next/bin/ghidra-mcp-next \
+                "$(command -v ghidra-mcp-next 2>/dev/null)"; do
+      [[ -n "$cand" && -x "$cand" ]] && { GBIN="$cand"; break; }
+    done
+  fi
+  # Newest first: a version-sorted reverse of the release directories.
+  GDIR="$(env_get GHIDRA_INSTALL_DIR)"
+  [[ -n "$GDIR" ]] || GDIR="$(first_dir /opt/ghidra $(ls -d /opt/ghidra_*_PUBLIC 2>/dev/null | sort -rV))" || true
+  GJAVA="$(env_get GHIDRA_JAVA_HOME)"
+  [[ -n "$GJAVA" ]] || GJAVA="$(first_dir /opt/jdk-ghidra $(ls -d /opt/jdk-25* /opt/jdk-21* 2>/dev/null | sort -rV))" || true
+  GHIDRA_PI_VER="$(installed_pi_version)"
+  if [[ ! -x "${GBIN:-/nonexistent}" ]]; then
+    warn "GHIDRA_MCP_ENABLED=1 but no ghidra-mcp-next at '${GBIN:-<unset>}'. Set GHIDRA_MCP_BIN."
+    GHIDRA_NOTE=", ghidra (no server)"
+  elif [[ ! -d "${GDIR:-/nonexistent}/support" ]]; then
+    warn "GHIDRA_MCP_ENABLED=1 but no Ghidra install at '${GDIR:-<unset>}'. Set GHIDRA_INSTALL_DIR."
+    GHIDRA_NOTE=", ghidra (no Ghidra)"
+  elif [[ ! -x "${GJAVA:-/nonexistent}/bin/javac" ]]; then
+    warn "GHIDRA_MCP_ENABLED=1 but no JDK at '${GJAVA:-<unset>}' (Ghidra 12.2 needs 25, 12.0/12.1 need 21). Set GHIDRA_JAVA_HOME."
+    GHIDRA_NOTE=", ghidra (no JDK)"
+  elif ! version_ge "$GHIDRA_PI_VER" 0.99.0; then
+    warn "pi ${GHIDRA_PI_VER:-<not found>} has no built-in MCP (needs >= 0.99.0) — Ghidra is unavailable."
+    GHIDRA_NOTE=", ghidra (pi too old)"
+  else
+    GHIDRA_EXT="$REPO_ROOT/.pi/extensions/ghidra-mcp.ts"
+    GHIDRA_SKILL="$REPO_ROOT/skills/ghidra-re"
+    [[ -r "$GHIDRA_EXT" ]] || die "$GHIDRA_EXT is missing"
+    [[ -r "$GHIDRA_SKILL/SKILL.md" ]] || die "$GHIDRA_SKILL/SKILL.md is missing"
+    export GHIDRA_MCP_BIN="$GBIN" GHIDRA_INSTALL_DIR="$GDIR" GHIDRA_JAVA_HOME="$GJAVA"
+    pi_flags+=(-e "$GHIDRA_EXT" --skill "$GHIDRA_SKILL")
+    GHIDRA_NOTE=", ghidra ($(basename "$GDIR"))"
+  fi
+fi
+
 # Replayed from .env because bash does not expand aliases inside scripts.
 EXTRA_ARGS="$(env_get PI_EXTRA_ARGS)"
 if [[ -n "$EXTRA_ARGS" ]]; then
@@ -1453,5 +1497,5 @@ if [[ "$STACK_BACKEND" == "local" ]]; then
 fi
 
 echo "pi -> ${BASE}  [backend: ${STACK_BACKEND}/${BACKEND_PROVIDER}]  main: ${MAIN_MODEL}  subagents: ${BANNER_SUBAGENT_MODEL}  advisor: ${BANNER_ADVISOR_MODEL}  (${BANNER_CACHE_POLICY}${CATALOG_NOTE})"
-echo "   ${CTX_FILES_NOTE}${THINK_NOTE}${MCP_NOTE}${BROWSER_NOTE}${WEB_RULES_NOTE}${DELEGATE_NOTE}${RTK_NOTE}${STACK_NOTE}${TEAM_SOLVE_NOTE}${LOOP_NOTE}${CGUARD_NOTE}${SUBAGENTS_NOTE}${ORCH_NOTE}${PRINNY_NOTE}${PERSONA_NOTE}${OBSERVE_NOTE}${EXT_NOTE}${HERDR_NOTE}"
+echo "   ${CTX_FILES_NOTE}${THINK_NOTE}${MCP_NOTE}${BROWSER_NOTE}${GHIDRA_NOTE}${WEB_RULES_NOTE}${DELEGATE_NOTE}${RTK_NOTE}${STACK_NOTE}${TEAM_SOLVE_NOTE}${LOOP_NOTE}${CGUARD_NOTE}${SUBAGENTS_NOTE}${ORCH_NOTE}${PRINNY_NOTE}${PERSONA_NOTE}${OBSERVE_NOTE}${EXT_NOTE}${HERDR_NOTE}"
 exec pi "${LAUNCH_ARGS[@]}"

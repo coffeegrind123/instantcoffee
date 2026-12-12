@@ -276,6 +276,33 @@ exit 0
         self.assertIn("--list-models claude-main-test", probes)
         self.assertEqual(len(probes), 1)
 
+    def test_ghidra_loads_only_when_enabled_and_every_piece_is_there(self) -> None:
+        server = self.root / "ghidra-mcp-next"
+        write_executable(server, "#!/bin/sh\nexit 0\n")
+        ghidra = self.root / "ghidra_12.2_PUBLIC"
+        (ghidra / "support").mkdir(parents=True)
+        jdk = self.root / "jdk-25"
+        (jdk / "bin").mkdir(parents=True)
+        write_executable(jdk / "bin" / "javac", "#!/bin/sh\nexit 0\n")
+        paths = dict(GHIDRA_MCP_BIN=str(server), GHIDRA_INSTALL_DIR=str(ghidra), GHIDRA_JAVA_HOME=str(jdk))
+
+        off = self.run_launcher("anthropic", **paths)
+        self.assertEqual(off.returncode, 0, off.stderr)
+        self.assertNotIn("ghidra-mcp.ts", self.read_log(self.pi_log)[-1])
+
+        on = self.run_launcher("anthropic", GHIDRA_MCP_ENABLED="1", **paths)
+        self.assertEqual(on.returncode, 0, on.stderr)
+        flags = self.read_log(self.pi_log)[-1]
+        self.assertIn("/.pi/extensions/ghidra-mcp.ts", flags)
+        self.assertIn("/skills/ghidra-re", flags)
+        self.assertIn("ghidra (ghidra_12.2_PUBLIC)", on.stdout)
+
+        no_jdk = self.run_launcher("anthropic", GHIDRA_MCP_ENABLED="1",
+                                   **{**paths, "GHIDRA_JAVA_HOME": str(self.root / "missing")})
+        self.assertEqual(no_jdk.returncode, 0, no_jdk.stderr)
+        self.assertNotIn("ghidra-mcp.ts", self.read_log(self.pi_log)[-1])
+        self.assertIn("no JDK", no_jdk.stderr)
+
     def test_team_solve_extension_is_hosted_only_and_can_be_disabled(self) -> None:
         hosted = self.run_launcher("anthropic")
         self.assertEqual(hosted.returncode, 0, hosted.stderr)
