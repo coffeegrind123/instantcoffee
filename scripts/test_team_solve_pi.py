@@ -1040,6 +1040,33 @@ class TeamSolvePi(unittest.TestCase):
         self.assertTrue((self.workspace / ".team-solve" / "shadow.git" / "HEAD").exists())
         self.assertIn("fixed.txt", (self.current_run() / "final-diff.txt").read_text())
 
+    def test_a_home_directory_is_refused_as_a_workspace(self) -> None:
+        # 2026-12-09: a session started in the container home ran /team-solve
+        # there, and the team rewrote another project under it.
+        self.env["HOME"] = str(self.workspace)
+        result = self.run_team("run", "refactor the monolith", "--profile", "coding")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("is a home directory", result.stdout + result.stderr)
+        self.assertEqual(self.records(), [])
+
+    def test_preflight_checks_and_starts_nothing(self) -> None:
+        result = self.run_team("run", "--preflight", "create fixed.txt", "--profile", "coding")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("preflight ok", result.stdout)
+        self.assertFalse((self.workspace / ".team-solve" / "runs").exists())
+        self.assertEqual(self.records(), [])
+
+    def test_a_folder_outside_git_holding_repositories_is_refused(self) -> None:
+        subprocess.run(["rm", "-rf", str(self.workspace / ".git")], check=True)
+        nested = self.workspace / "projects" / "other"
+        nested.mkdir(parents=True)
+        subprocess.run(["git", "init", "-q"], cwd=nested, check=True)
+        result = self.run_team("run", "refactor the monolith", "--profile", "coding")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("holds other git repositories", result.stdout + result.stderr)
+        self.assertIn("projects/other", result.stdout + result.stderr)
+        self.assertEqual(self.records(), [])
+
     def test_a_prompt_alone_is_judged_not_checked(self) -> None:
         self.env["TEAM_SOLVE_TEST_FIX_ROLES"] = "attempt-a"
         result = self.run_team("run", "write fixed.txt", "--profile", "coding")

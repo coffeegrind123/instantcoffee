@@ -16,6 +16,7 @@ import { fileURLToPath } from "node:url";
 import { splitStackArgs } from "./stack-backend.ts";
 import {
 	buildTeamSolveInvocation,
+	preflightArgs,
 	teamSolveCompletionItems,
 	tailLines,
 	type TeamSolveAction,
@@ -134,6 +135,28 @@ export default function teamSolveExtension(pi: ExtensionAPI) {
 		}
 	}
 
+	async function preflight(args: string[], workspace: string, ctx: ExtensionCommandContext): Promise<boolean> {
+		ctx.ui.setWorkingMessage?.("team-solve preflight…");
+		try {
+			const timeout = 60_000;
+			const result = await pi.exec("python3", [script, ...preflightArgs(args)], {
+				cwd: workspace,
+				timeout,
+				maxBuffer: 1024 * 1024,
+			});
+			const bad = execVerdict(result, timeout);
+			if (!bad) return true;
+			const output = [...tailLines(result.stderr, 40), ...tailLines(result.stdout, 40)].filter((l) => l.trim());
+			report("team-solve run", ["not started: the run was refused", "", ...output], "error");
+			return false;
+		} catch (error) {
+			report("team-solve run", [`preflight failed: ${String(error)}`], "error");
+			return false;
+		} finally {
+			ctx.ui.setWorkingMessage?.(undefined);
+		}
+	}
+
 	function startDetached(args: string[], workspace: string, ctx: ExtensionCommandContext) {
 		const home = join(workspace, stateDir);
 		const launcherLog = join(home, "launcher.log");
@@ -213,6 +236,7 @@ export default function teamSolveExtension(pi: ExtensionAPI) {
 					);
 					return;
 				}
+				if (!(await preflight(invocation.args, workspace, ctx))) return;
 				startDetached(invocation.args, workspace, ctx);
 				return;
 			}

@@ -108,6 +108,15 @@ export function buildTeamSolveInvocation(
 	return { action: first, args: [first, ...rest] };
 }
 
+/**
+ * The run invocation with --preflight after the action: the orchestrator checks
+ * the workspace, backend and options and exits, so a refusal is reported in the
+ * session before anything is detached or written.
+ */
+export function preflightArgs(args: string[]): string[] {
+	return [args[0], "--preflight", ...args.slice(1)];
+}
+
 export function teamSolveCompletionItems(prefix: string): Array<{ value: string; label: string }> {
 	const lastWhitespace = Math.max(prefix.lastIndexOf(" "), prefix.lastIndexOf("\t"));
 	if (lastWhitespace < 0) {

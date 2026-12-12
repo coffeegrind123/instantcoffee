@@ -13,6 +13,7 @@ import {
 	TEAM_SOLVE_ACTIONS,
 	buildTeamSolveInvocation,
 	isTeamSolveAction,
+	preflightArgs,
 	tailLines,
 	teamSolveCompletionItems,
 } from "../team-solve-backend.ts";
@@ -66,6 +67,14 @@ describe("team-solve argv", () => {
 			action: "run",
 			args: ["run", "--dir", "/work/task", "--check", "pytest -q"],
 		});
+	});
+
+	test("preflight is the same run with --preflight after the action", () => {
+		const invocation = buildTeamSolveInvocation(["run", "fix it", "--check", "true"], "/work/task");
+		assert.ok("args" in invocation);
+		assert.deepEqual(preflightArgs(invocation.args), [
+			"run", "--preflight", "--dir", "/work/task", "fix it", "--check", "true",
+		]);
 	});
 
 	test("run with nothing to do asks for a task", () => {

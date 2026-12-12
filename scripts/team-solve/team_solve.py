@@ -3950,14 +3950,78 @@ def active_problem(state: dict[str, Any]) -> str | None:
     return None
 
 
+# How deep, and how many directories, the nested-repository check looks.
+NESTED_REPO_DEPTH = 3
+NESTED_REPO_SCAN_LIMIT = 5000
+
+
+def nested_repositories(workspace: Path, limit: int = 3) -> list[str]:
+    """Git repositories below a workspace that is not itself in one."""
+    found: list[str] = []
+    scanned = 0
+    for root, dirs, _files in os.walk(workspace):
+        depth = len(Path(root).relative_to(workspace).parts)
+        if depth and (Path(root) / ".git").exists():
+            found.append(Path(root).relative_to(workspace).as_posix())
+            dirs[:] = []
+            if len(found) >= limit:
+                break
+            continue
+        dirs[:] = [] if depth >= NESTED_REPO_DEPTH else sorted(d for d in dirs if d not in WALK_SKIP_DIRS)
+        scanned += 1
+        if scanned >= NESTED_REPO_SCAN_LIMIT:
+            break
+    return found
+
+
+def workspace_problem(workspace: Path) -> str | None:
+    """Why this directory cannot be a run's workspace, or None.
+
+    A run edits whatever its roles find under the workspace. On 2026-12-09 a
+    session started in a container home ran /team-solve there, and the team
+    took "the monolithic js" to be another project's code under it. So a home
+    directory (or anything above one) is refused, and so is a folder outside
+    git that holds other repositories: neither is one project.
+    """
+    home = Path(os.environ.get("HOME") or Path.home()).expanduser().resolve()
+    if workspace == home or workspace in home.parents:
+        return (
+            f"{workspace} is a home directory (or above one), not a project. Start pi in the "
+            "project's own directory and run /team-solve there."
+        )
+    inside = subprocess.run(
+        ["git", "-C", str(workspace), "rev-parse", "--is-inside-work-tree"],
+        capture_output=True,
+        text=True,
+    )
+    if inside.returncode == 0 and inside.stdout.strip() == "true":
+        return None
+    nested = nested_repositories(workspace)
+    if nested:
+        return (
+            f"{workspace} is not a git repository but holds other git repositories "
+            f"({', '.join(nested)}), so it is not one project. Start pi in the project's own "
+            "directory and run /team-solve there."
+        )
+    return None
+
+
 def cmd_run(args: argparse.Namespace) -> int:
     workspace = Path(args.dir).expanduser().resolve()
     if not workspace.is_dir():
         raise TeamSolveError(f"workspace is not a directory: {workspace}")
+    problem = workspace_problem(workspace)
+    if problem:
+        raise TeamSolveError(problem)
     problem = backend_problem()
     if problem:
         raise TeamSolveError(problem)
     config = initial_config(args, workspace)
+    if getattr(args, "preflight", False):
+        # The pi extension runs this synchronously before it detaches a run, so
+        # a refusal reaches the session instead of only launcher.log.
+        print(f"preflight ok: {workspace}")
+        return 0
     with claim_run_lock(workspace):
         existing = load_current(workspace)
         if not args.fresh and existing:
@@ -4596,6 +4660,12 @@ def add_run_options(parser: argparse.ArgumentParser, *, resume: bool) -> None:
         help="the verification command (optional: without one the planner settles one, or the judge decides)",
     )
     parser.add_argument("--until", help="the end condition in plain words; the run is done only when it holds")
+    if not resume:
+        parser.add_argument(
+            "--preflight",
+            action="store_true",
+            help="check the workspace, backend and options, then exit without starting a run",
+        )
     parser.add_argument("--profile", choices=PROFILE_CHOICES)
     parser.add_argument("--rounds", type=int)
     parser.add_argument("--max-hours", type=float)
