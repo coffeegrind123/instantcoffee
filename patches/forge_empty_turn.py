@@ -2,7 +2,16 @@
 """Stop forge answering an agent turn with a silent, well-formed nothing.
 
 THE BUG (forge-guardrails 0.9.0, still present with patches 1-7 applied, and
-still present on 0.9.5 — re-verified 2026-08-30):
+still present on 0.9.5 — re-verified 2026-08-30; STILL PRESENT ON 0.11.1,
+re-verified 2026-12-19). At 0.11.1 the loop is ``core/inference.py:81-181``:
+``limit = error_tracker.max_retries + 1`` (line 81), the budget split at lines
+123-131, the silent ``if attempt + 1 == limit: return None`` at lines 146-149,
+and the handler's empty exits at ``proxy/handler.py:491-493`` and ``:533-534``.
+0.11.1's own fix (#175, replay rejected arguments as ``{}``) is about the RETRY
+that follows; with ``FORGE_MAX_RETRIES=0`` there is no retry, so it does not
+reach this. test_forge_patches.py drives the real run_inference and the
+"malformed tool call with no attempt left raises" check fails on an unpatched
+0.11.1 image. The shape, as it was at 0.9.x:
 
 ``run_inference`` has TWO budgets and one loop, and the loop is bounded by only
 one of them::
@@ -76,7 +85,11 @@ THE FIX, in two parts:
    the last attempt available is exhaustion whatever the tool-error budget says,
    so it raises ``_ToolCallExhausted`` — carrying the usage, the reasoning and
    the backend's finish_reason, through the branch patch 7 taught to forward
-   them — instead of appending a correction nothing will ever send. When retries
+   them — instead of appending a correction nothing will ever send. At 0.11.1
+   the test is ``attempt == max_retries`` rather than "the last iteration of
+   the loop": the loop bound can also be a caller's ``max_attempts`` (the
+   Runner's iteration budget), whose None return runner.py relies on, and the
+   proxy never passes one. When retries
    ARE available (``FORGE_MAX_RETRIES>0``) nothing changes: ``no_attempt_left``
    is false on every attempt but the last, and the tool-error budget keeps
    deciding exactly as before.
@@ -98,37 +111,41 @@ HANDLER_REL = "forge/proxy/handler.py"
 
 # --- 1. the two budgets have to agree about what "exhausted" means ------------
 
-INFERENCE_OLD = '''        if is_tool_error:
+INFERENCE_OLD = '''        if nudge.kind in TOOL_ERROR_KINDS:
             error_tracker.record_result(success=False)
             exhausted = error_tracker.tool_errors_exhausted
-            budget_label = f"max_tool_errors={error_tracker.max_tool_errors}"
+            budget = f"max_tool_errors={error_tracker.max_tool_errors}"
         else:
             error_tracker.record_retry()
             exhausted = error_tracker.retries_exhausted
-            budget_label = f"max_retries={max_retries}"
+            budget = f"max_retries={error_tracker.max_retries}"
         if exhausted:
 '''
 
-INFERENCE_NEW = '''        if is_tool_error:
+INFERENCE_NEW = '''        if nudge.kind in TOOL_ERROR_KINDS:
             error_tracker.record_result(success=False)
             exhausted = error_tracker.tool_errors_exhausted
-            budget_label = f"max_tool_errors={error_tracker.max_tool_errors}"
+            budget = f"max_tool_errors={error_tracker.max_tool_errors}"
         else:
             error_tracker.record_retry()
             exhausted = error_tracker.retries_exhausted
-            budget_label = f"max_retries={max_retries}"
-        # The ATTEMPT budget is the other one, and it is the loop's own bound:
-        # `attempt_limit = max_retries + 1`. A tool-error kind spends
-        # `max_tool_errors`, which can outlive it — with max_retries=0 and
-        # max_tool_errors=2 the first malformed tool call is "not exhausted", so
-        # the corrective messages below were appended for an attempt that will
-        # never be made, the loop ended, and this function returned None. The
-        # caller turns that into an empty 200 with no usage, no finish_reason
-        # and no log line. Exhaustion is whichever budget runs out FIRST.
-        no_attempt_left = _attempt == attempt_limit - 1
+            budget = f"max_retries={error_tracker.max_retries}"
+        # The ATTEMPT budget is the other one: `limit = max_retries + 1`. A
+        # tool-error kind spends `max_tool_errors`, which can outlive it — with
+        # max_retries=0 and max_tool_errors=2 the first malformed tool call is
+        # "not exhausted", so the corrective messages below were appended for an
+        # attempt that will never be made and this function returned None. The
+        # caller turns that into an empty 200 with no usage, no finish_reason and
+        # no log line. Exhaustion is whichever budget runs out FIRST.
+        #
+        # Keyed on the RETRY budget, not on `limit`: a caller-supplied
+        # max_attempts (the Runner's iteration budget) keeps upstream's
+        # return-None contract, which runner.py checks for. The proxy never
+        # passes max_attempts. patches/forge_empty_turn.py.
+        no_attempt_left = attempt == error_tracker.max_retries
         if no_attempt_left and not exhausted:
-            budget_label = (
-                f"attempt_limit={attempt_limit}, "
+            budget = (
+                f"attempt_limit={error_tracker.max_retries + 1}, "
                 f"tool-error budget {error_tracker.max_tool_errors} not spent"
             )
         if exhausted or no_attempt_left:

@@ -62,38 +62,47 @@ model's text. After this patch ``full`` still means "replay every turn's
 reasoning to the backend"; it stops also meaning "and tell the client that
 reasoning is what the model said".
 
-THE FIX:
+AT 0.11.1 (re-read 2026-12-19; HALF FIXED UPSTREAM, the other half PORTED).
+0.11.0's ordered parts keep the model's text and its reasoning apart all the way
+through the client, and ``reply_to_openai`` now emits the text as ``content``
+(``proxy/convert.py:131,137``). The sentence is no longer destroyed; that half of
+this patch, the ``ToolCall.content`` field and the llama.cpp client sites, is
+gone. What is left is the replay-policy coupling, still there in a new form:
 
-1. ``ToolCall`` gains ``content: str | None``.
-2. The llama.cpp client populates it at both native-mode sites (streaming and
-   non-streaming) through a helper that mirrors ``_resolve_reasoning``'s own
-   priority order, so the text can never be duplicated INTO the reasoning field
-   and back out again:
-       server separated them          -> content is the answer, use it
-       [THINK] tags inside content    -> use what is left after stripping them
-       neither                        -> the content IS the reasoning; None
-3. ``tool_calls_to_openai`` and ``tool_calls_to_sse_events`` emit that content
-   as ``content``, and the reasoning as ``reasoning_content`` whenever the
-   replay policy is not ``none``.
+    proxy/convert.py:150   if reasoning and mode == "full":
+    proxy/convert.py:151       message["content"] = "\n".join(filter(None, [reasoning, text]))
+    proxy/convert.py:152   elif reasoning and mode == "keep-last":
+    proxy/convert.py:153       message["reasoning_content"] = reasoning
 
-WHAT THIS DELIBERATELY DOES NOT TOUCH:
+so with this stack's ``FORGE_REASONING_REPLAY=full`` the reasoning is PREPENDED
+to the model's text inside ``content`` on every tool-calling turn: the leak
+described above, through the field pi renders as the answer. The streaming
+builder (``reply_to_sse_events``) is built from the same dict, so it inherits it.
+The test_forge_patches.py checks "content is the model's text, not its
+reasoning" and "reasoning goes in reasoning_content" fail on an unpatched 0.11.1
+image under ``full``.
 
-* ``forge/proxy/convert_anthropic.py`` has the same hole in a starker form — it
-  appends the reasoning as a ``text`` block and never emits the model's content
-  at all. This stack's client speaks OpenAI (pi, through /v1/chat/completions),
-  and doing it right on the Anthropic wire means deciding how a ``thinking``
-  block is shaped and signed, which is a different piece of work. Left alone
-  knowingly, recorded here so nobody has to rediscover it.
-* Prompt-mode extraction (``mode == "prompt"``, two more sites). This stack runs
-  ``FORGE_CAPABILITY=native``. In prompt mode the call was parsed OUT of the
-  text, so "the content that accompanied it" is a genuinely different question.
+THE REPLAY POLICY STILL DOES NOT NEED IT. In 0.11.0 the policy is implemented
+where it belongs, on the rendered backend request (``core/codecs.py:189-206``
+``replay_messages``, called from ``LlamafileClient.render_request``), not by what
+the proxy tells its client. The caller replays whatever it was told, and
+``reasoning_content`` round-trips through ``openai_message`` as a
+``ReasoningPart`` (``core/codecs.py:95-102``), so ``full`` keeps replaying every
+turn's reasoning without the reasoning ever being labelled as the model's words.
+
+THE FIX, at 0.11.1: ``reply_to_openai`` emits the reasoning as
+``reasoning_content`` whenever the policy is not ``none`` — ``full`` and
+``keep-last`` identically — and leaves ``content`` as the model's text. One
+block, one file; ``reply_to_sse_events`` picks it up because it copies
+``reasoning_content`` out of the same message dict.
 
 Applied at image build time rather than vendored, so the upstream package stays
 a pinned dependency. It verifies the exact source text before rewriting and
 exits non-zero if it is absent, so a forge upgrade that touches these lines
 fails the build loudly instead of quietly shipping unpatched.
 
-See context/design/forge-on-the-tool-call-path.md for the measurements.
+See context/design/forge-on-the-tool-call-path.md for the measurements and
+context/design/forge-0.11-port.md for the port.
 """
 
 from __future__ import annotations
@@ -101,212 +110,29 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
-# Every block this patch inserts names the patch file, so one marker settles
-# "has this already been applied?" for all three targets.
 MARKER = "patches/forge_toolcall_content.py"
 
-WORKFLOW_REL = "forge/core/workflow.py"
-CLIENT_REL = "forge/clients/llamafile.py"
 CONVERT_REL = "forge/proxy/convert.py"
 
-
-# --- 1. ToolCall needs somewhere to put it -----------------------------------
-
-WORKFLOW_OLD = """    tool: str
-    args: Any  # may be a non-dict when malformed; ResponseValidator rejects shape
-    reasoning: str | None = None
+CONVERT_OLD = """        if reasoning and mode == "full":
+            message["content"] = "\\n".join(filter(None, [reasoning, text]))
+        elif reasoning and mode == "keep-last":
+            message["reasoning_content"] = reasoning
 """
 
-WORKFLOW_NEW = """    tool: str
-    args: Any  # may be a non-dict when malformed; ResponseValidator rejects shape
-    reasoning: str | None = None
-    # The assistant text that came WITH the call. Without it the response
-    # builder has nothing to put in `content` and fills the hole with the
-    # reasoning, so the model's own sentence is destroyed on every tool-calling
-    # turn. TextResponse gained the mirror image of this in
-    # patches/forge_reasoning_passthrough.py; this is the other branch.
-    # Added by patches/forge_toolcall_content.py.
-    content: str | None = None
+CONVERT_NEW = """        # Reasoning is NEVER content, whatever the replay policy: `full` used to
+        # prepend it to the model's own text, which is the field a client renders
+        # as the answer and a chat channel forwards. Replay is the rendered
+        # request's job (core/codecs.py replay_messages), not this one.
+        # patches/forge_toolcall_content.py.
+        if reasoning and mode != "none":
+            message["reasoning_content"] = reasoning
 """
 
 
-# --- 2. the llama.cpp client has to carry it ---------------------------------
-
-CLIENT_HELPER_ANCHOR = "def _downgrade_messages(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:"
-
-CLIENT_HELPER = '''def _forge_toolcall_content(content: str, reasoning_content: str) -> str | None:
-    """The assistant text that accompanied a tool call, or None.
-
-    Mirrors _resolve_reasoning's priority order, because the two must not both
-    claim the same characters. Where that method takes the content as reasoning,
-    this one must return nothing, or the text is delivered twice — once as the
-    answer and once as the thinking.
-
-    Added by patches/forge_toolcall_content.py.
-    """
-    if not content:
-        return None
-    if reasoning_content:
-        # The server separated them: content is the answer.
-        return content
-    think_text, cleaned = _extract_think_tags(content)
-    if think_text:
-        # Tags were inline; _resolve_reasoning takes think_text, we take the rest.
-        return cleaned or None
-    # Nothing separates them, so _resolve_reasoning falls back to the content
-    # itself. There is no answer text here, only deliberation.
-    return None
-
-
-'''
-
-
-CLIENT_STREAM_OLD = """                    result_calls.append(ToolCall(
-                        tool=part["name"],
-                        args=decode_tool_args(part["args"]),
-                        reasoning=reasoning if idx == 0 else None,
-                    ))
-"""
-
-CLIENT_STREAM_NEW = """                    result_calls.append(ToolCall(
-                        tool=part["name"],
-                        args=decode_tool_args(part["args"]),
-                        reasoning=reasoning if idx == 0 else None,
-                        content=(
-                            _forge_toolcall_content(
-                                accumulated_content, accumulated_reasoning
-                            )
-                            if idx == 0
-                            else None
-                        ),
-                    ))
-"""
-
-
-CLIENT_WHOLE_OLD = """                result_calls.append(ToolCall(
-                    tool=tc_func.get("name", ""),
-                    args=decode_tool_args(tc_func.get("arguments")),
-                    reasoning=reasoning if i == 0 else None,
-                ))
-"""
-
-CLIENT_WHOLE_NEW = """                result_calls.append(ToolCall(
-                    tool=tc_func.get("name", ""),
-                    args=decode_tool_args(tc_func.get("arguments")),
-                    reasoning=reasoning if i == 0 else None,
-                    content=(
-                        _forge_toolcall_content(
-                            choice.get("content", "") or "",
-                            choice.get("reasoning_content", "") or "",
-                        )
-                        if i == 0
-                        else None
-                    ),
-                ))
-"""
-
-
-# --- 3. the response builders have to emit it --------------------------------
-
-CONVERT_WHOLE_OLD = """    reasoning = tool_calls[0].reasoning if tool_calls else None
-    message: dict[str, Any] = {
-        "role": "assistant",
-        "content": reasoning if reasoning_replay == "full" else None,
-        "tool_calls": tc_list,
-    }
-    if reasoning and reasoning_replay == "keep-last":
-        message["reasoning_content"] = reasoning
-"""
-
-CONVERT_WHOLE_NEW = """    reasoning = tool_calls[0].reasoning if tool_calls else None
-    # patches/forge_toolcall_content.py: content is the model's own text, and
-    # the reasoning goes in the field that is FOR reasoning. The replay policy
-    # is enforced inbound by filter_openai_reasoning_messages, so nothing here
-    # needs to smuggle the reasoning through `content` to make `full` work.
-    tc_content = tool_calls[0].content if tool_calls else None
-    message: dict[str, Any] = {
-        "role": "assistant",
-        "content": tc_content,
-        "tool_calls": tc_list,
-    }
-    if reasoning and reasoning_replay != "none":
-        message["reasoning_content"] = reasoning
-"""
-
-
-CONVERT_SSE_OLD = """    reasoning = tool_calls[0].reasoning if tool_calls else None
-    if reasoning and reasoning_replay != "none":
-        delta: dict[str, Any] = {"role": "assistant"}
-        if reasoning_replay == "full":
-            delta["content"] = reasoning
-        else:
-            delta["reasoning_content"] = reasoning
-        events.append({
-"""
-
-CONVERT_SSE_NEW = """    reasoning = tool_calls[0].reasoning if tool_calls else None
-    # patches/forge_toolcall_content.py — see tool_calls_to_openai above. One
-    # delta can carry both fields, so the client gets the answer and the
-    # thinking in the same chunk, each in its own key.
-    tc_content = tool_calls[0].content if tool_calls else None
-    if (reasoning and reasoning_replay != "none") or tc_content:
-        delta: dict[str, Any] = {"role": "assistant"}
-        if reasoning and reasoning_replay != "none":
-            delta["reasoning_content"] = reasoning
-        if tc_content:
-            delta["content"] = tc_content
-        events.append({
-"""
-
-
-def fail(msg: str) -> None:
-    print(f"forge_toolcall_content: {msg}", file=sys.stderr)
+def fail(message: str) -> None:
+    print(f"forge_toolcall_content: {message}", file=sys.stderr)
     raise SystemExit(1)
-
-
-def replace_once(source: str, old: str, new: str, rel: str, what: str) -> str:
-    count = source.count(old)
-    if count != 1:
-        fail(
-            f"expected exactly 1 occurrence of the {what} block in {rel}, found "
-            f"{count}. forge changed it — re-read the file before shipping this."
-        )
-    return source.replace(old, new, 1)
-
-
-def patch_workflow(root: Path) -> None:
-    path = root / WORKFLOW_REL
-    if not path.is_file():
-        fail(f"{path} not found — is this a forge install?")
-    source = path.read_text()
-    # Guard on THIS patch's own marker, never on the absence of WORKFLOW_OLD:
-    # WORKFLOW_NEW keeps those three lines and appends to them, so the old text
-    # is still present afterwards and "old is gone" would never be true. The
-    # first cut of this file made exactly that mistake and appended a SECOND
-    # content field on a re-run.
-    if MARKER in source:
-        print(f"forge_toolcall_content: {WORKFLOW_REL} already patched")
-        return
-    source = replace_once(source, WORKFLOW_OLD, WORKFLOW_NEW, WORKFLOW_REL, "ToolCall dataclass")
-    path.write_text(source)
-    print(f"forge_toolcall_content: patched {WORKFLOW_REL} (ToolCall.content)")
-
-
-def patch_client(root: Path) -> None:
-    path = root / CLIENT_REL
-    if not path.is_file():
-        fail(f"{path} not found — is this a forge install?")
-    source = path.read_text()
-    if MARKER in source:
-        print(f"forge_toolcall_content: {CLIENT_REL} already patched")
-        return
-    if source.count(CLIENT_HELPER_ANCHOR) != 1:
-        fail(f"helper anchor not found exactly once in {CLIENT_REL}")
-    source = source.replace(CLIENT_HELPER_ANCHOR, CLIENT_HELPER + CLIENT_HELPER_ANCHOR, 1)
-    source = replace_once(source, CLIENT_STREAM_OLD, CLIENT_STREAM_NEW, CLIENT_REL, "streaming ToolCall")
-    source = replace_once(source, CLIENT_WHOLE_OLD, CLIENT_WHOLE_NEW, CLIENT_REL, "non-streaming ToolCall")
-    path.write_text(source)
-    print(f"forge_toolcall_content: patched {CLIENT_REL} (helper + 2 construction sites)")
 
 
 def patch_convert(root: Path) -> None:
@@ -314,13 +140,18 @@ def patch_convert(root: Path) -> None:
     if not path.is_file():
         fail(f"{path} not found — is this a forge install?")
     source = path.read_text()
-    if MARKER in source:
+    if MARKER in source and "if reasoning and mode != \"none\":" in source:
         print(f"forge_toolcall_content: {CONVERT_REL} already patched")
         return
-    source = replace_once(source, CONVERT_WHOLE_OLD, CONVERT_WHOLE_NEW, CONVERT_REL, "tool_calls_to_openai")
-    source = replace_once(source, CONVERT_SSE_OLD, CONVERT_SSE_NEW, CONVERT_REL, "tool_calls_to_sse_events")
-    path.write_text(source)
-    print(f"forge_toolcall_content: patched {CONVERT_REL} (2 response builders)")
+    count = source.count(CONVERT_OLD)
+    if count != 1:
+        fail(
+            f"expected exactly 1 occurrence of the reply_to_openai reasoning block in "
+            f"{CONVERT_REL}, found {count}. forge changed it — re-read the file before "
+            "shipping."
+        )
+    path.write_text(source.replace(CONVERT_OLD, CONVERT_NEW, 1))
+    print(f"forge_toolcall_content: patched {CONVERT_REL} (reasoning never in content)")
 
 
 def main(argv: list[str]) -> int:
@@ -329,8 +160,6 @@ def main(argv: list[str]) -> int:
     root = Path(argv[0])
     if not root.is_dir():
         fail(f"{root} is not a directory")
-    patch_workflow(root)
-    patch_client(root)
     patch_convert(root)
     return 0
 

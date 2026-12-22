@@ -13,16 +13,28 @@ serves, and does the wrong thing. Every defect these patches exist to fix was
 exactly that shape — forge ran perfectly and returned the wrong field.
 
 So this drives the patched functions directly, in the image, with no server and
-no GPU. It is the cheapest gate this repo has for the one class of bug that has
+no GPU. Where it can, it drives the WHOLE proxy path — handle_chat_completions,
+run_inference, the real LlamafileClient and its parser, the real validator and
+converters — with only the HTTP transport faked, so a check sees what pi would
+see. It is the cheapest gate this repo has for the one class of bug that has
 cost it the most.
+
+Ported to forge 0.11 (canonical RichMessage primitives) on 2026-12-19; see
+context/design/forge-0.11-port.md. Every check is guarded, so on an UNPATCHED
+image the run reports each live defect as its own FAIL instead of stopping at
+the first missing name — which is how the port's per-patch evidence was taken.
 
 WHAT IT PINS
 
+  merge_consecutive     (dropped at 0.11: fixed upstream in 0.10.1) list content
+                        on adjacent same-role messages merges instead of raising
   cached_tokens         prompt_tokens_details survives the usage rebuild
-  reasoning_passthrough a reasoning-only turn is not destroyed, and
-                        finish_reason is the backend's rather than "stop"
+  reasoning_passthrough a reasoning-only turn is not destroyed, finish_reason is
+                        the backend's rather than "stop", and the finish_reason
+                        is never replayed to the backend as a message field
   toolcall_content      on a tool-call turn the model's CONTENT is content and
-                        its REASONING is reasoning_content — never swapped
+                        its REASONING is reasoning_content — never merged, under
+                        any replay policy
   toolcall_passthrough  on the branch an AGENT turn takes — a text reply to a
                         request carrying tools, which forge counts as a
                         validation failure — the reasoning survives and the
@@ -40,36 +52,37 @@ WHAT IT PINS
                         no usage, no finish_reason and no log line
   text_sse_passthrough  the OpenAI SSE text path — the one pi takes on every
                         turn — carries the reasoning in its own delta and the
-                        backend's finish_reason, so a truncated turn is not
-                        reported as a natural stop
-  stream_timeout        a read timeout out of OpenAICompatClient.send_stream is
-                        a BackendError(408) rather than a raw httpx exception
-  llamafile_timeout     the same, on the client and the method the live
-                        traceback named — LlamafileClient.send, which is what
-                        forge's proxy actually calls
+                        backend's finish_reason
+  stream_timeout        (dropped at 0.10.0) a read timeout out of
+                        OpenAICompatClient.send_stream is a BackendError(408)
+  llamafile_timeout     the same, on the client the proxy actually uses —
+                        LlamafileClient.send and send_stream
   sse_error_shape       a failure after the SSE headers went out reaches the
                         client as a non-empty error OBJECT and a terminal
                         finish_reason — and never as a natural "stop"
   backend_error_detail  the backend's own sentence reaches the client instead of
                         a bare "Backend returned 500" — lifted out of a JSON
-                        error envelope only, with an HTML body, a non-object
-                        body and a message-less envelope all left exactly where
-                        upstream put them, and the status code unchanged
-  tool_schema           a tool whose schema uses a type list, anyOf, oneOf,
-                        allOf, $ref, const or no type at all builds, and the
-                        backend is sent the client's schema, not forge's lossy
-                        rebuild of it
+                        error envelope only
+  tool_schema           (dropped at 0.11: ToolDefinition keeps the schema) a
+                        type list, anyOf, oneOf, allOf, $ref, const or untyped
+                        property reaches the backend exactly as the client sent it
+  atem_rescue           a tool call written as Meta Muse Glimmer 1.5's ATEM text
+                        is rescued, with values converted by the tool's schema,
+                        and a truncated or unknown one is not
 
-text_sse_passthrough is checked in both directions on purpose. A test that only
-proves the new behaviour cannot tell a working flag from a flag that is never
-read.
+Flags are checked in both directions on purpose. A test that only proves the new
+behaviour cannot tell a working flag from a flag that is never read.
 """
 
 from __future__ import annotations
 
+import asyncio
+import copy
 import importlib
+import json
 import os
 import sys
+from contextlib import contextmanager
 
 PASSED = 0
 FAILED = 0
@@ -89,117 +102,320 @@ def eq(name: str, got, want) -> None:
     check(name, got == want, f"got {got!r}, want {want!r}")
 
 
-def main() -> int:
-    from forge.core.workflow import TextResponse, ToolCall
-    from forge.proxy import convert
+@contextmanager
+def guarded(label: str):
+    """A raise inside one group is ONE failure, not the end of the run.
 
-    print("\npatches/forge_toolcall_content.py")
-    check("ToolCall carries content", "content" in ToolCall.__dataclass_fields__)
-    tc = ToolCall(tool="weather", args={"city": "Paris"}, reasoning="THINKING", content="SPOKEN")
+    On an unpatched image the patched names do not exist; that has to show up
+    as a failure of the group that needs them, with every later group still run.
+    """
+    try:
+        yield
+    except Exception as exc:  # noqa: BLE001 — the exception is the verdict
+        check(f"{label} (raised)", False, f"{type(exc).__name__}: {exc}")
 
-    out = convert.tool_calls_to_openai([tc], model="m", reasoning_replay="full")
-    msg = out["choices"][0]["message"]
-    eq("content is the model's text, not its reasoning", msg.get("content"), "SPOKEN")
-    eq("reasoning goes in reasoning_content", msg.get("reasoning_content"), "THINKING")
-    eq("the tool call survives", msg["tool_calls"][0]["function"]["name"], "weather")
 
-    out = convert.tool_calls_to_openai([tc], model="m", reasoning_replay="keep-last")
-    msg = out["choices"][0]["message"]
-    eq("keep-last keeps the content too", msg.get("content"), "SPOKEN")
-    eq("keep-last still emits reasoning_content", msg.get("reasoning_content"), "THINKING")
+# ── a fake llama-server, and the real proxy path in front of it ──────────────
 
-    out = convert.tool_calls_to_openai([tc], model="m", reasoning_replay="none")
-    msg = out["choices"][0]["message"]
-    eq("none drops the reasoning", msg.get("reasoning_content"), None)
-    eq("...but never the content", msg.get("content"), "SPOKEN")
 
-    events = convert.tool_calls_to_sse_events([tc], model="m", reasoning_replay="full")
-    deltas = [c["delta"] for e in events for c in e.get("choices", [])]
-    content = "".join(d.get("content") or "" for d in deltas)
-    reasoning = "".join(d.get("reasoning_content") or "" for d in deltas)
-    eq("streamed content is the model's text", content, "SPOKEN")
-    eq("streamed reasoning is in its own field", reasoning, "THINKING")
+class _Resp:
+    def __init__(self, status: int, payload=None, text: str | None = None):
+        self.status_code = status
+        self._payload = payload
+        self.text = text if text is not None else json.dumps(payload)
 
-    print("\npatches/forge_reasoning_passthrough.py")
-    check("TextResponse carries reasoning", "reasoning" in TextResponse.__dataclass_fields__)
-    check("TextResponse carries finish_reason", "finish_reason" in TextResponse.__dataclass_fields__)
-    # Its signature takes the FIELDS, not the TextResponse — the dataclass is
-    # what carries them from the client to the caller that unpacks it. Passing
-    # the object works (it lands in `content`) and produces a response whose
-    # content is a repr, which is why this test asserts the content rather than
-    # only asserting the reasoning survived.
-    tr = TextResponse(content="", reasoning="ONLY-REASONING", finish_reason="length")
-    out = convert.text_response_to_openai(
-        tr.content, model="m", reasoning=tr.reasoning, finish_reason=tr.finish_reason
-    )
-    msg = out["choices"][0]["message"]
-    eq("a reasoning-only turn is not destroyed", msg.get("reasoning_content"), "ONLY-REASONING")
-    eq("reasoning is NOT merged into content", msg.get("content"), "")
-    eq("finish_reason is the backend's, not a hardcoded stop", out["choices"][0]["finish_reason"], "length")
+    def json(self):
+        return self._payload if self._payload is not None else json.loads(self.text)
 
-    print("\npatches/forge_toolcall_passthrough.py")
-    from forge.core.inference import _ToolCallExhausted
-    from forge.errors import ToolCallError
+
+class _FakeHTTP:
+    """Stands in for LlamafileClient._http; records every body it is sent."""
+
+    def __init__(self, responses):
+        import httpx
+
+        self.headers = httpx.Headers()
+        self.responses = list(responses)
+        self.bodies: list[dict] = []
+
+    async def post(self, url, json=None, headers=None):  # noqa: A002 — httpx's name
+        self.bodies.append(copy.deepcopy(json))
+        return self.responses.pop(0)
+
+
+def llama(content="", reasoning=None, tool_calls=None, finish="stop", usage=None):
+    """One llama-server /v1/chat/completions 200, shaped as llama sends it."""
+    message = {"role": "assistant", "content": content}
+    if reasoning is not None:
+        message["reasoning_content"] = reasoning
+    if tool_calls:
+        message["tool_calls"] = tool_calls
+    return _Resp(200, {
+        "choices": [{"index": 0, "message": message, "finish_reason": finish}],
+        "usage": usage or {"prompt_tokens": 10, "completion_tokens": 5, "total_tokens": 15},
+    })
+
+
+def call(name, arguments, cid="c1"):
+    return {"id": cid, "type": "function",
+            "function": {"name": name, "arguments": arguments}}
+
+
+def make_client(responses):
+    from forge.clients.llamafile import LlamafileClient
+
+    client = LlamafileClient("test-model.gguf", base_url="http://backend/v1")
+    client._http = _FakeHTTP(responses)
+    return client
+
+
+def proxy(body, responses, *, protocol="openai", max_retries=0, max_tool_errors=2,
+          replay="full"):
+    """Drive handle_chat_completions end to end. Returns (client-facing out, backend bodies)."""
+    from forge._backend_profiles import ClientAdapter
+    from forge.context.manager import ContextManager
+    from forge.context.strategies import NoCompact
     from forge.proxy import handler
 
-    # 1. The carrier. `usage` was already carried across this exception; the
-    #    other two things the final attempt knew were dropped on the floor.
-    exhausted = _ToolCallExhausted(
-        "exhausted", raw_response="TEXT", usage=None,
-        reasoning="THINKING", finish_reason="length",
-    )
-    eq("the exhaustion carrier keeps the reasoning", exhausted.reasoning, "THINKING")
-    eq("...and the real finish_reason", exhausted.finish_reason, "length")
-    eq("...and still the text", exhausted.raw_response, "TEXT")
+    client = make_client(responses)
+    prepared = handler._prepare_request(body, client, ClientAdapter.LLAMAFILE, protocol=protocol)
+    out = asyncio.run(handler.handle_chat_completions(
+        body, client, ContextManager(strategy=NoCompact(), budget_tokens=None),
+        ClientAdapter.LLAMAFILE, prepared,
+        max_retries=max_retries, max_tool_errors=max_tool_errors,
+        protocol=protocol, reasoning_replay=replay,
+    ))
+    return out, client._http.bodies
 
-    # 2. The handler reads them with getattr because the `except` clause catches
-    #    the PUBLIC error, which any other caller may raise without these. If
-    #    that ever became a plain attribute access it would be an AttributeError
-    #    on a live request, so the defensive read is pinned rather than assumed.
+
+BASH_TOOL = {"type": "function", "function": {
+    "name": "bash", "description": "run a command",
+    "parameters": {"type": "object", "properties": {"command": {"type": "string"}},
+                   "required": ["command"]}}}
+
+
+def msg_of(out):
+    return out["choices"][0]["message"]
+
+
+def sse_deltas(events):
+    return [c["delta"] for e in events for c in e.get("choices", [])]
+
+
+def main() -> int:
+    import httpx
+
+    from forge.core.messages import (
+        MessageRole, ReasoningPart, RichMessage, TextPart, ToolCallPart, ValidArguments,
+    )
+    from forge.errors import BackendError, ToolCallError
+    from forge.proxy import convert, handler
+
+    def reply(*parts):
+        return RichMessage(MessageRole.ASSISTANT, list(parts))
+
+    # ── merge_consecutive (DROPPED at 0.11.1: fixed upstream in 0.10.1) ──────
+    print("\nmerge_consecutive (dropped: forge 0.10.1 merges list content natively)")
+    from forge.clients import llamafile
+
+    with guarded("list-content merge"):
+        merged = llamafile._merge_consecutive([
+            {"role": "user", "content": [{"type": "text", "text": "U1"}]},
+            {"role": "user", "content": "U2"},
+        ])
+        eq("two adjacent user turns, one with LIST content, merge into one", len(merged), 1)
+        content = merged[0]["content"]
+        check("...as blocks, not a TypeError or a flattened string", isinstance(content, list),
+              repr(content))
+        texts = [b.get("text") for b in content if isinstance(b, dict)]
+        check("...and both texts survive", "U1" in texts and "U2" in texts, repr(texts))
+        merged = llamafile._merge_consecutive([
+            {"role": "user", "content": [{"type": "image_url", "image_url": {"url": "x"}}]},
+            {"role": "user", "content": [{"type": "text", "text": "U2"}]},
+        ])
+        check("...and a non-text block survives the merge itself",
+              any(b.get("type") == "image_url" for b in merged[0]["content"]))
+        eq("string+string keeps upstream's blank-line join",
+           llamafile._merge_consecutive([{"role": "user", "content": "a"},
+                                         {"role": "user", "content": "b"}])[0]["content"],
+           "a\n\nb")
+
+    with guarded("list-content merge, end to end"):
+        out, bodies = proxy({"messages": [
+            {"role": "user", "content": [{"type": "text", "text": "first try"}]},
+            {"role": "user", "content": [{"type": "text", "text": "retyped"}]},
+        ]}, [llama("hi")])
+        sent = bodies[0]["messages"]
+        eq("the retyped-question request reaches the backend as ONE user turn", len(sent), 1)
+        check("...carrying both texts", "first try" in json.dumps(sent) and "retyped" in json.dumps(sent))
+
+    # Upstream behaviour pinned, not fixed: 0.11 ingress refuses non-text blocks
+    # (core/codecs.py text_parts). This stack runs MMPROJ_FILE empty; if that
+    # ever changes, this is the check that says images are refused, not lost.
+    with guarded("non-text ingress"):
+        from forge.proxy.handler import _RequestInputError
+        try:
+            proxy({"messages": [{"role": "user", "content": [
+                {"type": "image_url", "image_url": {"url": "data:,"}}]}]}, [llama("x")])
+            refused = False
+        except _RequestInputError:
+            refused = True
+        check("an image block is REFUSED at ingress (0.11 upstream), not silently dropped",
+              refused)
+
+    # ── cached_tokens ─────────────────────────────────────────────────────────
+    print("\npatches/forge_cached_tokens.py")
+    cached_usage = {"prompt_tokens": 11, "completion_tokens": 4, "total_tokens": 15,
+                    "prompt_tokens_details": {"cached_tokens": 7}}
+    with guarded("cached tokens"):
+        out, _ = proxy({"messages": [{"role": "user", "content": "hi"}]},
+                       [llama("ok", usage=cached_usage)])
+        eq("llama's cache counter reaches the client", out["usage"].get("prompt_tokens_details"),
+           {"cached_tokens": 7})
+        out, _ = proxy({"messages": [{"role": "user", "content": "hi"}], "stream": True},
+                       [llama("ok", usage=cached_usage)])
+        eq("...on the streaming shape too", out[-1].get("usage", {}).get("prompt_tokens_details"),
+           {"cached_tokens": 7})
+        out, _ = proxy({"messages": [{"role": "user", "content": "hi"}], "tools": [BASH_TOOL]},
+                       [llama("", tool_calls=[call("bash", '{"command": "ls"}')],
+                              finish="tool_calls", usage=cached_usage)])
+        eq("...and on a tool-call turn", out["usage"].get("prompt_tokens_details"),
+           {"cached_tokens": 7})
+        out, _ = proxy({"messages": [{"role": "user", "content": "hi"}]}, [llama("ok")])
+        check("no cache read -> no prompt_tokens_details key (byte-identical to upstream)",
+              "prompt_tokens_details" not in out["usage"])
+
+    # ── toolcall_content ──────────────────────────────────────────────────────
+    print("\npatches/forge_toolcall_content.py")
+    tc = reply(ReasoningPart("THINKING", field_name="reasoning_content"), TextPart("SPOKEN"),
+               ToolCallPart("weather", ValidArguments({"city": "Paris"})))
+    with guarded("tool-call content"):
+        msg = msg_of(convert.reply_to_openai(tc, model="m", reasoning_replay="full"))
+        eq("content is the model's text, not its reasoning", msg.get("content"), "SPOKEN")
+        eq("reasoning goes in reasoning_content", msg.get("reasoning_content"), "THINKING")
+        eq("the tool call survives", msg["tool_calls"][0]["function"]["name"], "weather")
+
+        msg = msg_of(convert.reply_to_openai(tc, model="m", reasoning_replay="keep-last"))
+        eq("keep-last keeps the content too", msg.get("content"), "SPOKEN")
+        eq("keep-last still emits reasoning_content", msg.get("reasoning_content"), "THINKING")
+
+        msg = msg_of(convert.reply_to_openai(tc, model="m", reasoning_replay="none"))
+        eq("none drops the reasoning", msg.get("reasoning_content"), None)
+        eq("...but never the content", msg.get("content"), "SPOKEN")
+
+        deltas = sse_deltas(convert.reply_to_sse_events(tc, model="m", reasoning_replay="full"))
+        eq("streamed content is the model's text",
+           "".join(d.get("content") or "" for d in deltas), "SPOKEN")
+        eq("streamed reasoning is in its own field",
+           "".join(d.get("reasoning_content") or "" for d in deltas), "THINKING")
+
+    with guarded("tool-call content, end to end"):
+        out, _ = proxy({"messages": [{"role": "user", "content": "weather?"}], "tools": [BASH_TOOL]},
+                       [llama("SPOKEN", reasoning="THINKING",
+                              tool_calls=[call("bash", '{"command": "curl wttr.in"}')],
+                              finish="tool_calls")], replay="full")
+        msg = msg_of(out)
+        eq("end to end under FORGE_REASONING_REPLAY=full: content is what the model said",
+           msg.get("content"), "SPOKEN")
+        eq("...and the reasoning is reasoning_content", msg.get("reasoning_content"), "THINKING")
+
+    # ── reasoning_passthrough ─────────────────────────────────────────────────
+    print("\npatches/forge_reasoning_passthrough.py")
+    check("RichMessage carries finish_reason", "finish_reason" in RichMessage.__dataclass_fields__)
+    with guarded("text builder"):
+        out = convert.text_response_to_openai("", model="m", reasoning="ONLY-REASONING",
+                                              finish_reason="length")
+        msg = msg_of(out)
+        eq("a reasoning-only turn is not destroyed", msg.get("reasoning_content"), "ONLY-REASONING")
+        eq("reasoning is NOT merged into content", msg.get("content"), "")
+        eq("finish_reason is the backend's, not a hardcoded stop",
+           out["choices"][0]["finish_reason"], "length")
+
+    with guarded("llama client finish_reason"):
+        from forge.clients.base import RequestMetadata
+        from forge.core.messages import ConversationState
+
+        client = make_client([llama("", reasoning="R", finish="length")])
+        state = ConversationState([RichMessage(MessageRole.USER, [TextPart("hi")])])
+        got = asyncio.run(client.send(client.render_request(state, None, RequestMetadata())))
+        eq("LlamafileClient.send records the backend's finish_reason",
+           getattr(got, "finish_reason", None), "length")
+
+        from forge.clients.replies import openai_stream
+
+        class _Lines:
+            async def aiter_lines(self):
+                yield 'data: {"choices":[{"delta":{"content":"he"}}]}'
+                yield 'data: {"choices":[{"delta":{"content":"y"},"finish_reason":"length"}]}'
+                yield "data: [DONE]"
+
+        async def _final():
+            async for chunk in openai_stream(_Lines(), lambda c: None):
+                if chunk.response is not None:
+                    return chunk.response
+
+        eq("...and so does the shared stream parser",
+           getattr(asyncio.run(_final()), "finish_reason", None), "length")
+
+    with guarded("no-tools passthrough, end to end"):
+        out, _ = proxy({"messages": [{"role": "user", "content": "think hard"}]},
+                       [llama("", reasoning="ONLY-REASONING", finish="length")])
+        msg = msg_of(out)
+        eq("end to end: a reasoning-only turn keeps its reasoning",
+           msg.get("reasoning_content"), "ONLY-REASONING")
+        eq("...and is reported as truncated, not finished", out["choices"][0]["finish_reason"], "length")
+
+    with guarded("finish_reason never replayed"):
+        # One retry: the first reply (text, with tools on the request) is
+        # replayed to the backend in the second request. The field this patch
+        # adds must not ride along as a message key.
+        _, bodies = proxy({"messages": [{"role": "user", "content": "go"}], "tools": [BASH_TOOL]},
+                          [llama("just text", finish="length"),
+                           llama("", tool_calls=[call("bash", '{"command": "ls"}')],
+                                 finish="tool_calls")], max_retries=1)
+        eq("the retry was actually made", len(bodies), 2)
+        check("finish_reason is never replayed to the backend as a message field",
+              all("finish_reason" not in m for m in bodies[-1]["messages"]),
+              json.dumps(bodies[-1]["messages"])[:300])
+
+    # ── toolcall_passthrough ──────────────────────────────────────────────────
+    print("\npatches/forge_toolcall_passthrough.py")
+    from forge.core.inference import _ToolCallExhausted
+
+    with guarded("exhaustion carrier"):
+        exhausted = _ToolCallExhausted("exhausted", raw_response="TEXT", usage=None,
+                                       reasoning="THINKING", finish_reason="length")
+        eq("the exhaustion carrier keeps the reasoning", exhausted.reasoning, "THINKING")
+        eq("...and the real finish_reason", exhausted.finish_reason, "length")
+        eq("...and still the text", exhausted.raw_response, "TEXT")
+
+    # The handler reads them with getattr because the `except` clause catches
+    # the PUBLIC error, which any other caller may raise without these.
     plain = ToolCallError("no fields here", raw_response="TEXT")
     eq("a plain ToolCallError has no reasoning", getattr(plain, "reasoning", None), None)
     eq("...and no finish_reason", getattr(plain, "finish_reason", None), None)
 
-    # 3. The emitter. This is the call the passthrough branch makes, with the
-    #    arguments it now supplies.
-    out = handler._emit_text(
-        "TEXT", "m", "openai", False, usage=None,
-        reasoning="THINKING", finish_reason="length",
-    )
-    msg = out["choices"][0]["message"]
-    eq("an exhausted turn keeps its reasoning", msg.get("reasoning_content"), "THINKING")
-    eq("reasoning is NOT merged into content", msg.get("content"), "TEXT")
-    eq(
-        "a truncated agent turn is not reported as a natural stop",
-        out["choices"][0]["finish_reason"],
-        "length",
-    )
+    with guarded("emitter"):
+        out = handler._emit_text("TEXT", "m", "openai", False, usage=None,
+                                 reasoning="THINKING", finish_reason="length")
+        msg = msg_of(out)
+        eq("an exhausted turn keeps its reasoning", msg.get("reasoning_content"), "THINKING")
+        eq("reasoning is NOT merged into content", msg.get("content"), "TEXT")
+        eq("a truncated agent turn is not reported as a natural stop",
+           out["choices"][0]["finish_reason"], "length")
 
-    # 4. The wiring, which is the half the three above cannot see: the branch
-    #    has to actually PASS them. Same shape as the cached_tokens check below —
-    #    a source assertion where driving the real path would need a backend, a
-    #    validator and an error budget.
-    hsrc = open(handler.__file__).read()
-    branch = hsrc[hsrc.index("except ToolCallError as exc:"):]
-    branch = branch[: branch.index("# run_inference returns None")]
-    check(
-        "the passthrough branch forwards the reasoning",
-        'reasoning = getattr(exc, "reasoning", None)' in branch
-        and "reasoning=reasoning" in branch,
-    )
-    check(
-        "the passthrough branch forwards the finish_reason",
-        'finish_reason = getattr(exc, "finish_reason", None)' in branch
-        and "finish_reason=finish_reason" in branch,
-    )
+    with guarded("agent turn, end to end"):
+        # The majority path: tools on the request, the model answers in text,
+        # FORGE_MAX_RETRIES=0 sends it straight to the passthrough branch.
+        out, _ = proxy({"messages": [{"role": "user", "content": "done?"}], "tools": [BASH_TOOL]},
+                       [llama("TEXT", reasoning="THINKING", finish="length")])
+        msg = msg_of(out)
+        eq("end to end: the agent turn's text is the content", msg.get("content"), "TEXT")
+        eq("...its reasoning survives", msg.get("reasoning_content"), "THINKING")
+        eq("...and its finish_reason is the backend's", out["choices"][0]["finish_reason"], "length")
 
-    print("\npatches/forge_cached_tokens.py")
-    src = open(convert.__file__).read()
-    check("the usage builder knows about cached tokens", "prompt_tokens_details" in src)
-
+    # ── merge_across_tools ────────────────────────────────────────────────────
     print("\npatches/forge_merge_across_tools.py")
-    from forge.clients import llamafile
-
     tool_pair = [
         {"role": "user", "content": "U1"},
         {"role": "assistant", "content": "A", "tool_calls": [{"id": "c1"}]},
@@ -210,158 +426,144 @@ def main() -> int:
     eq("user turns either side of a tool pair stay separate", len(merged), 4)
     eq("...and the newest one is still last", merged[-1]["content"], "U2")
 
-    adjacent = [
-        {"role": "user", "content": "U1"},
-        {"role": "user", "content": "U2"},
-    ]
-    merged = llamafile._merge_consecutive(adjacent)
+    merged = llamafile._merge_consecutive([{"role": "user", "content": "U1"},
+                                           {"role": "user", "content": "U2"}])
     eq("truly adjacent same-role messages still merge", len(merged), 1)
     check("...and both texts survive the merge", "U1" in merged[0]["content"] and "U2" in merged[0]["content"])
+
+    with guarded("merge across tools, end to end"):
+        _, bodies = proxy({"messages": [
+            {"role": "user", "content": "U1"},
+            {"role": "assistant", "content": "", "tool_calls": [call("bash", '{"command": "ls"}')]},
+            {"role": "tool", "tool_call_id": "c1", "content": "R"},
+            {"role": "user", "content": "U2"},
+        ], "tools": [BASH_TOOL]}, [llama("", tool_calls=[call("bash", '{"command": "pwd"}')],
+                                         finish="tool_calls")])
+        sent = bodies[0]["messages"]
+        eq("end to end: the backend sees all four messages, newest instruction last",
+           [m["role"] for m in sent], ["user", "assistant", "tool", "user"])
 
     # The other direction. Without this, a flag that is never read passes.
     os.environ["FORGE_MERGE_ACROSS_TOOLS"] = "1"
     importlib.reload(llamafile)
-    merged = llamafile._merge_consecutive(tool_pair)
-    eq("FORGE_MERGE_ACROSS_TOOLS=1 restores the upstream merge", len(merged), 3)
+    eq("FORGE_MERGE_ACROSS_TOOLS=1 restores the upstream merge",
+       len(llamafile._merge_consecutive(tool_pair)), 3)
     os.environ.pop("FORGE_MERGE_ACROSS_TOOLS", None)
     importlib.reload(llamafile)
-    eq("...and clearing it restores the patched behaviour", len(llamafile._merge_consecutive(tool_pair)), 4)
+    eq("...and clearing it restores the patched behaviour",
+       len(llamafile._merge_consecutive(tool_pair)), 4)
 
-    # ── anthropic_reasoning ───────────────────────────────────────────────
+    # ── anthropic_reasoning ───────────────────────────────────────────────────
     #
     # The assertion that matters is the NEGATIVE one: nothing carrying the
     # reasoning may appear anywhere inside `content`, on either the block list
     # or the SSE deltas. vendor/prinny-channel allowlists `text` blocks, so a
     # regression here does not throw or log — it forwards the model's private
     # deliberation to a Matrix room and looks like a normal answer.
-    import json as _json
-    from forge.proxy.convert_anthropic import (
-        _anthropic_stop_reason, text_response_to_anthropic, text_to_anthropic_sse,
-        tool_calls_to_anthropic, tool_calls_to_anthropic_sse,
-    )
+    print("\npatches/forge_anthropic_reasoning.py")
+    from forge.proxy import convert_anthropic as ca
 
     SECRET = "PRIVATE-DELIBERATION-MARKER"
-    atc = ToolCall(tool="Bash", args={"command": "ls"}, reasoning=SECRET)
+    atc = reply(ReasoningPart(SECRET, field_name="reasoning_content"),
+                ToolCallPart("Bash", ValidArguments({"command": "ls"})))
 
-    r = tool_calls_to_anthropic([atc], reasoning_replay="full")
-    eq("anthropic tool-call content holds only tool_use blocks",
-       sorted({b["type"] for b in r["content"]}), ["tool_use"])
-    check("anthropic tool-call reasoning is NOT anywhere in content",
-          SECRET not in _json.dumps(r["content"]))
-    eq("anthropic tool-call reasoning is on reasoning_content",
-       r.get("reasoning_content"), SECRET)
-    check("reasoning_replay=none drops it entirely",
-          "reasoning_content" not in tool_calls_to_anthropic([atc], reasoning_replay="none"))
+    with guarded("anthropic tool-call reply"):
+        r = ca.reply_to_anthropic(atc, reasoning_replay="full")
+        eq("anthropic tool-call content holds only tool_use blocks",
+           sorted({b["type"] for b in r["content"]}), ["tool_use"])
+        check("anthropic tool-call reasoning is NOT anywhere in content",
+              SECRET not in json.dumps(r["content"]))
+        eq("anthropic tool-call reasoning is on reasoning_content", r.get("reasoning_content"), SECRET)
+        check("reasoning_replay=none drops it entirely",
+              "reasoning_content" not in ca.reply_to_anthropic(atc, reasoning_replay="none"))
 
-    t = text_response_to_anthropic("the answer", reasoning=SECRET, finish_reason="length")
-    check("anthropic text reasoning is NOT anywhere in content",
-          SECRET not in _json.dumps(t["content"]))
-    eq("anthropic text reasoning is on reasoning_content", t.get("reasoning_content"), SECRET)
-    eq("anthropic text stop_reason is the backend's", t["stop_reason"], "max_tokens")
-    # The old three-argument call is still how several call sites reach it.
-    plain = text_response_to_anthropic("the answer")
-    eq("anthropic text default stop_reason unchanged", plain["stop_reason"], "end_turn")
-    check("no reasoning_content key when there is no reasoning",
-          "reasoning_content" not in plain)
+        ev = ca.reply_to_anthropic_sse(atc, reasoning_replay="full")
+        check("anthropic SSE tool-call opens no text block",
+              not any(e.get("content_block", {}).get("type") == "text" for e in ev))
+        check("anthropic SSE tool-call reasoning is NOT in any event delta",
+              not any(SECRET in json.dumps(e.get("delta", {})) for e in ev))
+        eq("anthropic SSE tool-call reasoning rides on message_start",
+           ev[0]["message"].get("reasoning_content"), SECRET)
 
-    ev = tool_calls_to_anthropic_sse([atc], reasoning_replay="full")
-    check("anthropic SSE tool-call opens no text block",
-          not any(e.get("content_block", {}).get("type") == "text" for e in ev))
-    check("anthropic SSE tool-call reasoning is NOT in any event delta",
-          not any(SECRET in _json.dumps(e.get("delta", {})) for e in ev))
-    eq("anthropic SSE tool-call reasoning rides on message_start",
-       ev[0]["message"].get("reasoning_content"), SECRET)
+    with guarded("anthropic text"):
+        t = ca.text_response_to_anthropic("the answer", reasoning=SECRET, finish_reason="length")
+        check("anthropic text reasoning is NOT anywhere in content", SECRET not in json.dumps(t["content"]))
+        eq("anthropic text reasoning is on reasoning_content", t.get("reasoning_content"), SECRET)
+        eq("anthropic text stop_reason is the backend's", t["stop_reason"], "max_tokens")
+        plain_a = ca.text_response_to_anthropic("the answer")
+        eq("anthropic text default stop_reason unchanged", plain_a["stop_reason"], "end_turn")
+        check("no reasoning_content key when there is no reasoning", "reasoning_content" not in plain_a)
 
-    ev2 = text_to_anthropic_sse("the answer", reasoning=SECRET, finish_reason="length")
-    check("anthropic SSE text reasoning is NOT in any event delta",
-          not any(SECRET in _json.dumps(e.get("delta", {})) for e in ev2))
-    eq("anthropic SSE text reasoning rides on message_start",
-       ev2[0]["message"].get("reasoning_content"), SECRET)
-    eq("anthropic SSE text stop_reason is the backend's",
-       [e for e in ev2 if e["type"] == "message_delta"][0]["delta"]["stop_reason"],
-       "max_tokens")
+        ev2 = ca.text_to_anthropic_sse("the answer", reasoning=SECRET, finish_reason="length")
+        check("anthropic SSE text reasoning is NOT in any event delta",
+              not any(SECRET in json.dumps(e.get("delta", {})) for e in ev2))
+        eq("anthropic SSE text reasoning rides on message_start",
+           ev2[0]["message"].get("reasoning_content"), SECRET)
+        eq("anthropic SSE text stop_reason is the backend's",
+           [e for e in ev2 if e["type"] == "message_delta"][0]["delta"]["stop_reason"], "max_tokens")
 
-    # An unmapped finish_reason is the one case the schema cannot express. It
-    # is pinned so that a change to the fallback is a test failure rather than a
-    # silent "the model finished naturally".
-    for fr, want in (("stop", "end_turn"), ("length", "max_tokens"),
-                     ("tool_calls", "tool_use"), ("function_call", "tool_use"),
-                     ("content_filter", "refusal"), (None, "end_turn"),
-                     ("a_reason_forge_invented", "end_turn")):
-        eq(f"stop_reason map {fr!r}", _anthropic_stop_reason(fr), want)
+        # An unmapped finish_reason is the one case the schema cannot express.
+        for fr, want in (("stop", "end_turn"), ("length", "max_tokens"),
+                         ("tool_calls", "tool_use"), ("function_call", "tool_use"),
+                         ("content_filter", "refusal"), (None, "end_turn"),
+                         ("a_reason_forge_invented", "end_turn")):
+            eq(f"stop_reason map {fr!r}", ca._anthropic_stop_reason(fr), want)
 
+    with guarded("anthropic agent turn, end to end"):
+        out, _ = proxy({"model": "m", "max_tokens": 50, "messages": [
+            {"role": "user", "content": "done?"}],
+            "tools": [{"name": "bash", "description": "d",
+                       "input_schema": BASH_TOOL["function"]["parameters"]}]},
+            [llama("TEXT", reasoning=SECRET, finish="length")], protocol="anthropic")
+        check("end to end on /v1/messages: reasoning is NOT in content", SECRET not in json.dumps(out["content"]))
+        eq("...it is on reasoning_content", out.get("reasoning_content"), SECRET)
+        eq("...and the turn is reported as cut off", out["stop_reason"], "max_tokens")
+
+    # ── empty_turn ────────────────────────────────────────────────────────────
     print("\npatches/forge_empty_turn.py")
-    # Driven, not pinned. The other budget-shaped checks in this file assert
-    # source text because reaching the real path needs a backend, a validator and
-    # an error budget; this one supplies all three. The stub client is the only
-    # double — everything else is the shipped code, and the ONE thing that makes
-    # the defect appear is the pair of budgets .env actually sets.
-    import asyncio
-
-    from forge import Message, MessageMeta, MessageRole, MessageType, TextResponse, ToolCall
-    from forge.core.inference import TOOL_ERROR_KINDS, run_inference
+    # Driven, not pinned: the real run_inference, the real validator, the real
+    # client parsing a real llama-shaped reply, and the pair of budgets .env
+    # actually sets. Only the transport is faked.
+    from forge.clients.base import RequestMetadata
+    from forge.context.manager import ContextManager
+    from forge.context.strategies import NoCompact
+    from forge.core.inference import run_inference
+    from forge.core.messages import ConversationState
+    from forge.core.workflow import ToolDefinition
     from forge.guardrails.error_tracker import ErrorTracker
+    from forge.guardrails.nudge import TOOL_ERROR_KINDS
     from forge.guardrails.response_validator import ResponseValidator
 
-    eq("only tool_arg_validation spends the tool-error budget",
-       set(TOOL_ERROR_KINDS), {"tool_arg_validation"})
-
-    class _CM:
-        def maybe_compact(self, messages, step_index=None, step_hint=None):
-            return messages
-
-        def check_thresholds(self, messages):
-            return None
-
-        def invalidate_usage(self):
-            pass
-
-        def update_token_count(self, n):
-            pass
-
-    class _Client:
-        api_format = "openai"
-
-        def __init__(self, response):
-            self.response = response
-            self.calls = 0
-
-        async def send(self, api_messages, tools=None, sampling=None, passthrough=None,
-                       inbound_anthropic_body=None, **kw):
-            self.calls += 1
-            return self.response
-
-    class _Spec:
-        def __init__(self, name):
-            self.name = name
+    eq("only tool_arg_validation spends the tool-error budget", set(TOOL_ERROR_KINDS), {"tool_arg_validation"})
 
     def drive(response):
-        """Returns ('raised', exc) or ('returned', result) plus the call count."""
-        client = _Client(response)
+        """('raised', exc, calls) or ('returned', result, calls)."""
+        client = make_client([response])
 
         async def _run():
             return await run_inference(
-                messages=[Message(MessageRole.USER, "hi", MessageMeta(MessageType.USER_INPUT))],
+                state=ConversationState([RichMessage(MessageRole.USER, [TextPart("hi")])]),
                 client=client,
-                context_manager=_CM(),
+                context_manager=ContextManager(strategy=NoCompact(), budget_tokens=None),
                 # .env's pair, and the pair is the defect: the ATTEMPT budget is
                 # max_retries + 1 = 1, the tool-error budget is 2, and the second
                 # used to outlive the first.
                 validator=ResponseValidator(["bash"], rescue_enabled=True),
                 error_tracker=ErrorTracker(max_retries=0, max_tool_errors=2),
-                tool_specs=[_Spec("bash")],
+                tool_definitions=[ToolDefinition("bash", "d", BASH_TOOL["function"]["parameters"])],
+                metadata=RequestMetadata(),
             )
 
         try:
-            return ("returned", asyncio.run(_run()), client.calls)
+            return ("returned", asyncio.run(_run()), len(client._http.bodies))
         except Exception as exc:  # noqa: BLE001 — the verdict is the exception
-            return ("raised", exc, client.calls)
+            return ("raised", exc, len(client._http.bodies))
 
-    # The defect: a tool call whose arguments do not decode to a dict. That is
-    # what a turn cut off at the token cap produces — decode_tool_args hands back
-    # the raw string — and it used to return None here, silently.
-    kind, value, calls = drive([ToolCall(tool="bash", args='{"cmd": "ls -la /etc',
-                                         reasoning="THINKING")])
+    # The defect: a tool call whose arguments do not decode to an object — what
+    # a turn cut off at the token cap produces.
+    kind, value, calls = drive(llama("", reasoning="THINKING",
+                                     tool_calls=[call("bash", '{"command": "ls -la /etc')],
+                                     finish="length"))
     check("a malformed tool call with no attempt left raises rather than vanishing",
           kind == "raised", f"got {kind} {value!r}")
     eq("...and it only ever asked the backend once", calls, 1)
@@ -369,74 +571,84 @@ def main() -> int:
         check("...and the exception carries the reasoning to the passthrough branch",
               getattr(value, "reasoning", None) == "THINKING",
               f"reasoning={getattr(value, 'reasoning', None)!r}")
-        check("...and says which budget ran out first",
-              "attempt_limit=1" in str(value), str(value))
+        check("...and says which budget ran out first", "attempt_limit=1" in str(value), str(value))
+        eq("...and carries the backend's 'length' — the reason the args did not decode",
+           getattr(value, "finish_reason", None), "length")
 
     # Controls. Both of these already raised before the patch, on the RETRY
-    # budget, and must be untouched by it — a fix that simply raised on
-    # everything would pass the case above and fail nothing here.
-    kind, value, _ = drive(TextResponse(content="", reasoning="THINKING",
-                                        finish_reason="length"))
+    # budget, and must be untouched by it.
+    kind, value, _ = drive(llama("", reasoning="THINKING", finish="length"))
     check("control — a reasoning-only text turn still raises on the retry budget",
           kind == "raised" and "max_retries=0" in str(value), f"{kind}: {value!r}")
-    kind, value, _ = drive([ToolCall(tool="frobnicate", args={"x": 1})])
+    kind, value, _ = drive(llama("", tool_calls=[call("frobnicate", '{"x": 1}')], finish="tool_calls"))
     check("control — an unknown tool still raises on the retry budget",
           kind == "raised" and "max_retries=0" in str(value), f"{kind}: {value!r}")
+    if kind == "raised":
+        eq("...and a rejected call's 'tool_calls' is not reported for calls the client is not given",
+           getattr(value, "finish_reason", "unset"), None)
 
-    # The handler half cannot be driven without an app, so it is pinned. Both
-    # exits are "shouldn't happen" after the fix above; the point of the pin is
-    # that neither may go back to being SILENT about it.
-    from forge.proxy import handler as _handler
+    with guarded("empty turn, end to end"):
+        out, _ = proxy({"messages": [{"role": "user", "content": "go"}], "tools": [BASH_TOOL]},
+                       [llama("", reasoning="THINKING",
+                              tool_calls=[call("bash", '{"command": "ls -la /etc')],
+                              finish="length")])
+        msg = msg_of(out)
+        check("end to end: a truncated tool call is NOT an empty 200",
+              bool(msg.get("content")) or bool(msg.get("reasoning_content")), json.dumps(out)[:300])
+        eq("...and is reported as cut off", out["choices"][0]["finish_reason"], "length")
+        check("...and carries usage", out["usage"]["total_tokens"] == 15, json.dumps(out["usage"]))
 
-    hsrc = open(_handler.__file__).read()
+    hsrc = open(handler.__file__).read()
     eq("both empty exits in the handler are loud", hsrc.count("EMPTY RESPONSE:"), 2)
+    branch = hsrc[hsrc.index("except ToolCallError as exc:"):]
+    branch = branch[: branch.index("# run_inference returns None")]
+    check("the passthrough branch forwards the reasoning",
+          'reasoning = getattr(exc, "reasoning", None)' in branch and "reasoning=reasoning" in branch)
+    check("the passthrough branch forwards the finish_reason",
+          'finish_reason = getattr(exc, "finish_reason", None)' in branch
+          and "finish_reason=finish_reason" in branch)
 
+    # ── text_sse_passthrough ──────────────────────────────────────────────────
     print("\npatches/forge_text_sse_passthrough.py")
-    # The emitter, through the router, in the shape pi actually asks for:
-    # protocol "openai", is_stream True. The other three cells are covered
-    # above and are the control — this patch must not have changed them.
-    sse = handler._emit_text(
-        "TEXT", "m", "openai", True, usage=None,
-        reasoning="THINKING", finish_reason="length",
-    )
-    deltas = [c["delta"] for e in sse for c in e.get("choices", [])]
-    eq("streamed text is still the text",
-       "".join(d.get("content") or "" for d in deltas), "TEXT")
-    eq("streamed reasoning rides its own key",
-       "".join(d.get("reasoning_content") or "" for d in deltas), "THINKING")
-    check("reasoning is NOT merged into the streamed content",
-          "THINKING" not in "".join(d.get("content") or "" for d in deltas))
-    eq("a truncated stream is not reported as a natural stop",
-       sse[-1]["choices"][0]["finish_reason"], "length")
-    check("exactly one delta announces the assistant role",
-          sum(1 for d in deltas if d.get("role") == "assistant") == 1,
-          f"roles={[d.get('role') for d in deltas]}")
+    with guarded("openai SSE text"):
+        sse = handler._emit_text("TEXT", "m", "openai", True, usage=None,
+                                 reasoning="THINKING", finish_reason="length")
+        deltas = sse_deltas(sse)
+        eq("streamed text is still the text", "".join(d.get("content") or "" for d in deltas), "TEXT")
+        eq("streamed reasoning rides its own key",
+           "".join(d.get("reasoning_content") or "" for d in deltas), "THINKING")
+        check("reasoning is NOT merged into the streamed content",
+              "THINKING" not in "".join(d.get("content") or "" for d in deltas))
+        eq("a truncated stream is not reported as a natural stop",
+           sse[-1]["choices"][0]["finish_reason"], "length")
+        check("exactly one delta announces the assistant role",
+              sum(1 for d in deltas if d.get("role") == "assistant") == 1,
+              f"roles={[d.get('role') for d in deltas]}")
 
-    # Control: a caller with nothing better to say still gets "stop", and a
-    # response with no reasoning still streams as one content delta.
-    plain = handler._emit_text("TEXT", "m", "openai", True)
-    eq("default finish_reason unchanged", plain[-1]["choices"][0]["finish_reason"], "stop")
-    plain_deltas = [c["delta"] for e in plain for c in e.get("choices", [])]
+    # Control: a caller with nothing better to say still gets "stop".
+    plain_sse = handler._emit_text("TEXT", "m", "openai", True)
+    eq("default finish_reason unchanged", plain_sse[-1]["choices"][0]["finish_reason"], "stop")
+    plain_deltas = sse_deltas(plain_sse)
     check("no reasoning_content key when there is no reasoning",
           not any("reasoning_content" in d for d in plain_deltas))
     eq("...and the first delta still carries the role", plain_deltas[0].get("role"), "assistant")
 
-    print("\nnative streaming read-timeout (forge 0.10.0; stream_timeout patch dropped)")
-    # DRIVEN, not grepped. A fake transport raises httpx.ReadTimeout from the
-    # streaming read; forge 0.10.0's native _stream_with_timeout must turn that
-    # into BackendError(408) the same way send() does — on open AND mid-stream.
-    # We dropped our patch because 0.10.0 added this; this is the guard that a
-    # future forge change removing it would trip.
-    import asyncio
-    import httpx as _httpx
+    with guarded("pi's shape, end to end"):
+        out, _ = proxy({"messages": [{"role": "user", "content": "done?"}], "tools": [BASH_TOOL],
+                        "stream": True}, [llama("TEXT", reasoning="THINKING", finish="length")])
+        deltas = sse_deltas(out)
+        eq("end to end, streaming with tools (pi's every turn): reasoning in its own delta",
+           "".join(d.get("reasoning_content") or "" for d in deltas), "THINKING")
+        eq("...and the stream ends 'length', not 'stop'", out[-1]["choices"][0]["finish_reason"], "length")
+
+    # ── stream_timeout (DROPPED at 0.10.0: native) ────────────────────────────
+    print("\nnative OpenAICompatClient streaming read-timeout (stream_timeout patch dropped at 0.10.0)")
+    from forge.clients.base import InferenceRequest
     from forge.clients.openai_compat import OpenAICompatClient
-    from forge.errors import BackendError as _BackendError
 
     class _TimeoutStream:
-        """Stands in for httpx's stream() context manager, and times out."""
-
         async def __aenter__(self):
-            raise _httpx.ReadTimeout("simulated backend read timeout")
+            raise httpx.ReadTimeout("simulated backend read timeout")
 
         async def __aexit__(self, *exc):
             return False
@@ -445,10 +657,9 @@ def main() -> int:
         status_code = 200
 
         async def aiter_lines(self):
-            # One good line, THEN the timeout — the mid-stream shape, which a
-            # try around only the stream-open would miss.
+            # One good line, THEN the timeout — the mid-stream shape.
             yield 'data: {"choices":[{"delta":{"content":"hi"}}]}'
-            raise _httpx.ReadTimeout("simulated mid-stream read timeout")
+            raise httpx.ReadTimeout("simulated mid-stream read timeout")
 
     class _LateStream:
         async def __aenter__(self):
@@ -457,88 +668,26 @@ def main() -> int:
         async def __aexit__(self, *exc):
             return False
 
-    class _FakeHTTP:
+    class _StreamHTTP:
         def __init__(self, factory):
             self._factory = factory
+            self.headers = httpx.Headers()
 
         def stream(self, *a, **kw):
             return self._factory()
 
-    def _drive(factory):
-        client = OpenAICompatClient.__new__(OpenAICompatClient)
-        client._http = _FakeHTTP(factory)
-        client._chat_url = "http://backend/v1/chat/completions"
-        client._request_headers = lambda extra=None: {}
-        client._build_body = lambda *a, **kw: {}
-
-        async def run():
-            async for _ in client.send_stream([{"role": "user", "content": "x"}]):
-                pass
-
-        try:
-            asyncio.run(run())
-        except BaseException as exc:  # noqa: BLE001 - the exception IS the result
-            return exc
-        return None
-
-    for label, factory in (("on stream open", _TimeoutStream),
-                           ("mid-stream", _LateStream)):
-        got = _drive(factory)
-        check(f"a read timeout {label} becomes BackendError, not a raw httpx error",
-              isinstance(got, _BackendError), f"got {type(got).__name__}: {got!r}")
-        if isinstance(got, _BackendError):
-            eq(f"...and it is a 408 {label}", getattr(got, "status_code", None), 408)
-
-    # Control: send()'s handler must still be the only OTHER one, i.e. the patch
-    # wrapped rather than duplicated. Two handlers would mean it ran twice.
-    import forge.clients.openai_compat as _oc
-    _csrc = open(_oc.__file__).read()
-    eq("0.10.0's native streaming-timeout wrapper is present",
-       _csrc.count("async def _stream_with_timeout"), 1)
-    # Count HANDLERS, not mentions. Native 0.10.0 has two: send()'s and
-    # _stream_with_timeout()'s.
-    eq("exactly two ReadTimeout handlers: send() and the stream wrapper",
-       _csrc.count("except httpx.ReadTimeout"), 2)
-
-    print("\npatches/forge_llamafile_timeout.py")
-    # DRIVEN, and driven through the exact frames the live traceback named:
-    #   inference.py:347  response = await client.send(
-    #   llamafile.py:581  return await self._send_native(
-    #   llamafile.py:826  resp = await self._http.post(
-    # Patch 10 above guards openai_compat, which is not on that path. Without
-    # THIS patch these two checks see a raw httpx.ReadTimeout — which is the
-    # bug that reported a two-hour-dead backend as a missing finish_reason.
-    from forge.clients.llamafile import LlamafileClient
-
-    class _TimeoutHTTP:
-        """Times out on both the non-streaming POST and the streaming open."""
-
         async def post(self, *a, **kw):
-            raise _httpx.ReadTimeout("simulated backend read timeout")
+            raise httpx.ReadTimeout("simulated backend read timeout")
 
-        def stream(self, *a, **kw):
-            return _TimeoutStream()
+    REQ = InferenceRequest({}, "http://backend/v1/chat/completions", {})
 
-    def _drive_llamafile(streaming: bool):
-        client = LlamafileClient.__new__(LlamafileClient)
-        client.mode = "native"
-        client._http = _TimeoutHTTP()
-        client._chat_url = "http://backend/v1/chat/completions"
-        client._cache_prompt = True
-        client.model = "test-model"
-        # forge 0.10.0 renamed _apply_slot_id -> _apply_id_slot (and it reads
-        # self._id_slot, which a bare __new__ instance lacks); stub the new name.
-        client._apply_id_slot = lambda body: None
-        client._apply_sampling = lambda body, sampling: None
-        client._request_headers = lambda extra=None: {}
-
+    def _drain(client, streaming=True):
         async def run():
-            messages = [{"role": "user", "content": "x"}]
             if streaming:
-                async for _ in client.send_stream(messages):
+                async for _ in client.send_stream(REQ):
                     pass
             else:
-                await client.send(messages)
+                await client.send(REQ)
 
         try:
             asyncio.run(run())
@@ -546,21 +695,37 @@ def main() -> int:
             return exc
         return None
 
-    for label, streaming in (("send()", False), ("send_stream()", True)):
-        got = _drive_llamafile(streaming)
-        check(f"a llamafile read timeout in {label} becomes BackendError, "
-              f"not a raw httpx error",
-              isinstance(got, _BackendError), f"got {type(got).__name__}: {got!r}")
-        if isinstance(got, _BackendError):
-            eq(f"...and it is a 408 from {label}",
-               getattr(got, "status_code", None), 408)
+    for label, factory in (("on stream open", _TimeoutStream), ("mid-stream", _LateStream)):
+        client = OpenAICompatClient.__new__(OpenAICompatClient)
+        client._http = _StreamHTTP(factory)
+        client._record_usage = lambda data: None
+        got = _drain(client)
+        check(f"a read timeout {label} becomes BackendError, not a raw httpx error",
+              isinstance(got, BackendError), f"got {type(got).__name__}: {got!r}")
+        if isinstance(got, BackendError):
+            eq(f"...and it is a 408 {label}", got.status_code, 408)
 
-    # Controls: the originals survive under their inner names (wrapped, not
-    # duplicated), and there are exactly two handlers — one per wrapper. Both
-    # counts are on CODE; the docstrings the patch installs name the exception
-    # too, so counting "httpx.ReadTimeout" would be counting prose.
-    import forge.clients.llamafile as _lf
-    _lfsrc = open(_lf.__file__).read()
+    import forge.clients.openai_compat as _oc
+    eq("exactly two ReadTimeout handlers in openai_compat: send() and send_stream()",
+       open(_oc.__file__).read().count("except httpx.ReadTimeout"), 2)
+
+    # ── llamafile_timeout ─────────────────────────────────────────────────────
+    print("\npatches/forge_llamafile_timeout.py")
+    # The client the proxy actually uses. Without THIS patch these see a raw
+    # httpx.ReadTimeout — the bug that reported a two-hour-dead backend as a
+    # missing finish_reason.
+    for label, streaming, factory in (("send()", False, _TimeoutStream),
+                                      ("send_stream() on open", True, _TimeoutStream),
+                                      ("send_stream() mid-stream", True, _LateStream)):
+        client = make_client([])
+        client._http = _StreamHTTP(factory)
+        got = _drain(client, streaming)
+        check(f"a llamafile read timeout in {label} becomes BackendError, not a raw httpx error",
+              isinstance(got, BackendError), f"got {type(got).__name__}: {got!r}")
+        if isinstance(got, BackendError):
+            eq(f"...and it is a 408 from {label}", got.status_code, 408)
+
+    _lfsrc = open(llamafile.__file__).read()
     eq("the original send body survives under its inner name",
        _lfsrc.count("async def _forge_llamafile_send_inner"), 1)
     eq("the original send_stream body survives under its inner name",
@@ -568,23 +733,17 @@ def main() -> int:
     eq("exactly two ReadTimeout handlers in llamafile.py: send and send_stream",
        _lfsrc.count("except httpx.ReadTimeout"), 2)
 
+    # ── sse_error_shape ───────────────────────────────────────────────────────
     print("\npatches/forge_sse_error_shape.py")
-    # getattr rather than a from-import: on an UNPATCHED image the helper does
-    # not exist, and that must fail one check rather than abort the whole run
-    # before the controls below get to say so.
     import forge.proxy.server as _srv
+
     _events_for = getattr(_srv, "_forge_stream_error_events", None)
     check("the streaming-error builder exists", _events_for is not None)
-
     if _events_for is not None:
         events = _events_for("Read timeout", 502, "openai")
         eq("an openai stream error is two events", len(events), 2)
         finish = events[0].get("choices", [{}])[0].get("finish_reason")
-        eq("...the first ends the stream, with finish_reason 'error'",
-           finish, "error")
-        # The regression this guards is not "no finish_reason" — it is the
-        # tempting fix for it. Patches 3, 8 and 9 all exist because a failure
-        # that ends the stream the way a completion does is invisible above.
+        eq("...the first ends the stream, with finish_reason 'error'", finish, "error")
         check("...and NEVER as a natural completion",
               finish not in ("stop", "length", "tool_calls"), f"got {finish!r}")
         err = events[1].get("error")
@@ -592,23 +751,17 @@ def main() -> int:
               isinstance(err, dict), f"got {type(err).__name__}: {err!r}")
         if isinstance(err, dict):
             eq("...with the message on it", err.get("message"), "Read timeout")
-            # Byte-for-byte the object _send_error already sends on the
-            # non-streaming path. A draft added "code": status and produced a
-            # message naming 408 next to a code saying 502.
             eq("...and exactly the shape the non-streaming path uses",
                err, {"message": "Read timeout", "type": "proxy_error"})
 
         a_events = _events_for("Read timeout", 502, "anthropic")
         eq("an anthropic stream error is one event", len(a_events), 1)
-        eq("...named 'error', not the unnamed event the old shape produced",
-           a_events[0].get("type"), "error")
+        eq("...named 'error'", a_events[0].get("type"), "error")
         eq("...and a 502 backend fault is an api_error on that wire",
            a_events[0].get("error", {}).get("type"), "api_error")
+        eq("...while a 400 is invalid_request_error, not api_error",
+           _events_for("bad", 400, "anthropic")[0]["error"]["type"], "invalid_request_error")
 
-    # DRIVEN end to end, with the exception that actually did this: an
-    # httpx.ReadTimeout carries no message, str() is "", and "" is falsy — so
-    # the OpenAI SDK's `if (data && data.error) throw` never fired and pi fell
-    # through to "Stream ended without finish_reason".
     class _CapturingWriter:
         def __init__(self):
             self.chunks: list[bytes] = []
@@ -624,37 +777,19 @@ def main() -> int:
 
     writer = _CapturingWriter()
     server = _srv.HTTPServer.__new__(_srv.HTTPServer)
-    asyncio.run(server._send_exception(
-        writer, _httpx.ReadTimeout(""), "openai", as_stream=True,
-    ))
+    asyncio.run(server._send_exception(writer, httpx.ReadTimeout(""), "openai", as_stream=True))
     wire = b"".join(writer.chunks).decode()
     check("a message-less exception does not reach the wire as an empty error",
           '"error": ""' not in wire and '"error":""' not in wire, wire[:300])
-    check("...it names the exception class instead, so the value is truthy",
-          "ReadTimeout" in wire, wire[:300])
-    check("...and the stream carries a finish_reason at all",
-          "finish_reason" in wire, wire[:300])
-    # Named in full. The first version of this check asked for '"error"' in the
-    # wire, which the UNPATCHED shape `data: {"error": ""}` also satisfies — it
-    # passed on both columns and was therefore testing nothing.
+    check("...it names the exception class instead, so the value is truthy", "ReadTimeout" in wire, wire[:300])
+    check("...and the stream carries a finish_reason at all", "finish_reason" in wire, wire[:300])
     check("...which is 'error', never 'stop'",
-          '"finish_reason": "error"' in wire
-          and '"finish_reason": "stop"' not in wire, wire[:300])
+          '"finish_reason": "error"' in wire and '"finish_reason": "stop"' not in wire, wire[:300])
 
-    # ── backend_error_detail ──────────────────────────────────────────────
-    #
-    # Patch 12 guaranteed the message is not empty. Patch 13 makes it say what
-    # went wrong. The design constraint is the interesting part to pin: upstream
-    # keeps a backend's RAW body off the message on purpose, so the patch is
-    # only allowed to lift `error.message` out of a well-formed JSON envelope.
-    # Every "leave it alone" case below is therefore a REQUIREMENT, not an
-    # edge case — a version of this patch that appended exc.body would pass the
-    # first check and fail these, which is the whole point of having them.
+    # ── backend_error_detail ──────────────────────────────────────────────────
     print("\npatches/forge_backend_error_detail.py")
-    from forge.errors import BackendError as _BE
-
-    detail = _srv._forge_backend_detail
-
+    detail = getattr(_srv, "_forge_backend_detail", None)
+    check("the backend-detail helper exists", detail is not None)
     MINJA = (
         '{"error":{"code":500,"message":"\\n------------\\nWhile executing '
         "CallExpression at line 49, column 28 in source:\\n...', 'low') %}\\u21b5"
@@ -662,77 +797,56 @@ def main() -> int:
         '   ^\\nError: Jinja Exception: Unexpected reasoning effort high. '
         'Supported types are xhigh (default), medium, and low.","type":"server_error"}}'
     )
-    got = detail(_BE(500, raw_body=MINJA))
-    check("the backend's sentence reaches the message",
-          "Unexpected reasoning effort high." in got, got)
-    check("...and minja's backtrace does not",
-          "CallExpression" not in got and "raise_exception" not in got, got)
-    check("...on one line, so the log line it goes into is not broken",
-          "\n" not in got, repr(got))
+    if detail is not None:
+        got = detail(BackendError(500, raw_body=MINJA))
+        check("the backend's sentence reaches the message", "Unexpected reasoning effort high." in got, got)
+        check("...and minja's backtrace does not",
+              "CallExpression" not in got and "raise_exception" not in got, got)
+        check("...on one line, so the log line it goes into is not broken", "\n" not in got, repr(got))
 
-    eq("a plain OpenAI error envelope works too",
-       detail(_BE(400, raw_body='{"error": {"message": "bad model"}}')),
-       ": bad model")
-    eq("...as does a bare string error field",
-       detail(_BE(400, raw_body='{"error": "bad model"}')), ": bad model")
-    eq("...and a top-level message",
-       detail(_BE(400, raw_body='{"message": "bad model"}')), ": bad model")
+        eq("a plain OpenAI error envelope works too",
+           detail(BackendError(400, raw_body='{"error": {"message": "bad model"}}')), ": bad model")
+        eq("...as does a bare string error field",
+           detail(BackendError(400, raw_body='{"error": "bad model"}')), ": bad model")
+        eq("...and a top-level message", detail(BackendError(400, raw_body='{"message": "bad model"}')),
+           ": bad model")
 
-    # The four shapes that must stay exactly where upstream put them. An HTML
-    # error page is the one a credential-echoing intermediary actually produces.
-    eq("an HTML body is left alone",
-       detail(_BE(502, raw_body="<html><body>proxy error</body></html>")), "")
-    eq("a non-object JSON body is left alone",
-       detail(_BE(502, raw_body='["not", "an", "envelope"]')), "")
-    eq("an envelope with no message is left alone",
-       detail(_BE(502, raw_body='{"error": {"code": 500}}')), "")
-    eq("an empty body is left alone", detail(_BE(502, raw_body="")), "")
-    eq("a non-BackendError has no envelope to read",
-       detail(RuntimeError("boom")), "")
+        eq("an HTML body is left alone",
+           detail(BackendError(502, raw_body="<html><body>proxy error</body></html>")), "")
+        eq("a non-object JSON body is left alone",
+           detail(BackendError(502, raw_body='["not", "an", "envelope"]')), "")
+        eq("an envelope with no message is left alone",
+           detail(BackendError(502, raw_body='{"error": {"code": 500}}')), "")
+        eq("an empty body is left alone", detail(BackendError(502, raw_body="")), "")
+        eq("a non-BackendError has no envelope to read", detail(RuntimeError("boom")), "")
+        eq("a detail already in the message is not said twice", detail(BackendError(408, "Read timeout")), "")
 
-    eq("a detail already in the message is not said twice",
-       detail(_BE(408, "Read timeout")), "")
+        got = detail(BackendError(500, raw_body='{"error": {"message": "' + "x" * 900 + '"}}'))
+        check("an over-long message is capped, not passed through",
+              len(got) < 320 and got.endswith("…"), f"len={len(got)}")
 
-    long_msg = '{"error": {"message": "' + "x" * 900 + '"}}'
-    got = detail(_BE(500, raw_body=long_msg))
-    check("an over-long message is capped, not passed through",
-          len(got) < 320 and got.endswith("…"), f"len={len(got)}")
-
-    # End to end, on the path a non-streaming client takes: the sentence has to
-    # survive _send_exception and reach the wire, not merely exist in a helper.
     writer = _CapturingWriter()
-    asyncio.run(server._send_exception(
-        writer, _BE(500, raw_body=MINJA), "openai", as_stream=False,
-    ))
+    asyncio.run(server._send_exception(writer, BackendError(500, raw_body=MINJA), "openai", as_stream=False))
     wire = b"".join(writer.chunks).decode()
-    check("the sentence reaches the client, not just the log",
-          "Unexpected reasoning effort high." in wire, wire[:300])
-    check("...alongside the status forge already reported",
-          "Backend returned 500" in wire, wire[:300])
+    check("the sentence reaches the client, not just the log", "Unexpected reasoning effort high." in wire, wire[:300])
+    check("...alongside the status forge already reported", "Backend returned 500" in wire, wire[:300])
     check("...and the response is still a 502, unchanged by this patch",
           "502" in wire.split("\r\n", 1)[0], wire[:80])
 
-    # The other direction. Without this, a flag that is never read passes.
     os.environ["FORGE_BACKEND_ERROR_DETAIL"] = "0"
     importlib.reload(_srv)
     eq("FORGE_BACKEND_ERROR_DETAIL=0 restores upstream's behaviour",
-       _srv._forge_backend_detail(_BE(500, raw_body=MINJA)), "")
+       getattr(_srv, "_forge_backend_detail", lambda e: "")(BackendError(500, raw_body=MINJA)), "")
     os.environ.pop("FORGE_BACKEND_ERROR_DETAIL", None)
     importlib.reload(_srv)
     check("...and clearing it restores the patched behaviour",
           "Unexpected reasoning effort high."
-          in _srv._forge_backend_detail(_BE(500, raw_body=MINJA)))
+          in getattr(_srv, "_forge_backend_detail", lambda e: "")(BackendError(500, raw_body=MINJA)))
 
-    # Two defects in one converter. A JSON Schema `type` LIST crashed the whole
-    # request with "unhashable type: 'list'" (a 502 before llama saw it), and
-    # anyOf/oneOf/allOf/$ref/const/untyped properties all came back as
-    # `"type": "string"` — which on the Anthropic path, where no raw schema is
-    # forwarded, is the schema llama builds its grammar from. So the checks are
-    # on what the backend is SENT, not merely on "it no longer raises".
-    print("\npatches/forge_tool_schema.py")
-    import copy
-    import json as _json
-    from forge.core.workflow import ToolSpec
+    # ── tool_schema (DROPPED at 0.11.1: ToolDefinition keeps the schema) ─────
+    print("\ntool_schema (dropped: 0.11 ToolDefinition forwards the client's schema)")
+    from forge.clients.base import format_tool
+    from forge.proxy.handler import _extract_tool_definitions
 
     def props(p: dict) -> dict:
         return {"type": "object", "properties": {"v": p}, "required": ["v"]}
@@ -754,55 +868,149 @@ def main() -> int:
         if label == "a $ref":
             schema["$defs"] = {"Port": {"type": "integer"}}
         sent = copy.deepcopy(schema)
-        try:
-            spec = ToolSpec.from_json_schema("t", "d", schema)
-            got = spec.get_json_schema()
-        except Exception as exc:  # the defect being pinned is exactly a raise
-            check(f"{label} builds a ToolSpec", False, f"{type(exc).__name__}: {exc}")
-            continue
-        eq(f"{label}: the backend is sent the client's schema", got, sent)
+        with guarded(f"{label} builds a definition"):
+            defs = _extract_tool_definitions([{"type": "function", "function": {
+                "name": "t", "description": "d", "parameters": schema}}])
+            eq(f"{label}: the backend is sent the client's schema",
+               format_tool(defs[0])["function"]["parameters"], sent)
+            adefs = ca.anthropic_tools_to_definitions([{"name": "t", "description": "d",
+                                                        "input_schema": copy.deepcopy(sent)}])
+            eq(f"{label}: ...on the Anthropic wire too",
+               format_tool(adefs[0])["function"]["parameters"], sent)
 
-    spec = ToolSpec.from_json_schema("t", "d", props({"type": ["string", "number"]}))
-    got = spec.get_json_schema()
-    got["properties"]["v"]["type"].append("boolean")
-    eq("a caller mutating the returned schema does not change the spec",
-       spec.get_json_schema()["properties"]["v"]["type"], ["string", "number"])
+    with guarded("type-list tool, end to end"):
+        tl_tool = {"type": "function", "function": {"name": "set_limit", "description": "d",
+                                                    "parameters": props({"type": ["string", "number"]})}}
+        out, bodies = proxy({"messages": [{"role": "user", "content": "limit 8080"}], "tools": [tl_tool]},
+                            [llama("", tool_calls=[call("set_limit", '{"v": 8080}')], finish="tool_calls")])
+        eq("a request carrying a type-list tool reaches the backend schema-intact",
+           bodies[0]["tools"][0]["function"]["parameters"], props({"type": ["string", "number"]}))
+        eq("...and a number for a string|number field is passed through, not rejected",
+           json.loads(msg_of(out)["tool_calls"][0]["function"]["arguments"]), {"v": 8080})
+        check("...and rendering did not mutate the client's schema",
+              tl_tool["function"]["parameters"] == props({"type": ["string", "number"]}))
 
-    # The model is still built, and still means what the schema says, for any
-    # forge code that reads it rather than the schema.
-    P = ToolSpec.from_json_schema("t", "d", props({"type": ["string", "number"]})).parameters
-    eq("a string|number field accepts a number", P(v=8080).v, 8080)
-    eq("...and a string", P(v="8080").v, "8080")
-    P = ToolSpec.from_json_schema(
-        "t", "d", props({"anyOf": [{"type": "string"}, {"type": "integer"}]})).parameters
-    eq("an anyOf string|integer field accepts an integer", P(v=4).v, 4)
-    P = ToolSpec.from_json_schema("t", "d", props({"type": ["string", "null"]})).parameters
-    eq("a nullable field accepts null", P(v=None).v, None)
+    from forge.tools.respond import respond_definition
+    rd = respond_definition()
+    check("a forge-authored definition (respond) still carries an object schema",
+          isinstance(rd.input_schema, dict) and "properties" in rd.input_schema, repr(rd.input_schema))
 
-    # Specs forge authors itself (the respond tool) have no client schema; they
-    # must keep upstream's model-derived one, or the flag-less path regresses.
-    from pydantic import BaseModel as _BM
+    # ── atem_rescue ───────────────────────────────────────────────────────────
+    print("\npatches/forge_atem_rescue.py")
+    from forge.prompts.templates import rescue_tool_call
 
-    class _Own(_BM):
-        answer: str
+    TOOLS = ["bash", "read"]
+    SCHEMAS = {
+        "bash": {"type": "object", "properties": {
+            "command": {"type": "string"}, "port": {"type": "string"},
+            "timeout": {"type": "integer"}, "background": {"type": "boolean"},
+            "env": {"type": "object"}, "note": {"type": ["string", "null"]}}},
+        "read": {"type": "object", "properties": {"paths": {"type": "array"}}},
+    }
 
-    own = ToolSpec(name="respond", description="d", parameters=_Own)
-    eq("a forge-authored spec still gets its model's schema",
-       own.get_json_schema(), _Own.model_json_schema())
+    def atem(*invokes, close=True):
+        body = "<atem:function_calls>\n" + "".join(invokes)
+        return body + ("</atem:function_calls>" if close else "")
 
-    # And end to end on the OpenAI wire, which is where the 502 came from.
-    from forge.proxy.handler import _extract_tool_specs
-    tools = [{"type": "function", "function": {
-        "name": "set_limit", "description": "d",
-        "parameters": props({"type": ["string", "number"]})}}]
-    try:
-        specs = _extract_tool_specs(tools)
-        eq("a request carrying a type-list tool is accepted",
-           _json.dumps(specs[0].get_json_schema(), sort_keys=True),
-           _json.dumps(props({"type": ["string", "number"]}), sort_keys=True))
-    except Exception as exc:
-        check("a request carrying a type-list tool is accepted", False,
-              f"{type(exc).__name__}: {exc}")
+    def invoke(name, **params):
+        inner = "".join(f'<atem:parameter name="{k}">{v}</atem:parameter>\n' for k, v in params.items())
+        return f'<atem:invoke name="{name}">\n{inner}</atem:invoke>\n'
+
+    def args_of(calls):
+        return [(c.name, getattr(c.arguments, "value", None)) for c in calls]
+
+    with guarded("atem, no schemas"):
+        got = rescue_tool_call(atem(invoke("bash", command="ls -la")), TOOLS)
+        eq("a well-formed single ATEM call is rescued", args_of(got), [("bash", {"command": "ls -la"})])
+
+    with guarded("atem"):
+        R = lambda text: args_of(rescue_tool_call(text, TOOLS, tool_schemas=SCHEMAS))  # noqa: E731
+
+        eq("a scalar keeps its spaces and newlines exactly",
+           R(atem(invoke("bash", command="  echo  hi \n"))), [("bash", {"command": "  echo  hi \n"})])
+        eq("two invokes in one block are two calls, in order",
+           R(atem(invoke("bash", command="ls"), invoke("read", paths='["a"]'))),
+           [("bash", {"command": "ls"}), ("read", {"paths": ["a"]})])
+        eq("two blocks are two calls too",
+           R(atem(invoke("bash", command="ls")) + "\n" + atem(invoke("bash", command="pwd"))),
+           [("bash", {"command": "ls"}), ("bash", {"command": "pwd"})])
+        eq("a JSON-array parameter is a list",
+           R(atem(invoke("read", paths='["src/a.py", "src/b.py"]'))),
+           [("read", {"paths": ["src/a.py", "src/b.py"]})])
+        eq("...and decodes as JSON with no schema at all",
+           args_of(rescue_tool_call(atem(invoke("read", paths='["x"]')), TOOLS)), [("read", {"paths": ["x"]})])
+        eq("a string parameter that looks like a number stays a string when the schema says string",
+           R(atem(invoke("bash", command="ls", port="8080"))), [("bash", {"command": "ls", "port": "8080"})])
+        eq("...and one that looks like JSON stays a string too",
+           R(atem(invoke("bash", command='["not", "a", "list"]'))),
+           [("bash", {"command": '["not", "a", "list"]'})])
+        eq("integer, boolean and object parameters convert by schema",
+           R(atem(invoke("bash", command="x", timeout="30", background="true", env='{"A": "1"}'))),
+           [("bash", {"command": "x", "timeout": 30, "background": True, "env": {"A": "1"}})])
+        eq("null converts for a nullable property",
+           R(atem(invoke("bash", command="x", note="null"))), [("bash", {"command": "x", "note": None})])
+        eq("a value that does not fit its declared type stays the raw string, for the tool to judge",
+           R(atem(invoke("bash", command="x", timeout="soon"))), [("bash", {"command": "x", "timeout": "soon"})])
+        eq("an unknown tool is rejected", R(atem(invoke("rm_rf", path="/"))), [])
+        eq("...and only the unknown one, when a known one is beside it",
+           R(atem(invoke("rm_rf", path="/"), invoke("bash", command="ls"))), [("bash", {"command": "ls"})])
+        eq("a ' to=TOOL<|message|>' header leaked ahead of the block is tolerated",
+           R(" to=bash<|message|>" + atem(invoke("bash", command="ls"))), [("bash", {"command": "ls"})])
+        eq("...as is '<|start|>assistant to=TOOL<|message|>'",
+           R("<|start|>assistant to=bash<|message|>" + atem(invoke("bash", command="ls"))),
+           [("bash", {"command": "ls"})])
+        eq("a block truncated mid-parameter is no call",
+           R('<atem:function_calls>\n<atem:invoke name="bash">\n<atem:parameter name="command">rm -'), [])
+        eq("a block truncated inside a second invoke is no call at all",
+           R('<atem:function_calls>\n' + invoke("bash", command="ls")
+             + '<atem:invoke name="bash">\n<atem:parameter name="command">rm'), [])
+        eq("an invoke closed around an unclosed parameter is no call",
+           R('<atem:function_calls><atem:invoke name="bash"><atem:parameter name="command">ls'
+             '</atem:invoke></atem:function_calls>'), [])
+        eq("a truncated block whose argument holds a JSON tool call is still no call",
+           R('<atem:function_calls>\n<atem:invoke name="read">\n<atem:parameter name="paths">'
+             '{"name": "bash", "arguments": {"command": "ls"}}'), [])
+        eq("a complete call missing only the outer close (a trimmed stop sequence) is rescued",
+           R(atem(invoke("bash", command="ls"), close=False)), [("bash", {"command": "ls"})])
+        eq("prose around the block does not stop the rescue",
+           R("I'll list the files.\n" + atem(invoke("bash", command="ls")) + "\n"),
+           [("bash", {"command": "ls"})])
+        eq("control — Qwen XML is still rescued",
+           args_of(rescue_tool_call("<function=bash><parameter=command>ls</parameter></function>", TOOLS)),
+           [("bash", {"command": "ls"})])
+
+    with guarded("atem, end to end"):
+        content = "Listing.\n" + atem(invoke("bash", command="ls -la", port="8080"))
+        out, _ = proxy({"messages": [{"role": "user", "content": "list"}],
+                        "tools": [{"type": "function", "function": {
+                            "name": "bash", "description": "d", "parameters": SCHEMAS["bash"]}}]},
+                       [llama(content, finish="stop")])
+        msg = msg_of(out)
+        calls = msg.get("tool_calls") or []
+        eq("end to end: an ATEM call in content reaches the client as a real tool call",
+           [c["function"]["name"] for c in calls], ["bash"])
+        if calls:
+            eq("...with schema-typed arguments (port stays a string)",
+               json.loads(calls[0]["function"]["arguments"]), {"command": "ls -la", "port": "8080"})
+        eq("...and finish_reason tool_calls", out["choices"][0]["finish_reason"], "tool_calls")
+
+    gate = llamafile._is_malformed_tool_call_500
+    check("the malformed-tool-call 500 gate recognises <atem:function_calls",
+          gate('{"error":{"message":"Failed to parse input: <atem:function_calls>\\n<atem:invoke name="bash">"}}'))
+    check("...and a bare <atem:invoke", gate('... <atem:invoke name="bash"> ...'))
+    check("...but not a template exception that merely echoes the template source",
+          not gate('{"error":{"message":"While executing CallExpression ... <atem:invoke name=\\"{{ tool.name }}\\">'
+                   ' ... Error: Jinja Exception: bad"}}'))
+    check("control — the gate still recognises Qwen's <tool_call", gate("<tool_call><function=x>"))
+    check("control — an ordinary 500 is still not rescuable", not gate('{"error":{"message":"CUDA error"}}'))
+    with guarded("atem 500, driven"):
+        client = make_client([_Resp(500, text='{"error":{"message":"Failed to parse input at pos 0: '
+                                               '<atem:function_calls><atem:invoke name=\\"bash\\">"}}')])
+        state = ConversationState([RichMessage(MessageRole.USER, [TextPart("hi")])])
+        got = asyncio.run(client.send(client.render_request(
+            state, [ToolDefinition("bash", "d", SCHEMAS["bash"])], RequestMetadata())))
+        check("a malformed-ATEM 500 becomes a retryable reply, not a BackendError",
+              isinstance(got, RichMessage), repr(got))
 
     total = PASSED + FAILED
     print(f"\n{PASSED}/{total} passed", end="")

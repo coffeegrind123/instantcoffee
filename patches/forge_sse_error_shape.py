@@ -75,7 +75,18 @@ model choosing to stop does. If a client reads neither ``error`` nor an unknown
 ``finish_reason``, it still says "stream ended without finish_reason" — which
 is at least true.
 
-THE ANTHROPIC WIRE. The current code sends the same ``[{"error": msg}]`` list
+AT 0.11.1 (re-read 2026-12-19; PORTED). ``proxy/server.py:817`` is still
+``error_msg = str(exc)``, and ``:838-842`` still sends the OpenAI wire a bare
+``{"error": error_msg}`` with no finish_reason. The Anthropic half below was
+FIXED upstream in the meantime: 0.11.1 sends ``{"type": "error", "error":
+{"type": "api_error", ...}}``, so the frame is named. This patch keeps its own
+builder for both wires anyway, because upstream labels every failure
+``api_error`` — a 400 (``_RequestInputError``) or a 401 included — where this
+maps the status onto the wire's own error types; that is the only Anthropic
+difference left. test_forge_patches.py's "stream error builder exists", "error
+OBJECT" and "finish_reason is 'error'" checks fail on an unpatched 0.11.1 image.
+
+THE ANTHROPIC WIRE (0.9.x-0.10.0). The code sent the same ``[{"error": msg}]`` list
 for ``protocol == "anthropic"``, which ``_send_sse_body`` renders with
 ``event.get("type", "")`` — an SSE frame with an EMPTY event name. No Anthropic
 client dispatches on that. This patch emits the wire's own error event
@@ -106,9 +117,12 @@ MSG_NEW = (
     "        error_msg = str(exc) or f\"{type(exc).__name__} (no message)\"\n"
 )
 
-SSE_OLD = (
-    "            await self._send_sse_body(writer, [{\"error\": error_msg}], protocol=protocol)\n"
-)
+SSE_OLD = '''            event = (
+                {"type": "error", "error": {"type": "api_error", "message": error_msg}}
+                if protocol == "anthropic" else {"error": error_msg}
+            )
+            await self._send_sse_body(writer, [event], protocol=protocol)
+'''
 
 SSE_NEW = (
     "            await self._send_sse_body(\n"

@@ -2,8 +2,11 @@
 """Carry the reasoning and the real finish_reason on the OpenAI SSE text path.
 
 THE BUG (forge-guardrails 0.9.0, with patches 1-8 applied; still present on
-0.9.5, re-verified 2026-08-30), and forge says it
-itself. ``handler._emit_text`` routes four ways and its own docstring ends::
+0.9.5, re-verified 2026-08-30; STILL PRESENT ON 0.11.1, re-verified 2026-12-19:
+``proxy/convert.py:61-121`` ``text_to_sse_events(text, model, chunk_size,
+usage)`` takes neither field and ends every stream on a hardcoded "stop" at
+line 108, and test_forge_patches.py's streaming checks fail on an unpatched
+0.11.1 image), and forge says it itself — with patches 3 and 6 applied. ``handler._emit_text`` routes four ways and its own docstring ends::
 
     The OpenAI SSE path is still the one place neither is carried.
 
@@ -80,7 +83,7 @@ CONVERT_OLD = '''def text_to_sse_events(
     events: list[dict[str, Any]] = []
 
     if chunk_size > 0 and len(text) > chunk_size:
-        chunks = [text[i:i + chunk_size] for i in range(0, len(text), chunk_size)]
+        chunks = [text[i : i + chunk_size] for i in range(0, len(text), chunk_size)]
     else:
         chunks = [text]
 
@@ -116,12 +119,12 @@ CONVERT_NEW = '''def text_to_sse_events(
     events: list[dict[str, Any]] = []
 
     if chunk_size > 0 and len(text) > chunk_size:
-        chunks = [text[i:i + chunk_size] for i in range(0, len(text), chunk_size)]
+        chunks = [text[i : i + chunk_size] for i in range(0, len(text), chunk_size)]
     else:
         chunks = [text]
 
     if reasoning:
-        # Its own event, ahead of the text, mirroring tool_calls_to_sse_events.
+        # Its own event, ahead of the text, mirroring reply_to_sse_events.
         # A reasoning-only turn has one empty chunk of text below, so without
         # this the whole response is an empty delta and a finish_reason.
         events.append({
@@ -146,11 +149,13 @@ CONVERT_FINAL_OLD = '''    # Final chunk
         "id": cmpl_id,
         "object": "chat.completion.chunk",
         "model": model,
-        "choices": [{
-            "index": 0,
-            "delta": {},
-            "finish_reason": "stop",
-        }],
+        "choices": [
+            {
+                "index": 0,
+                "delta": {},
+                "finish_reason": "stop",
+            }
+        ],
     }
 '''
 
@@ -159,11 +164,13 @@ CONVERT_FINAL_NEW = '''    # Final chunk
         "id": cmpl_id,
         "object": "chat.completion.chunk",
         "model": model,
-        "choices": [{
-            "index": 0,
-            "delta": {},
-            "finish_reason": finish_reason or "stop",
-        }],
+        "choices": [
+            {
+                "index": 0,
+                "delta": {},
+                "finish_reason": finish_reason or "stop",
+            }
+        ],
     }
 '''
 

@@ -21,6 +21,15 @@ that identifying a one-word config error took a template diff, a live probe and
 a log dig, and the sentence naming it had been sitting in the backend's response
 body the whole time.
 
+STILL TRUE AT 0.11.1 (re-read 2026-12-19; applies UNCHANGED). ``BackendError``
+(``errors.py:198-220``) still keeps the raw body on ``.body`` and the message at
+"Backend returned N", 0.10.2 extended that same policy to prompt-mode errors,
+and ``_send_exception`` (``proxy/server.py:802-844``) still sends
+``str(exc)`` and nothing else. This patch anchors on the line
+forge_sse_error_shape.py leaves behind, so it needed no edit; the
+test_forge_patches.py checks that lift the sentence fail on an unpatched 0.11.1
+image (the helper does not exist there).
+
 WHY IT IS THROWN AWAY, AND WHY THAT IS NOT A BUG
 
 This is a deliberate upstream policy, not an oversight, and it is documented in

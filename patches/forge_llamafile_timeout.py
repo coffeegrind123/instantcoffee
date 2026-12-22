@@ -44,6 +44,15 @@ the only path that carries traffic. ``openai_compat.send()`` has::
 count on the installed 0.9.5 module, and asserted below so an upstream fix turns
 into a build failure rather than a silent double-wrap.
 
+STILL TRUE AT 0.11.1 (re-read 2026-12-19). 0.11.0 shrank both methods to a
+single ``request: InferenceRequest`` parameter (``clients/llamafile.py:614`` and
+``:638-640``) and still has zero ReadTimeout handlers in the module, while
+``openai_compat.py:238`` and ``:268`` (and the ollama and vLLM clients) all have
+theirs. 0.10.2's "streaming non-200s raise BackendError" is a different hole —
+a status code, not a read that never returns. test_forge_patches.py drives a
+timing-out transport through both methods and both checks fail on an unpatched
+0.11.1 image.
+
 WHY THE EMPTY LOG LINE MATTERS, AND WHAT IT COST. ``httpx.ReadTimeout`` carries
 no message: httpx builds it in ``map_httpcore_exceptions`` as
 ``mapped_exc(str(exc))`` from an ``httpcore.ReadTimeout`` that has none either.
@@ -93,26 +102,13 @@ CLIENT_REL = "forge/clients/llamafile.py"
 MARKER = "_forge_llamafile_send_inner"
 
 # Signatures matched in full, not by `async def send(` alone: a partial match
-# would rename a method whose parameters had moved underneath this patch, and
-# the wrappers forward *args/**kwargs, so the mismatch would surface as a
-# TypeError at request time instead of a build failure here.
-SEND_OLD = '''    async def send(
-        self,
-        messages: list[dict[str, str]],
-        tools: list[ToolSpec] | None = None,
-        sampling: dict[str, Any] | None = None,
-        passthrough: dict[str, Any] | None = None,
-        inbound_anthropic_body: dict[str, Any] | None = None,
-        raw_openai_tools: RawOpenAITools | None = None,
-        extra_headers: dict[str, str] | None = None,
-    ) -> LLMResponse:
+# would rename a method whose parameters had moved underneath this patch. At
+# 0.11.0 both take exactly one InferenceRequest, so the wrappers forward that
+# one argument by name rather than *args/**kwargs.
+SEND_OLD = '''    async def send(self, request: InferenceRequest) -> RichMessage:
 '''
 
-SEND_NEW = '''    async def send(
-        self,
-        *args: Any,
-        **kwargs: Any,
-    ) -> LLMResponse:
+SEND_NEW = '''    async def send(self, request: InferenceRequest) -> RichMessage:
         """Read timeouts on the non-streaming path become a clean 408.
 
         openai_compat.send() has always converted httpx.ReadTimeout into
@@ -125,63 +121,39 @@ SEND_NEW = '''    async def send(
         it. See patches/forge_llamafile_timeout.py.
         """
         try:
-            return await self._forge_llamafile_send_inner(*args, **kwargs)
+            return await self._forge_llamafile_send_inner(request)
         except httpx.ReadTimeout as exc:
             raise BackendError(408, "Read timeout") from exc
 
-    async def _forge_llamafile_send_inner(
-        self,
-        messages: list[dict[str, str]],
-        tools: list[ToolSpec] | None = None,
-        sampling: dict[str, Any] | None = None,
-        passthrough: dict[str, Any] | None = None,
-        inbound_anthropic_body: dict[str, Any] | None = None,
-        raw_openai_tools: RawOpenAITools | None = None,
-        extra_headers: dict[str, str] | None = None,
-    ) -> LLMResponse:
+    async def _forge_llamafile_send_inner(self, request: InferenceRequest) -> RichMessage:
 '''
 
 STREAM_OLD = '''    async def send_stream(
-        self,
-        messages: list[dict[str, str]],
-        tools: list[ToolSpec] | None = None,
-        sampling: dict[str, Any] | None = None,
-        passthrough: dict[str, Any] | None = None,
-        inbound_anthropic_body: dict[str, Any] | None = None,
-        raw_openai_tools: RawOpenAITools | None = None,
-        extra_headers: dict[str, str] | None = None,
+        self, request: InferenceRequest
     ) -> AsyncIterator[StreamChunk]:
 '''
 
 STREAM_NEW = '''    async def send_stream(
-        self,
-        *args: Any,
-        **kwargs: Any,
+        self, request: InferenceRequest
     ) -> AsyncIterator[StreamChunk]:
         """Read timeouts on the streaming path become a clean 408.
 
         The matching half of the send() wrapper above. Nothing on this stack
         reaches it today — forge's proxy never asks the backend to stream — but
         it is the same hole, and leaving one of a matched pair unguarded is how
-        the gap this patch closes was introduced.
+        the gap this patch closes was introduced. Same message as
+        openai_compat.send_stream's handler at 0.11.1.
 
         See patches/forge_llamafile_timeout.py.
         """
         try:
-            async for chunk in self._forge_llamafile_send_stream_inner(*args, **kwargs):
+            async for chunk in self._forge_llamafile_send_stream_inner(request):
                 yield chunk
         except httpx.ReadTimeout as exc:
-            raise BackendError(408, "Read timeout") from exc
+            raise BackendError(408, "Read timeout during streaming") from exc
 
     async def _forge_llamafile_send_stream_inner(
-        self,
-        messages: list[dict[str, str]],
-        tools: list[ToolSpec] | None = None,
-        sampling: dict[str, Any] | None = None,
-        passthrough: dict[str, Any] | None = None,
-        inbound_anthropic_body: dict[str, Any] | None = None,
-        raw_openai_tools: RawOpenAITools | None = None,
-        extra_headers: dict[str, str] | None = None,
+        self, request: InferenceRequest
     ) -> AsyncIterator[StreamChunk]:
 '''
 
@@ -220,7 +192,7 @@ def main(argv: list[str]) -> int:
         )
 
     # Both wrappers reference these by name. Checked, not assumed.
-    for name in ("import httpx", "BackendError"):
+    for name in ("import httpx", "BackendError", "InferenceRequest", "RichMessage"):
         if name not in source:
             fail(f"{CLIENT_REL} does not reference {name!r} — the wrapper would NameError")
 

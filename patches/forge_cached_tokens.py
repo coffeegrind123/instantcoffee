@@ -2,7 +2,12 @@
 """Stop forge dropping llama.cpp's prompt-cache counter on the way to the client.
 
 THE BUG (forge-guardrails 0.9.0; STILL PRESENT ON 0.9.5, re-verified
-2026-08-30 by a clean build plus test_forge_patches.py inside the image):
+2026-08-30 by a clean build plus test_forge_patches.py inside the image; STILL
+PRESENT ON 0.11.1, re-verified 2026-12-19: ``clients/llamafile.py:533-537``
+builds TokenUsage from the three counters only, and
+``proxy/convert.py:48-53,113-118`` rebuild the usage dict with three keys. The
+cache-counter check in scripts/test_forge_patches.py fails on an unpatched
+0.11.1 image):
 
 llama-server reports how much of the prompt it served from its KV cache:
 
@@ -32,7 +37,7 @@ whole design is built around prefix reuse (CACHE_PROMPT, CACHE_REUSE,
 see it.
 
 THE FIX: populate ``cache_read_input_tokens`` in the llama.cpp client, and emit
-``prompt_tokens_details.cached_tokens`` from the four places convert.py builds a
+``prompt_tokens_details.cached_tokens`` from the places convert.py builds a
 usage dict — but only when the counter is non-zero, so a backend that reports no
 caching produces byte-identical output to before.
 
@@ -72,7 +77,9 @@ CLIENT_NEW = """        details = usage.get("prompt_tokens_details") or {}
 
 # --- 2. and the response builder has to pass it on ---------------------------
 
-HELPER_ANCHOR = "# ── Inbound: OpenAI request → forge Messages ─────────────────────\n"
+# 0.11.0 dropped the section comment this used to anchor on; the helper now
+# goes straight above the first function that needs it.
+HELPER_ANCHOR = "def text_response_to_openai(\n"
 
 HELPER = '''def _openai_usage(usage: Any) -> dict[str, Any]:
     """Usage dict for an OpenAI-shaped response, including the cache counter.
@@ -103,8 +110,11 @@ USAGE_BLOCK_OLD = """        {target}["usage"] = {{
 USAGE_BLOCK_NEW = """        {target}["usage"] = _openai_usage(usage)
 """
 
-# (target name, how many identical occurrences to expect)
-USAGE_TARGETS = [("response", 2), ("final_event", 2)]
+# (target name, how many identical occurrences to expect). 0.11.0 builds the
+# tool-call responses FROM text_response_to_openai, and reply_to_sse_events
+# copies response["usage"], so one site per builder now covers all four
+# response shapes.
+USAGE_TARGETS = [("response", 1), ("final_event", 1)]
 
 
 def fail(message: str) -> None:
@@ -141,7 +151,7 @@ def patch_convert(root: Path) -> None:
 
     if source.count(HELPER_ANCHOR) != 1:
         fail(f"anchor comment not found exactly once in {CONVERT_REL}")
-    source = source.replace(HELPER_ANCHOR, HELPER_ANCHOR + "\n" + HELPER, 1)
+    source = source.replace(HELPER_ANCHOR, HELPER + HELPER_ANCHOR, 1)
 
     for target, expected in USAGE_TARGETS:
         old = USAGE_BLOCK_OLD.format(target=target)

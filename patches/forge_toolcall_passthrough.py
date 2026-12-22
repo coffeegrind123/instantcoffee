@@ -2,7 +2,8 @@
 """Stop forge destroying the model's reasoning on the path an agent turn takes.
 
 THE BUG (forge-guardrails 0.9.0, still present with patches 1-6 applied, and
-still present on 0.9.5 — re-verified 2026-08-30):
+still present on 0.9.5 — re-verified 2026-08-30; STILL PRESENT ON 0.11.1,
+re-verified 2026-12-19 — see "AT 0.11.1" below):
 
 ``handler.py`` has two places that hand a text response back to the client. One
 of them was fixed by ``forge_reasoning_passthrough.py``::
@@ -72,10 +73,20 @@ and the operator sees an answer that stops mid-word. This is
 identical to a finished one"* — on the one path that patch did not cover, and
 it is the path that carries the agent loop.
 
+AT 0.11.1 (re-read 2026-12-19; PORTED). The branch is unchanged in shape:
+
+    proxy/handler.py:474-489  except ToolCallError: _emit_text(raw, ..., usage=usage)
+    core/inference.py:31-36   _ToolCallExhausted carries message, raw_response, usage
+    core/inference.py:141-145 the one raise site passes exactly those three
+
+The reasoning now survives as far as the reply's ``ReasoningPart``s, and the raise
+site has the reply in hand, so it is dropped AT the exception: two lines of
+carrier, the same as before. test_forge_patches.py's carrier and branch-wiring
+checks fail on an unpatched 0.11.1 image.
+
 THE FIX: carry the two fields across the exception, the way ``usage`` already
-is. ``_ToolCallExhausted`` exists for exactly this purpose — its docstring calls
-itself an "internal exhaustion carrier for the final attempt's request-owned
-usage" — so this widens a carrier that is already there rather than inventing a
+is. ``_ToolCallExhausted`` exists to carry the final attempt's facts out of the
+loop, so this widens a carrier that is already there rather than inventing a
 route.
 
 The handler reads them with ``getattr``, matching the ``usage`` line directly
@@ -88,8 +99,8 @@ onto a thinking block, and ``vendor/prinny-channel`` forwards ``text`` blocks
 only — so the model's deliberation becomes visible to the harness without being
 relayed to whoever is on the other end of a Matrix room.
 
-DEPENDS ON PATCH THREE. ``TextResponse.reasoning`` and
-``TextResponse.finish_reason`` are fields ``forge_reasoning_passthrough.py``
+DEPENDS ON PATCH THREE. ``RichMessage.finish_reason`` and ``_emit_text``'s
+``reasoning``/``finish_reason`` parameters are what ``forge_reasoning_passthrough.py``
 adds; on a pristine forge they do not exist. This verifies that before touching
 anything, so the ordering in Dockerfile.forge cannot silently drift.
 
@@ -104,27 +115,22 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
-WORKFLOW_REL = "forge/core/workflow.py"
+MESSAGES_REL = "forge/core/messages.py"
 INFERENCE_REL = "forge/core/inference.py"
 HANDLER_REL = "forge/proxy/handler.py"
 
 # --- 1. the carrier needs two more fields ------------------------------------
 
 INFERENCE_CLASS_OLD = '''class _ToolCallExhausted(ToolCallError):
-    """Internal exhaustion carrier for the final attempt's request-owned usage."""
-
     def __init__(
-        self,
-        message: str,
-        raw_response: str | None,
-        usage: TokenUsage | None,
+        self, message: str, raw_response: str | None, usage: TokenUsage | None
     ) -> None:
         super().__init__(message, raw_response=raw_response)
         self.usage = usage
 '''
 
 INFERENCE_CLASS_NEW = '''class _ToolCallExhausted(ToolCallError):
-    """Internal exhaustion carrier for the final attempt's request-owned usage.
+    """Internal exhaustion carrier for the final attempt's usage.
 
     Also carries the two things the final attempt knew and the exception used to
     forget: what the model was thinking, and why generation actually stopped.
@@ -132,6 +138,7 @@ INFERENCE_CLASS_NEW = '''class _ToolCallExhausted(ToolCallError):
     agent turn that answers in text — the majority of turns, since forge counts
     a bare text reply as a validation failure whenever tools are present — loses
     its reasoning and is reported as a clean "stop" whether it was one or not.
+    Added by patches/forge_toolcall_passthrough.py.
     """
 
     def __init__(
@@ -150,42 +157,55 @@ INFERENCE_CLASS_NEW = '''class _ToolCallExhausted(ToolCallError):
 
 # --- 2. populate them at the one raise site ----------------------------------
 #
-# `response` is either a TextResponse or a list of ToolCall. Both carry
-# reasoning; only TextResponse carries finish_reason, because a validated tool
-# call is not a stop condition the backend reports separately.
+# `response` is a RichMessage either way. Its ReasoningParts are the reasoning.
+# A TEXT reply passes the backend's finish_reason on as it is. A reply WITH
+# calls got here because forge rejected them (unknown tool, malformed args) and
+# is passed through as text, so "tool_calls" would describe calls the client is
+# not given — except "length", which is the backend saying the turn was cut off
+# and is the usual reason the arguments did not decode in the first place.
+# That one is the truth, and it is the one a client can act on.
 
-INFERENCE_RAISE_OLD = '''        if exhausted:
-            raw = response.content if isinstance(response, TextResponse) else str(
-                [(tc.tool, tc.args) for tc in response]
-            )
+INFERENCE_RAISE_OLD = '''            if _on_exhausted is not None:
+                _on_exhausted(new_messages)
             raise _ToolCallExhausted(
-                f"Exhausted after {budget_label} consecutive failed attempts ({nudge.kind})",
-                raw_response=raw,
-                usage=attempt_usage,
+                f"Exhausted after {budget} consecutive failed attempts ({nudge.kind})",
+                raw,
+                usage,
             )
 '''
 
-INFERENCE_RAISE_NEW = '''        if exhausted:
-            raw = response.content if isinstance(response, TextResponse) else str(
-                [(tc.tool, tc.args) for tc in response]
+INFERENCE_RAISE_NEW = '''            if _on_exhausted is not None:
+                _on_exhausted(new_messages)
+            exhausted_reasoning = "\\n".join(
+                p.text for p in response.parts if isinstance(p, ReasoningPart) and p.text
+            ) or None
+            exhausted_finish_reason = (
+                response.finish_reason
+                if not calls or response.finish_reason == "length"
+                else None
             )
-            # Both shapes carry reasoning. Only TextResponse carries a backend
-            # finish_reason; a list of ToolCall got here because its ARGUMENTS
-            # failed validation, which is forge's verdict rather than the
-            # backend's, so there is nothing honest to report for it.
-            if isinstance(response, TextResponse):
-                exhausted_reasoning = response.reasoning
-                exhausted_finish_reason = response.finish_reason
-            else:
-                exhausted_reasoning = response[0].reasoning if response else None
-                exhausted_finish_reason = None
             raise _ToolCallExhausted(
-                f"Exhausted after {budget_label} consecutive failed attempts ({nudge.kind})",
-                raw_response=raw,
-                usage=attempt_usage,
+                f"Exhausted after {budget} consecutive failed attempts ({nudge.kind})",
+                raw,
+                usage,
                 reasoning=exhausted_reasoning,
                 finish_reason=exhausted_finish_reason,
             )
+'''
+
+INFERENCE_IMPORT_OLD = '''    RichMessage,
+    MessageRole,
+    TextPart,
+    ToolResultPart,
+)
+'''
+
+INFERENCE_IMPORT_NEW = '''    RichMessage,
+    MessageRole,
+    ReasoningPart,
+    TextPart,
+    ToolResultPart,
+)
 '''
 
 # --- 3. the handler has to read them off the exception -----------------------
@@ -200,7 +220,11 @@ HANDLER_OLD = '''    except ToolCallError as exc:
         request_facts.usage = usage
         request_facts.completed = True
         return _emit_text(
-            raw, model_name, protocol, is_stream, usage=usage,
+            raw,
+            model_name,
+            protocol,
+            is_stream,
+            usage=usage,
         )
 '''
 
@@ -219,6 +243,7 @@ HANDLER_NEW = '''    except ToolCallError as exc:
         #
         # getattr, like the usage line below it: the clause catches the public
         # ToolCallError, and only the internal _ToolCallExhausted carries these.
+        # patches/forge_toolcall_passthrough.py.
         raw = exc.raw_response or ""
         logger.warning("Retries exhausted, passing through text: %.120s", raw)
         usage = getattr(exc, "usage", None)
@@ -227,7 +252,11 @@ HANDLER_NEW = '''    except ToolCallError as exc:
         request_facts.usage = usage
         request_facts.completed = True
         return _emit_text(
-            raw, model_name, protocol, is_stream, usage=usage,
+            raw,
+            model_name,
+            protocol,
+            is_stream,
+            usage=usage,
             reasoning=reasoning, finish_reason=finish_reason,
         )
 '''
@@ -260,19 +289,22 @@ def _apply(path: Path, rel: str, edits: list[tuple[str, str, int]], marker: str)
 def _require_patch_three(root: Path) -> None:
     """The fields this carries have to exist before it can carry them.
 
-    ``TextResponse.reasoning`` and ``TextResponse.finish_reason`` are added by
-    ``forge_reasoning_passthrough.py``. Applied out of order, every edit below
-    would succeed and the result would raise ``AttributeError`` at the first
-    exhausted turn — in production, on the majority path. Checked instead.
+    ``RichMessage.finish_reason`` and ``_emit_text``'s ``reasoning`` /
+    ``finish_reason`` parameters are added by ``forge_reasoning_passthrough.py``.
+    Applied out of order, every edit below would succeed and the result would
+    raise at the first exhausted turn — in production, on the majority path.
+    Checked instead.
     """
-    workflow = root / WORKFLOW_REL
-    if not workflow.is_file():
-        fail(f"{workflow} not found — is this a forge install?")
-    source = workflow.read_text()
-    for field in ("reasoning: str | None = None", "finish_reason: str | None = None"):
-        if field not in source:
+    for rel, needle in (
+        (MESSAGES_REL, "finish_reason: str | None = None"),
+        (HANDLER_REL, "def _forge_reply_reasoning("),
+    ):
+        path = root / rel
+        if not path.is_file():
+            fail(f"{path} not found — is this a forge install?")
+        if needle not in path.read_text():
             fail(
-                f"TextResponse has no `{field}` — apply forge_reasoning_passthrough.py "
+                f"{rel} has no `{needle}` — apply forge_reasoning_passthrough.py "
                 "before this patch (see the COPY/RUN order in Dockerfile.forge)."
             )
 
@@ -290,6 +322,7 @@ def main(argv: list[str]) -> int:
         root / INFERENCE_REL,
         INFERENCE_REL,
         [
+            (INFERENCE_IMPORT_OLD, INFERENCE_IMPORT_NEW, 1),
             (INFERENCE_CLASS_OLD, INFERENCE_CLASS_NEW, 1),
             (INFERENCE_RAISE_OLD, INFERENCE_RAISE_NEW, 1),
         ],
@@ -298,16 +331,12 @@ def main(argv: list[str]) -> int:
     # The marker has to be a string that exists ONLY after this patch, and this
     # file has two ways to get that wrong.
     #
-    # NOT 'reasoning=reasoning, finish_reason=finish_reason,' — patch three puts
-    # that exact string in this same file, a few lines above the block below, so
-    # it would report "already patched" on a correctly-ordered build and silently
-    # skip the branch this patch exists for. The same trap patch three documents
-    # for convert.py, one file over.
+    # NOT 'reasoning=reasoning, finish_reason=finish_reason,' alone — a later
+    # edit to the same file could put it there. The sentence is ours.
     #
     # NOT the logger line either ('Retries exhausted, passing through text'):
     # that is PRISTINE source, kept verbatim by the replacement, so it is present
-    # before the patch runs and would skip every install. Written down because it
-    # was the first thing tried here.
+    # before the patch runs and would skip every install.
     _apply(
         root / HANDLER_REL,
         HANDLER_REL,

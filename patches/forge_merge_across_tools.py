@@ -2,7 +2,11 @@
 """Stop forge folding every user turn into the FIRST user message on this stack.
 
 THE BEHAVIOUR (forge-guardrails 0.9.0, unchanged on 0.9.5 — re-verified
-2026-08-30 — and it is deliberate upstream):
+2026-08-30 — and STILL UNCHANGED ON 0.11.1, re-verified 2026-12-19: the merge
+decision at ``clients/llamafile.py:254-257`` tests only "same role as the last
+VISIBLE message", never adjacency, and test_forge_patches.py's "user turns
+either side of a tool pair stay separate" fails on an unpatched 0.11.1 image.
+It is deliberate upstream):
 
 ``forge/clients/llamafile.py::_merge_consecutive`` says what it is for:
 
@@ -50,8 +54,9 @@ THE FIX: merge only messages that are TRULY ADJACENT in the outgoing list. The
 cross-tool case becomes opt-in through ``FORGE_MERGE_ACROSS_TOOLS=1``, which
 restores the upstream behaviour exactly for anyone whose backend template does
 need it. Nothing else about the function changes, including the list-content
-merge that patches/forge_merge_consecutive.py fixes — the two patches touch
-different lines of the same function and this one is applied second.
+merge — which patches/forge_merge_consecutive.py used to fix and forge 0.10.1
+fixed upstream (``clients/llamafile.py:265-278`` at 0.11.1), so that patch is
+gone and this one no longer depends on it.
 
 WHAT TO WATCH IF YOU EVER SWITCH BACKENDS: a template that DOES count visible
 alternation will start returning 500 on the first user-after-tool-result turn.
@@ -95,8 +100,11 @@ _FORGE_MERGE_ACROSS_TOOLS = os.environ.get(
 
 FLAG_ANCHOR = "def _merge_consecutive(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:"
 
-MERGE_OLD = """            if last_visible_idx is not None and result[last_visible_idx].get("role") == role:
-                # Same role at consecutive visible positions — merge
+MERGE_OLD = """            if (
+                last_visible_idx is not None
+                and result[last_visible_idx].get("role") == role
+            ):
+                # Same role at consecutive visible positions — merge.
                 target = result[last_visible_idx]
 """
 
@@ -111,7 +119,7 @@ MERGE_NEW = """            # patches/forge_merge_across_tools.py: `adjacent` is 
                 and result[last_visible_idx].get("role") == role
                 and (adjacent or _FORGE_MERGE_ACROSS_TOOLS)
             ):
-                # Same role at consecutive visible positions — merge
+                # Same role at consecutive visible positions — merge.
                 target = result[last_visible_idx]
 """
 

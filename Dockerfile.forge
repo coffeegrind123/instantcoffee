@@ -32,13 +32,22 @@ RUN pip install --no-cache-dir \
     && mkdir -p /work \
     && chown -R forge:forge /work
 
-# forge's _merge_consecutive() concatenates message content with `+`, which
-# raises TypeError the moment a message carries a LIST of content blocks instead
-# of a string — i.e. any time two same-role messages end up adjacent, which is
-# exactly what happens when a request fails and the user retypes it. Present in
-# both 0.8.2 and 0.9.0. The patcher verifies the source text and exits non-zero
-# if forge has changed it, so an upgrade fails the build rather than silently
-# shipping unpatched. See patches/forge_merge_consecutive.py.
+# PORTED TO forge 0.11.1 (2026-12-19). 0.11.0 rewrote forge's conversation model
+# (RichMessage + ordered parts), and every one of the patches below failed its
+# source check against it. Each was re-judged by reading the 0.11.1 code path and
+# by running scripts/test_forge_patches.py against an UNPATCHED 0.11.1 image;
+# verdicts and evidence per patch are in context/design/forge-0.11-port.md. Two
+# are dropped (1 and 14), eleven are ported, and patch 15 is new. The patch
+# docstrings carry the 0.11.1 file:line for each defect that is still live.
+#
+# PATCH 1 (merge_consecutive) — DROPPED at forge 0.11.1. _merge_consecutive()
+# used to concatenate message content with `+`, which raised TypeError the
+# moment a message carried a LIST of content blocks — any retyped request after
+# a failure. forge 0.10.1 fixed it upstream (#151 via #163): at 0.11.1
+# clients/llamafile.py:260-278 merges str+str exactly as before and anything
+# structured as blocks. test_forge_patches.py's merge_consecutive checks pass
+# on an unpatched 0.11.1 image and stay, pinning upstream's fix. The later
+# patches keep their original numbers.
 #
 # The second patch restores llama-server's prompt-cache counter. forge rebuilds
 # the OpenAI usage dict with three keys and drops `prompt_tokens_details`, which
@@ -80,8 +89,7 @@ RUN pip install --no-cache-dir \
 # without forge the reused prefix grows 391 -> 513 across three turns, through
 # forge it is flat at 352 -> 352. Adjacent same-role merges (the retry nudge)
 # still happen; the cross-tool case is opt-in via FORGE_MERGE_ACROSS_TOOLS=1.
-# Applied AFTER forge_merge_consecutive.py, which patches a different line of
-# the same function. See patches/forge_merge_across_tools.py.
+# See patches/forge_merge_across_tools.py.
 # The sixth patch closes patch three's hole on the ANTHROPIC wire, where it was
 # not merely absent but inverted. tool_calls_to_anthropic emitted the model's
 # reasoning as a `text` block — the one block type vendor/prinny-channel
@@ -188,16 +196,36 @@ RUN pip install --no-cache-dir \
 # restores upstream's behaviour; default on is a judgement about a loopback
 # backend with no gateway in front of it.
 # See patches/forge_backend_error_detail.py.
-COPY patches/forge_merge_consecutive.py patches/forge_cached_tokens.py \
+#
+# PATCH 14 (tool_schema) — DROPPED at forge 0.11.1. It stopped forge's lossy
+# Pydantic rebuild of a client's tool schema (a JSON Schema type list crashed the
+# request; anyOf/oneOf/allOf/$ref/const/untyped all became "string"). 0.11.0
+# removed that rebuild: ToolDefinition keeps the client's schema as a dict
+# (proxy/handler.py:237-246, proxy/convert_anthropic.py:44-53) and format_tool
+# sends it verbatim (clients/base.py:234-244). The tool_schema checks in
+# test_forge_patches.py pass on an unpatched 0.11.1 image and stay.
+#
+# PATCH 15 (atem_rescue) is new at 0.11.1. forge's rescue_tool_call() recovers
+# tool calls a model wrote as plain text in four formats; Meta Muse Glimmer 1.5
+# writes a fifth, ATEM (<atem:function_calls><atem:invoke name=...>), which
+# none of them match, so the call reached the client as text. This adds it, with
+# values converted by the tool's JSON Schema, refuses truncated blocks and
+# unknown tools, and teaches the malformed-tool-call 500 gate the same markup.
+# See patches/forge_atem_rescue.py.
+#
+# ORDER MATTERS and is enforced by the patches themselves: reasoning_passthrough
+# before anthropic_reasoning, toolcall_passthrough and text_sse_passthrough;
+# toolcall_passthrough before empty_turn; sse_error_shape before
+# backend_error_detail. Each refuses to run out of order.
+COPY patches/forge_cached_tokens.py \
      patches/forge_reasoning_passthrough.py patches/forge_toolcall_content.py \
      patches/forge_merge_across_tools.py patches/forge_anthropic_reasoning.py \
      patches/forge_toolcall_passthrough.py patches/forge_empty_turn.py \
      patches/forge_text_sse_passthrough.py \
      patches/forge_llamafile_timeout.py patches/forge_sse_error_shape.py \
-     patches/forge_backend_error_detail.py patches/forge_tool_schema.py \
+     patches/forge_backend_error_detail.py patches/forge_atem_rescue.py \
      /tmp/patches/
 RUN SITE="$(python -c 'import site; print(site.getsitepackages()[0])')" \
-    && python /tmp/patches/forge_merge_consecutive.py "$SITE" \
     && python /tmp/patches/forge_cached_tokens.py "$SITE" \
     && python /tmp/patches/forge_reasoning_passthrough.py "$SITE" \
     && python /tmp/patches/forge_toolcall_content.py "$SITE" \
@@ -209,7 +237,7 @@ RUN SITE="$(python -c 'import site; print(site.getsitepackages()[0])')" \
     && python /tmp/patches/forge_llamafile_timeout.py "$SITE" \
     && python /tmp/patches/forge_sse_error_shape.py "$SITE" \
     && python /tmp/patches/forge_backend_error_detail.py "$SITE" \
-    && python /tmp/patches/forge_tool_schema.py "$SITE" \
+    && python /tmp/patches/forge_atem_rescue.py "$SITE" \
     && rm -rf /tmp/patches
 
 # Recorded in the image so `docker inspect` can answer "what is actually running"

@@ -150,8 +150,6 @@ modes/
   uc-coding.env         decensored model, coding's sampler profile (tool-use)
   prose.env             decensored model, card sampling, no thinking-language
 patches/
-  forge_merge_consecutive.py  build-time fix for a forge crash on structured
-                        message content; fails the build if forge changes
   forge_cached_tokens.py      build-time fix for forge dropping llama's
                         prompt-cache counter; fails the build if forge changes
   forge_reasoning_passthrough.py  build-time fix for forge destroying a
@@ -186,11 +184,6 @@ patches/
                         carried neither the reasoning nor the backend's
                         finish_reason — the OpenAI SSE text path, which is the
                         one pi takes on every turn
-  forge_stream_timeout.py  a backend read timeout out of
-                        OpenAICompatClient.send_stream escaped as a raw httpx
-                        exception; it is a BackendError(408) now. Guards both
-                        stream-open and mid-stream, because a guard around only
-                        the first misses the second
   forge_llamafile_timeout.py  the same hole on the client and method the live
                         traceback actually named — LlamafileClient.send, which
                         is what forge's proxy calls
@@ -210,13 +203,10 @@ patches/
                         plain text and non-object bodies are left exactly where
                         upstream put them. Status codes untouched.
                         FORGE_BACKEND_ERROR_DETAIL=0 restores upstream
-  forge_tool_schema.py  a JSON Schema type LIST (`["string","number"]`, what
-                        MCP servers emit for a union) crashed the request with
-                        "unhashable type: 'list'", and anyOf/oneOf/allOf/$ref/
-                        const/untyped properties were silently rewritten to
-                        `"type": "string"` — the grammar llama compiles on the
-                        Anthropic path. The client's schema now reaches the
-                        backend verbatim; the model forge builds no longer lies
+  forge_atem_rescue.py  rescue for Muse Glimmer 1.5's ATEM tool calls
+                        (<atem:function_calls><atem:invoke name=...>) written as
+                        plain text, typed by the tool's own schema; and the
+                        malformed-tool-call 500 gate learns the same markup
 .pi/extensions/
   stack.ts              /stack command + stack_status tool inside pi
   browser-mcp.ts        registers the browser server with pi's built-in MCP
