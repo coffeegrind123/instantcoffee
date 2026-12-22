@@ -14,6 +14,12 @@ finished and is in `HANDOFF-muse-2026-12-19.md`, session 9.
 - "Run the research protocol" means `context/research/PROTOCOL.md`. Reddit and X
   are the sources the operator cares about most; also survey projects like this.
 
+- 2026-12-22, later: Muse is the priority model, but the Qwen work finishes
+  first. Order: soak, ship DFlash, `CACHE_RAM`, unsloth V3.1, Qwen prose draft
+  length, then the Pi-Agent LoRA for Muse. Amuse-Glummer (test 6) is dropped
+  for now. Muse runs at `medium` (63e7c87).
+- Done: fixes 1-3 (commits up to 4e9b8fc), test 4 (1ae46b2), effort test.
+
 ## Live state
 
 - `main` = 225ea82 or later. `.env` is in anthropic
