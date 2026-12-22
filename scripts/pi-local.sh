@@ -91,6 +91,19 @@ MODELS_JSON="${PI_DIR}/models.json"
 
 if [[ "$STACK_BACKEND" == "local" ]]; then
   MODEL="$(env_get MODEL_ALIAS)"
+  MODEL_NAME="$(env_get PI_MODEL_NAME)"
+  : "${MODEL_NAME:=${MODEL} local (forge)}"
+  MODEL_INPUT="$(env_get PI_MODEL_INPUT)"
+  : "${MODEL_INPUT:=text}"
+  # pi's input list is a closed set. An image entry without a projector loaded
+  # is a model that accepts a request llama.cpp then refuses, so refuse here.
+  case ",${MODEL_INPUT}," in
+    ,text,|,text,image,|,image,text,) ;;
+    *) die "PI_MODEL_INPUT must be 'text' or 'text,image', got '${MODEL_INPUT}'" ;;
+  esac
+  if [[ ",${MODEL_INPUT}," == *",image,"* && -z "$(env_get MMPROJ_FILE)" ]]; then
+    die "PI_MODEL_INPUT lists image but MMPROJ_FILE is empty, so llama-server has no vision projector."
+  fi
   CTX="$(env_get CTX_SIZE)"
   MAX_TOKENS="$(env_get PI_MAX_TOKENS)"
   : "${MAX_TOKENS:=8192}"
@@ -114,7 +127,8 @@ if [[ "$STACK_BACKEND" == "local" ]]; then
   # providers here too, and clobbering someone's whole model config to add one
   # local entry would be rude.
   mkdir -p "$PI_DIR"
-  MODEL="$MODEL" BASE_URL="${BASE}/v1" CTX="$CTX" MAX_TOKENS="$MAX_TOKENS" \
+  MODEL="$MODEL" MODEL_NAME="$MODEL_NAME" MODEL_INPUT="$MODEL_INPUT" \
+  BASE_URL="${BASE}/v1" CTX="$CTX" MAX_TOKENS="$MAX_TOKENS" \
   MODELS_JSON="$MODELS_JSON" \
   python3 - <<'PY'
 import json, os, pathlib
@@ -196,14 +210,14 @@ providers["forge"] = {
     "models": [
         {
             "id": os.environ["MODEL"],
-            "name": "Qwen3.8-27B local (forge)",
+            "name": os.environ["MODEL_NAME"],
             "contextWindow": int(os.environ["CTX"]),
             # Well under contextWindow on purpose: with --no-context-shift a
             # request that would overflow fails loudly, and an agentic loop's
             # prompt grows every turn. Comes from PI_MAX_TOKENS so it cannot
             # drift from the -n backstop in LLAMA_EXTRA_FLAGS.
             "maxTokens": int(os.environ["MAX_TOKENS"]),
-            "input": ["text"],
+            "input": os.environ["MODEL_INPUT"].split(","),
             # Left false deliberately. Qwen reasons server-side under
             # --reasoning-budget and forge keeps it out of history, so there is
             # nothing for pi to drive. Set true only if you want pi's thinking

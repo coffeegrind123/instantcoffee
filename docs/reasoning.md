@@ -139,6 +139,28 @@ Raising it is a two-key change, not one: `xhigh` without a matching increase to
 lands — and on this box the context cannot grow to make room, because 128K does
 not fit at the measured desktop floor.
 
+## Muse Glimmer 1.5 (`muse` mode)
+
+Everything above is about Qwen3.8's template. Muse Glimmer's is different, read
+out of Meta's GGUF (17,034 chars):
+
+- `reasoning_effort` takes `low`, `medium`, `high`, `xhigh`, mapped to a
+  "Reasoning strength" line of 8 / 32 / 256 / 512 in the system prompt. The
+  default is `xhigh`; any other value raises. `muse.env` ships `high`, Meta's
+  recommendation for coding and agent work, until the effort comparison in
+  `context/design/muse-glimmer-1.5.md` says otherwise.
+- **There is no thinking-off.** The lowest level still reasons. Until llama.cpp
+  #35191 lands, a request asking for no thinking still reasons, at the
+  template's default level.
+- **`REASONING_BUDGET` does not apply.** The reasoning is a `to=self` message,
+  not a `<think>` block, so llama.cpp's budget sampler has no end tag to force
+  and is skipped (`server-common.cpp`). `-n` is the only bound.
+- **Reasoning is always replayed.** The template renders every assistant
+  `reasoning_content` back into the prompt and has no `preserve_thinking`
+  switch, which matches `FORGE_REASONING_REPLAY=full`.
+- `THINK_LANG` is off: steering reasoning into Mandarin was a Qwen measure, and
+  this model already reasons tersely.
+
 ## Thinking in another language
 
 `THINK_LANG=zh` appends `prompts/think-zh.md` to the client's system prompt,

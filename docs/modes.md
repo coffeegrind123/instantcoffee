@@ -43,7 +43,7 @@ qpi -nt -nc --system-prompt "You are a literary fiction writer. Return only pros
 
 ## Local modes
 
-The stack ships five local mode files, and `coding` comes in three context-window tiers
+The stack ships six local mode files, and `coding` comes in three context-window tiers
 (see "Context-window tiers" below). A mode is just a file of `KEY=VALUE` lines in
 `modes/`. `scripts/mode.sh` and pi's `/stack mode` both discover it at runtime.
 Every mode declares `STACK_BACKEND`; local mode files also retain an identical
@@ -58,6 +58,8 @@ set of model keys so a switch cannot leave a stale window, model, or sampler.
   the stock model would deflect on. Shares prose's GGUF, so it costs no extra disk.
 - **`prose`** — the same decensored model tuned for fiction (DRY on,
   `THINK_LANG` off).
+- **`muse`** — a different model family: Meta's Muse Glimmer 1.5 30B in Meta's
+  own INT4 GGUF, Meta's preset. See "Muse Glimmer 1.5" below.
 
 ```bash
 ./scripts/mode.sh                    # which preset .env matches, and what differs
@@ -86,6 +88,46 @@ than carrying a second definition of what "prose mode" means:
 | DRY | off | off | 0.8 |
 | `REASONING_EFFORT` | medium | medium | medium |
 | `THINK_LANG` | zh | zh | off |
+
+## Muse Glimmer 1.5
+
+`modes/muse.env`. Meta Superintelligence Labs' 30B dense multimodal model
+(2026-12-18, Apache 2.0). The full record, with every measurement, is
+`context/design/muse-glimmer-1.5.md`; what an operator needs is here.
+
+| | `muse` |
+| --- | --- |
+| model | `meta-models/Muse-Glimmer-1.5-30B-GGUF` `Muse-Glimmer-1.5-30B-INT4-Q4_K.gguf` (15.69 GB) |
+| window | 256K (KV grows in 13 of 52 layers only: 1.8 GiB at q8_0; with the drafter ~3 GiB of VRAM stays free) |
+| temperature / top_p / top_k / min_p | 1.0 / 0.95 / 64 / 0.0 (Meta's preset; min_p explicit because llama-server's default is 0.05) |
+| `REASONING_EFFORT` | high (low / medium / high / xhigh; the template raises on anything else). On our coding benchmark `medium` passed as many tests in 40% of the time; `high` is kept for harder work |
+| `THINK_LANG` | off |
+| speculative decoding | DFlash drafter, draft length 6, probabilistic draft sampling: ~123 tok/s decode against 47 without it (100-217 tok/s on 256-token answers, against 74-96 for `coding`) |
+| vision | off (`MMPROJ_FILE` empty) |
+
+Differences from the Qwen modes that change how you drive it:
+
+- **It always reasons.** `low` is the floor; there is no thinking-off. A client
+  sending top-level `reasoning_effort: "none"` gets the template's default,
+  `xhigh`, the MOST reasoning (measured; llama.cpp #35191).
+- **`REASONING_BUDGET` does nothing here.** llama.cpp applies the budget only
+  for parsers with a thinking end tag, and this model's reasoning is a
+  `to=self` message instead. Output is bounded by `-n` alone.
+- **No date in the prompt.** The template would write today's date ahead of
+  the system prompt, so the first request after midnight would re-read the
+  whole prompt. Compose passes `"current_date": ""`, which drops that line; the
+  client's system prompt carries the date. A request's own
+  `chat_template_kwargs.current_date` still puts it back.
+- **Tool calls are ATEM XML** (`<atem:function_calls>`), one per message.
+  llama.cpp parses them natively; `patches/forge_atem_rescue.py` recovers one
+  the model writes as plain text.
+- **Against `coding`** (same coding task, same effort): Muse passes as many
+  tests in about a third of the time (medium: 80/80 in 116 s, `coding`
+  386 s). Both drop tests at `xhigh`.
+- **Weights.** Meta trained the model for 4-bit, and its GGUF stores the
+  trained codes losslessly in Q4_K. unsloth's `UD-Q4_K_XL` has the identical
+  tensor table (same 731 tensors, shapes and types), so there is no quant
+  choice to make at this size.
 
 ## Anthropic mode
 

@@ -161,6 +161,13 @@ class ModeSwitch(unittest.TestCase):
         with open(path) as f:
             return json.load(f)["providers"]["forge"]["models"][0]["contextWindow"]
 
+    def pi_model(self) -> dict:
+        with open(self.agent / "models.json") as f:
+            return json.load(f)["providers"]["forge"]["models"][0]
+
+    def tmp_mode_path(self, name: str) -> Path:
+        return Path(self.tmp.name) / "modes" / f"{name}.env"
+
     def pi_installs(self) -> list[str]:
         return self.pi_log.read_text().splitlines()
 
@@ -220,12 +227,17 @@ class ModeSwitch(unittest.TestCase):
         self.assertEqual(self.pi_window(), int(mode_keys("coding")["CTX_SIZE"]))
         self.assertIn("restart any running pi session", out)
 
+    # pi's provider entry is keyed by window AND model identity, so "same
+    # window" only means "nothing for pi to do" between modes of one family.
+    IDENTITY = ("CTX_SIZE", "MODEL_ALIAS", "PI_MODEL_NAME", "PI_MODEL_INPUT")
+
     def test_same_window_switch_leaves_pi_alone(self):
-        by_ctx: dict[str, list[str]] = {}
+        by_ctx: dict[tuple[str, ...], list[str]] = {}
         for m in self.local_modes():
-            by_ctx.setdefault(mode_keys(m)["CTX_SIZE"], []).append(m)
+            k = mode_keys(m)
+            by_ctx.setdefault(tuple(k[i] for i in self.IDENTITY), []).append(m)
         pair = next((ms[:2] for ms in by_ctx.values() if len(ms) >= 2), None)
-        self.assertIsNotNone(pair, f"no two modes share a window: {by_ctx}")
+        self.assertIsNotNone(pair, f"no two modes share a window and model: {by_ctx}")
         self.switch(pair[0])
         before = self.pi_window()
         installs_before = len(self.pi_installs())
@@ -233,6 +245,40 @@ class ModeSwitch(unittest.TestCase):
         self.assertNotIn("restart any running pi session", out)
         self.assertEqual(self.pi_window(), before)
         self.assertEqual(len(self.pi_installs()), installs_before)
+
+    def test_model_change_at_same_window_rewrites_pi(self):
+        # Force the collision the identity check exists for: muse at a Qwen
+        # window. mode.sh must still rewrite pi, or pi asks for the old alias.
+        muse = self.tmp_mode_path("muse")
+        ctx = mode_keys("coding")["CTX_SIZE"]
+        text = muse.read_text()
+        text = re.sub(r"^CTX_SIZE=.*$", f"CTX_SIZE={ctx}", text, flags=re.M)
+        text = re.sub(r"^DRY_PENALTY_LAST_N=.*$", f"DRY_PENALTY_LAST_N={ctx}", text, flags=re.M)
+        muse.write_text(text)
+
+        self.switch("coding")
+        installs_before = len(self.pi_installs())
+        out = self.switch("muse")
+        self.assertEqual(len(self.pi_installs()), installs_before + 1)
+        self.assertIn("restart any running pi session", out)
+        model = self.pi_model()
+        self.assertEqual(model["id"], mode_keys("muse")["MODEL_ALIAS"])
+        self.assertEqual(model["name"], mode_keys("muse")["PI_MODEL_NAME"])
+        self.assertEqual(model["input"], ["text"])
+
+        self.switch("coding")
+        self.assertEqual(self.pi_model()["id"], mode_keys("coding")["MODEL_ALIAS"])
+
+    def test_image_input_without_projector_is_refused(self):
+        muse = self.tmp_mode_path("muse")
+        muse.write_text(re.sub(r"^PI_MODEL_INPUT=.*$", "PI_MODEL_INPUT=text,image",
+                               muse.read_text(), flags=re.M))
+        p = subprocess.run(["bash", str(self.script), "muse"], env=self.env,
+                           capture_output=True, text=True, timeout=60)
+        self.assertNotEqual(p.returncode, 0)
+        self.assertIn("MMPROJ_FILE is empty", p.stdout + p.stderr)
+        # The failed switch rolls .env back.
+        self.assertNotEqual(self.env_value("MODEL_ALIAS"), mode_keys("muse")["MODEL_ALIAS"])
 
     def test_local_to_anthropic_never_invokes_docker(self):
         self.switch("prose")

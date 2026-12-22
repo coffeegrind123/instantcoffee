@@ -149,6 +149,7 @@ modes/
   coding.env            mainline unsloth quant, Qwen's published preset
   uc-coding.env         decensored model, coding's sampler profile (tool-use)
   prose.env             decensored model, card sampling, no thinking-language
+  muse.env              Meta's Muse Glimmer 1.5 30B INT4, Meta's preset
 patches/
   forge_cached_tokens.py      build-time fix for forge dropping llama's
                         prompt-cache counter; fails the build if forge changes

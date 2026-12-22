@@ -188,7 +188,7 @@ live in **[docs/benchmarking.md](docs/benchmarking.md)**, because burying
 
 ## Modes
 
-Five local regime files plus `anthropic`. `coding` is the reference profile
+Six local regime files plus `anthropic`. `coding` is the reference profile
 and runs the stock unsloth weights. The checked-in `.env` currently matches
 `uc-coding` (the decensored model at 128K), so `./scripts/mode.sh` reports that
 as active until another profile is applied.
@@ -203,9 +203,16 @@ weights at 128K, `coding-192k` a smaller quant at 192K; `uc-coding` and `prose`
 run at 128K. After a switch that changes the window, restart pi — it reads its
 window at launch.
 
+`muse` is a second model family: Meta's Muse Glimmer 1.5 30B (dense, Apache
+2.0) in Meta's own INT4 GGUF, on Meta's sampling preset. Its KV cache grows only
+in 13 of 52 layers, so its window is far larger than Qwen's on the same card.
+It always reasons (`low` is the floor), and `REASONING_BUDGET` does not apply to
+it. The measured window, speed and quality against `coding` are in
+`context/design/muse-glimmer-1.5.md`.
+
 ```bash
 ./scripts/mode.sh                 # what is active, and what each mode sets
-./scripts/mode.sh --list          # anthropic, coding, coding-128k, coding-192k, uc-coding, prose
+./scripts/mode.sh --list          # anthropic, coding, coding-128k, coding-192k, muse, uc-coding, prose
 ./scripts/mode.sh uc-coding       # rewrite .env (nothing is live yet)
 ./scripts/download-model.sh       # the model has to be on disk first
 docker compose up -d --force-recreate llama

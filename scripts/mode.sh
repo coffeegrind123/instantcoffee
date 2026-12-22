@@ -222,6 +222,12 @@ trap rollback_mode_switch EXIT
 
 info "applying mode: $TARGET ($TARGET_BACKEND backend)"
 WINDOW_BEFORE="$(backend_window "$BACKEND_BEFORE")"
+# pi's provider entry also carries the model's id, display name and input
+# types. Two local modes can share a window (coding-128k and uc-coding do), so
+# a switch between model families at the same window must still rewrite it, or
+# pi keeps asking for the previous family's alias.
+pi_identity() { printf '%s|%s|%s' "$(env_get MODEL_ALIAS)" "$(env_get PI_MODEL_NAME)" "$(env_get PI_MODEL_INPUT)"; }
+IDENTITY_BEFORE="$(pi_identity)"
 CHANGED=0
 
 # The local team settings are independent of the local model profile. Preserve
@@ -323,6 +329,7 @@ WINDOW_AFTER="$(backend_window "$TARGET_BACKEND")"
 NEED_PI_INSTALL=0
 [[ "$TARGET_BACKEND" != "$BACKEND_BEFORE" ]] && NEED_PI_INSTALL=1
 [[ "$WINDOW_AFTER" != "$WINDOW_BEFORE" ]] && NEED_PI_INSTALL=1
+[[ "$TARGET_BACKEND" == "local" && "$(pi_identity)" != "$IDENTITY_BEFORE" ]] && NEED_PI_INSTALL=1
 [[ "$TARGET_BACKEND" == "anthropic" ]] && NEED_PI_INSTALL=1
 
 if (( NEED_PI_INSTALL )); then
@@ -356,6 +363,8 @@ if [[ "$TARGET_BACKEND" != "$BACKEND_BEFORE" ]]; then
   warn "backend ${BACKEND_BEFORE} -> ${TARGET_BACKEND}: relaunch any running pi session to use the restored local provider"
 elif [[ "$WINDOW_AFTER" != "$WINDOW_BEFORE" ]]; then
   warn "window ${WINDOW_BEFORE:-unset} -> ${WINDOW_AFTER}: restart any running pi session; it read the old window at launch."
+elif [[ "$(pi_identity)" != "$IDENTITY_BEFORE" ]]; then
+  warn "model $(env_get MODEL_ALIAS): restart any running pi session; it read the previous model's provider entry at launch."
 fi
 
 # A model swap is the expensive case and worth naming separately: recreating

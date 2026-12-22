@@ -75,11 +75,35 @@ services:
     # VRAM for a model nothing reads. spec-sweep.sh varies this key with the
     # others for exactly that reason.
     #
+    # SPEC_DRAFT_SAMPLING empty = llama.cpp's default (greedy draft sampling).
+    # "probabilistic" samples the draft with the target's sampler settings;
+    # Muse's DFlash drafter measured faster that way at temperature 1.0.
+    #
     # --spec-draft-type-k/-v default to EMPTY, i.e. llama.cpp's own default,
     # rather than inheriting CACHE_TYPE_K/V. The draft has its own KV cache and
     # its own matched-pair rule (see the -ctk/-ctv note above); the target's
     # q8_0 pair is a measured choice for the 27B and says nothing about a 1 GiB
     # draft. Set both or neither.
+    #
+    # MMPROJ_FILE is the vision projector (images, and video for Muse Glimmer
+    # 1.5). Empty in every Qwen mode, so the flag is never passed there. Like
+    # the draft model it is gated on the filename: a set projector is loaded
+    # and holds VRAM whether or not any request carries an image.
+    #
+    # The chat-template kwargs are shared across model families on purpose.
+    # Muse Glimmer 1.5's template reads reasoning_effort (low/medium/high/xhigh)
+    # and never reads preserve_thinking; Jinja leaves an unread kwarg alone, so
+    # the Qwen key is inert there. That template also replays every assistant
+    # reasoning_content unconditionally, which is what preserve_thinking=true
+    # does for Qwen, so FORGE_REASONING_REPLAY=full holds for both.
+    #
+    # current_date is "" so Muse's template drops its "Current date:" line
+    # (it reads the kwarg with default(strftime_now) and tests it for truth).
+    # That line sits ahead of the system prompt, so a date change at midnight
+    # would invalidate every cached prefix and re-prefill the whole window.
+    # The client's own system prompt carries the date instead. A request-level
+    # chat_template_kwargs.current_date still overrides it. No Qwen template
+    # reads current_date. Measured: context/design/muse-glimmer-1.5.md.
     #
     # Do NOT put comments inside the folded block below: `#` is not a comment in
     # a YAML folded scalar, it becomes part of the command line, and compose
@@ -93,8 +117,9 @@ services:
       --reasoning-format deepseek
       --reasoning-budget ${REASONING_BUDGET}
       --reasoning-budget-message "${REASONING_BUDGET_MESSAGE}"
-      --chat-template-kwargs '{"preserve_thinking": true, "reasoning_effort": "${REASONING_EFFORT:-medium}"}'
+      --chat-template-kwargs '{"preserve_thinking": true, "reasoning_effort": "${REASONING_EFFORT:-medium}", "current_date": ""}'
       ${CHAT_TEMPLATE_FILE:+--chat-template-file /models/${CHAT_TEMPLATE_FILE}}
+      ${MMPROJ_FILE:+--mmproj /models/${MMPROJ_FILE}}
       -ngl ${NGL}
       -fa ${FLASH_ATTN}
       -ctk ${CACHE_TYPE_K:-f16}
@@ -115,6 +140,7 @@ services:
       ${SPEC_NGRAM_MOD_N_MAX:+--spec-ngram-mod-n-max ${SPEC_NGRAM_MOD_N_MAX}}
       ${SPEC_NGRAM_MOD_N_MATCH:+--spec-ngram-mod-n-match ${SPEC_NGRAM_MOD_N_MATCH}}
       ${DRAFT_GGUF_FILE:+--spec-draft-model /models/${DRAFT_GGUF_FILE}}
+      ${SPEC_DRAFT_SAMPLING:+--spec-draft-sampling ${SPEC_DRAFT_SAMPLING}}
       ${SPEC_DRAFT_CACHE_TYPE_K:+--spec-draft-type-k ${SPEC_DRAFT_CACHE_TYPE_K}}
       ${SPEC_DRAFT_CACHE_TYPE_V:+--spec-draft-type-v ${SPEC_DRAFT_CACHE_TYPE_V}}
       ${SPEC_DRAFT_NGL:+--spec-draft-ngl ${SPEC_DRAFT_NGL}}

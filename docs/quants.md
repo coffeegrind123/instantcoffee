@@ -70,3 +70,31 @@ docker compose run --rm --no-deps llama --list-devices
 ---
 
 [← back to the README](../README.md)
+
+## Muse Glimmer 1.5 30B (`muse` mode)
+
+A different shape, so none of the Qwen numbers above apply. Read off Meta's
+GGUF header: 52 layers in a repeating [SWA, SWA, SWA, global] pattern, SWA
+window 2,048, `head_count_kv=2`, head dim 128. Only the **13 global layers**
+keep KV for the whole window:
+
+| | per token (global layers) | 256K | 512K | 1M |
+| --- | --- | --- | --- | --- |
+| q8_0 / q8_0 | 6,656 values × 34/32 B = 6.9 KiB | ~1.8 GiB | ~3.5 GiB | ~6.9 GiB |
+| q4_0 / q4_0 | 6,656 values × 18/32 B = 3.7 KiB | ~0.9 GiB | ~1.8 GiB | ~3.7 GiB |
+
+Arithmetic, not measurement; the 39 SWA layers add a fixed ~2,048-row cache on
+top, and compute buffers and the desktop's share of the card come out of the
+rest. The measured window is in `context/design/muse-glimmer-1.5.md`.
+
+There is no quant ladder to climb here. Meta trained the weights for 4-bit
+(quantization-aware distillation), and its `Muse-Glimmer-1.5-30B-INT4-Q4_K.gguf`
+stores the trained codes losslessly in Q4_K (15.69 GB). Re-quantizing from
+dequantized weights at a smaller group size re-rounds that grid, which Meta
+puts at ~3% perplexity. unsloth's `UD-Q4_K_XL` has the identical tensor table:
+same 731 tensors, shapes and types (418 Q4_K, 313 F32).
+
+Meta recommends a q4_1 global cache with an f16 SWA cache. Neither half is
+available on this stack: the stock CUDA image builds flash attention for q4_0,
+q8_0, f16, bf16 and f8_e4m3 pairs only, and separate SWA cache types are
+llama.cpp #35154, still open.
