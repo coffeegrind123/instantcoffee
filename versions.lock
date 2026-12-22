@@ -267,7 +267,12 @@ reasoning_effort    = medium (upstream default xhigh does not fit a 4096 budget)
                       Re-confirmed on the V3 weights 2026-08-23 — see
                       quality_on_v3 below, and read its first caveat before
                       re-running the bench to re-decide this.
-spec_config         = ngram-map-k,draft-mtp at n-max 4 / p-min 0.0, map-k
+spec_config         = 2026-12-22: draft-dflash, n-max 7, probabilistic, in
+                      coding, uc-coding, prose and coding-192k. Drafter
+                      incoai/Qwen3.8-27B-DFlash2-GGUF Q4_K_M, sha256 d169ad33....
+                      context/bench/qwen-dflash-b13597/, soak-b13597/.
+                      coding-128k, and the rollback for the others:
+                      ngram-map-k,draft-mtp at n-max 4 / p-min 0.0, map-k
                       size-m 96 (2026-09-23: +3.3%/+6.1% repetitive in two
                       sweeps, 7/7 paired rounds, sign test p=0.016; size-n and
                       min-hits at defaults, min-hits inert for map-k). p-min moved

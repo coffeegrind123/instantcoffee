@@ -9675,3 +9675,27 @@ separated: how much of the gain is the engine and how much the base's -ngl 44 ->
 Memory: base at -ngl 50 never took the VM under 5,297 MiB available. A one-chunk
 probe bottomed at 5,345; the same probe beside another session's vite build was
 killed at 2,553. Run KLD on a quiet box.
+
+## 2026-12-22 — DFlash2 replaces MTP on four Qwen modes
+
+Refused since 2026-08-30 because a reused prompt prefix left a hole in the
+drafter's KV cache. On b13597 the server saves and restores that state with the
+prompt cache. Decode, MTP -> DFlash (n-max 7, probabilistic): `coding` 102 ->
+170, `uc-coding` 101 -> 179, `coding-192k` 125 -> 196, `prose` 80 -> 113 tok/s.
+The coding task passes 80/80 on both, 336 -> 205 s.
+
+Soak (`soak.py`: two sessions, tool calls, past 35K tokens), looking for the open
+CUDA fault on RTX 40 cards (llama.cpp #35476, #33871, #33673):
+
+| arm | requests | past 35K | faults, hole warnings | decode under / past 35K |
+| --- | --- | --- | --- | --- |
+| `coding`, DFlash, 90 min | 437 | 244 | 0, 0 | 144-166 / 116-146 |
+| `coding`, MTP, 60 min | 289 | 163 | 0, 0 | 91-134 / 73-86 |
+| `muse`, DFlash, 60 min | 843 | 488 | 0, 0 | 117-132 / 133-154 |
+
+DFlash on `coding` ran 8-9% slower in its last 30 minutes than in its first. The
+MTP arm did not, but stopped at 60 minutes, before the drop, so the cause is
+open. Only `coding` was soaked; the other three share its engine path.
+
+`coding-128k` waits: it needs `-ub 256` to keep its prompt speed, and one upstream
+report has faults at that size.

@@ -89,6 +89,10 @@ than carrying a second definition of what "prose mode" means:
 | DRY | off | off | 0.8 |
 | `REASONING_EFFORT` | medium | medium | medium |
 | `THINK_LANG` | zh | zh | off |
+| speculative decoding | DFlash2 drafter, draft length 7: 170 tok/s on code (MTP: 102) | same: 179 (101) | same: 113 (80) |
+
+`coding-192k` uses the drafter too (196 against 125 tok/s, and 64 against 39 near
+a full window). `coding-128k` is still on MTP.
 
 ## Muse Glimmer 1.5
 

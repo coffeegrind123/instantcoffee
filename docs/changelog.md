@@ -10,6 +10,12 @@ For the reasoning behind a change rather than the fact of it, see
 
 ---
 
+**DFlash on four Qwen modes (2026-12-22).** `coding`, `uc-coding`, `prose` and
+`coding-192k` draft with DFlash2 instead of the MTP head: 1.4-1.8x the decode
+speed for 200-650 MiB of VRAM. A second GGUF is needed, so run
+`./scripts/download-model.sh` before the first start. A 90 minute soak of
+`coding` had no fault. New mode key `UBATCH_SIZE`, empty everywhere.
+
 **Muse runs at medium effort (2026-12-22).** `muse` and `uc-muse` go from high
 to medium: 325 against 326 of 330 checks on the agent benchmark, in half the
 time and tokens. Only `muse` was measured.

@@ -82,6 +82,9 @@ services:
     # "probabilistic" samples the draft with the target's sampler settings;
     # Muse's DFlash drafter measured faster that way at temperature 1.0.
     #
+    # UBATCH_SIZE empty = llama.cpp's 512. A smaller one shrinks the compute
+    # buffers, for a mode with no VRAM to spare (coding-128k).
+    #
     # --spec-draft-type-k/-v default to EMPTY, i.e. llama.cpp's own default,
     # rather than inheriting CACHE_TYPE_K/V. The draft has its own KV cache and
     # its own matched-pair rule (see the -ctk/-ctv note above); the target's
@@ -139,6 +142,7 @@ services:
       -kvu
       -c ${CTX_SIZE}
       -np ${PARALLEL_SLOTS}
+      ${UBATCH_SIZE:+-ub ${UBATCH_SIZE}}
       --no-context-shift
       ${SPEC_TYPE:+--spec-type ${SPEC_TYPE} --spec-draft-n-max ${SPEC_DRAFT_N_MAX} --spec-draft-n-min ${SPEC_DRAFT_N_MIN} --spec-draft-p-min ${SPEC_DRAFT_P_MIN}}
       ${SPEC_NGRAM_MIN_HITS:+--spec-ngram-simple-min-hits ${SPEC_NGRAM_MIN_HITS}}
