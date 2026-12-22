@@ -264,14 +264,17 @@ class ModeSwitch(unittest.TestCase):
         model = self.pi_model()
         self.assertEqual(model["id"], mode_keys("muse")["MODEL_ALIAS"])
         self.assertEqual(model["name"], mode_keys("muse")["PI_MODEL_NAME"])
-        self.assertEqual(model["input"], ["text"])
+        self.assertEqual(model["input"], ["text", "image"])
 
         self.switch("coding")
         self.assertEqual(self.pi_model()["id"], mode_keys("coding")["MODEL_ALIAS"])
+        self.assertEqual(self.pi_model()["input"], ["text"])
+        self.assertEqual(self.env_value("MMPROJ_FILE"), "")
 
     def test_image_input_without_projector_is_refused(self):
         muse = self.tmp_mode_path("muse")
-        muse.write_text(re.sub(r"^PI_MODEL_INPUT=.*$", "PI_MODEL_INPUT=text,image",
+        self.assertIn("\nPI_MODEL_INPUT=text,image\n", muse.read_text())
+        muse.write_text(re.sub(r"^MMPROJ_FILE=.*$", "MMPROJ_FILE=",
                                muse.read_text(), flags=re.M))
         p = subprocess.run(["bash", str(self.script), "muse"], env=self.env,
                            capture_output=True, text=True, timeout=60)

@@ -1,0 +1,12 @@
+  calibrating: 90898 words -> 244129 tokens (+1.7%)
+  calibrating: 89360 words -> 240031 tokens (+0.0%)
+ctx-needle — muse-glimmer-1.5-30b via http://host.docker.internal:18080
+  target ~240000 tokens, alpha=M7QE9419 omega=XA63LU98
+
+  prompt_tokens = 240200
+  finish_reason = stop
+  answer        = 'ALPHA=M7QE9419 OMEGA=XA63LU98'
+  [PASS] alpha needle (start of document) M7QE9419
+  [PASS] omega needle (end of document)   XA63LU98
+
+ALL CHECKS PASSED

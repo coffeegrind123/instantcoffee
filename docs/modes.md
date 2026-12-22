@@ -99,12 +99,12 @@ than carrying a second definition of what "prose mode" means:
 | | `muse` |
 | --- | --- |
 | model | `meta-models/Muse-Glimmer-1.5-30B-GGUF` `Muse-Glimmer-1.5-30B-INT4-Q4_K.gguf` (15.69 GB) |
-| window | 256K (KV grows in 13 of 52 layers only: 1.8 GiB at q8_0; with the drafter ~3 GiB of VRAM stays free) |
+| window | 256K (KV grows in 13 of 52 layers only: 1.8 GiB at q8_0; with the drafter and vision ~2.3 GiB of VRAM stays free) |
 | temperature / top_p / top_k / min_p | 1.0 / 0.95 / 64 / 0.0 (Meta's preset; min_p explicit because llama-server's default is 0.05) |
 | `REASONING_EFFORT` | high (low / medium / high / xhigh; the template raises on anything else). On our coding benchmark `medium` passed as many tests in 40% of the time; `high` is kept for harder work |
 | `THINK_LANG` | off |
 | speculative decoding | DFlash drafter, draft length 6, probabilistic draft sampling: ~123 tok/s decode against 47 without it (100-217 tok/s on 256-token answers, against 74-96 for `coding`) |
-| vision | off (`MMPROJ_FILE` empty) |
+| vision | on, in `muse` and `uc-muse`: images through pi, forge or llama directly, 1-4 s each. The projector takes ~1.9 GiB of VRAM, ~2.3 GiB stays free |
 
 Differences from the Qwen modes that change how you drive it:
 

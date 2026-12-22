@@ -1,4 +1,4 @@
-# Handoff — 2026-12-22 session 9: committed; b13586+ upgrade next
+# Handoff — 2026-12-22 session 9: all steps done, on b13597
 
 Session 8 below holds the results and the detail behind each step. Sessions 1-8
 are committed to `main`, split by topic. Raw llama-server logs under
@@ -22,14 +22,23 @@ are committed to `main`, split by topic. Raw llama-server logs under
   adapter), started from the normal model folder and driven through forge.
   Design note, "Uncensoring adapters".
 
-## Order
+- llama b13597 with `REASONING_BUDGET` in every local mode:
+  `context/upgrade-llama-b13597-2026-12-22.md`. `forge_atem_rescue` stays.
+- Vision on in `muse` and `uc-muse`: design note, "Vision".
+- The `llm-models-ext4` volume is deleted. The helpers that name it
+  (`models-ext4.override.yml`, so `withmode.sh` and `up_llama.sh`, and
+  `lora-kld.sh`) need it recreated and the GGUFs copied in, or
+  `COMPOSE_FILE=docker-compose.yml` to use the normal folder.
 
-1. b13586 or later once its CUDA image is on GHCR (session 8, step 2):
-   `B=b13xxx helpers/muse-next.sh`, then `B=... helpers/qwen-verify.sh` and
-   `B=... helpers/kld-b13499.sh`. Set `REASONING_BUDGET` in every local mode,
-   6144 in both `muse` and `uc-muse`.
-2. Muse vision: MMPROJ_FILE, PI_MODEL_INPUT, then an image through forge.
-3. Remove the `llm-models-ext4` volume (it also holds the three test LoRAs).
+## Open
+
+- Watch #35292 (short-prompt cache reuse; not reproduced here).
+- Not tested: video, several images per request, the 128K-200K Qwen window
+  sweep on b13597.
+- `.env` still starts in anthropic mode; the local modes are one
+  `./scripts/mode.sh <mode> --restart` away.
+- 104 tracked files carry the box's home path and the public-repo guard hooks
+  are not enabled in this repo. The operator has been told.
 
 ---
 

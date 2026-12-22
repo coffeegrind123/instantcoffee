@@ -535,13 +535,26 @@ fast (`decisions.md`, 2026-10-31 night).
 - [x] `modes/muse.env` set: draft-dflash n6 probabilistic (new mode key
       `SPEC_DRAFT_SAMPLING`), 256K, PROVISIONAL dropped; live check: 6 drafted
       per step, acceptance 0.52, 108 tok/s on a 263-token answer
-- [ ] vision tier (after the ≥ b13514 nightly). Needs a forge patch first:
-      0.11 refuses any non-text content block at intake
-      (`forge/core/codecs.py` `text_parts()`, `Unsupported content block
-      kind`), so an image request through forge is a 400 before llama.cpp
-      sees it. The fix is an opaque passthrough part that survives
-      `openai_message()` and the llamafile client's rendering unchanged,
-      plus a pi `input` of `text,image`.
+- [x] vision, 2026-12-22 on b13597; see "Vision" below
+
+## Vision (2026-12-22, b13597)
+
+Meta's INT4 projector with the drafter at 256K. `helpers/vision-arms.sh`,
+`vision_probe.py`: a random five-digit number and a coloured circle, at three
+sizes, sent to llama, forge, forge with tools, and forge's Anthropic wire. Raw:
+`context/bench/vision-b13597/`.
+
+| projector | right | s per image request | VRAM used of 24,564 MiB | text decode, two halves |
+| --- | --- | --- | --- | --- |
+| GPU (shipped) | 12/12 | 1.1-4.1 | 22,182 | 128 / 167 tok/s |
+| CPU (`--no-mmproj-offload`) | 12/12 | 23-72 | 20,232 | 130 / 169 tok/s |
+
+Without a projector: 134 / 170 tok/s. Asked with no image, `muse` said it had
+none, while `uc-muse` made up an answer ("7 RED", one sample). `uc-muse` from the
+normal model folder: 12/12 twice, and with a 240,200-token prompt both needles
+found, 2,175 tok/s prefill, 122 tok/s decode, 22,129 MiB. An image costs ~500 tokens at 512x512 and ~1,150 from 1280x800 up.
+Not tested: video, several images in one request, the BF16 projector, reading
+small text or real screenshots.
 
 ## Uncensoring adapters (`uc-muse`, 2026-12-22, b13499)
 

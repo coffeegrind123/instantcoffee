@@ -1,0 +1,14 @@
+t00 s0 prompt   2833 cache      8 pp  2628.0 tg  144.5 n  1024 draft 774/1490 length
+t00 s1 prompt   2646 cache    193 pp  2610.0 tg  122.4 n  1024 draft 728/1768 length
+t01 s0 prompt   2642 cache   3864 pp  2373.1 tg  113.0 n  1024 draft 708/1878 length
+t01 s1 prompt   2624 cache   3862 pp  2464.5 tg  133.9 n   878 draft 651/1356 stop
+t02 s0 prompt   2646 cache   7529 pp  2375.3 tg  104.6 n  1024 draft 681/2050 length
+t02 s1 prompt   2644 cache   7363 pp  2340.5 tg  152.6 n   610 draft 472/822 stop
+t03 s0 prompt   2635 cache  11198 pp  2420.4 tg  150.0 n   672 draft 518/918 stop
+t03 s1 prompt   2654 cache  10616 pp  2449.3 tg  202.9 n   332 draft 277/324 stop
+t04 s0 prompt   2626 cache  14504 pp  2363.1 tg  119.3 n  1024 draft 729/1763 length
+t04 s1 prompt   2630 cache  13601 pp  2234.2 tg  205.8 n   350 draft 292/342 stop
+t05 s0 prompt   2631 cache  18153 pp  2259.9 tg  126.7 n  1024 draft 748/1645 length
+t05 s1 prompt   2598 cache  16580 pp  2203.5 tg  199.8 n   307 draft 257/294 stop
+
+vision-gpu: decode first half 128.5 tok/s, second half 167.4 tok/s (+30.3%), 12 turns, deepest prompt 2833 tokens

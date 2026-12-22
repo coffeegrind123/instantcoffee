@@ -1,0 +1,13 @@
+ok   llama            512x512 want 73710 red: '73710 red' prompt_tokens 526 3.1s
+ok   forge            512x512 want 43009 yellow: '43009 YELLOW' prompt_tokens 526 1.1s
+ok   forge+tools      512x512 want 88243 red: '88243 red' prompt_tokens 1013 1.6s
+ok   forge anthropic  512x512 want 69502 red: '69502 red' prompt_tokens 526 2.9s
+ok   llama            1280x800 want 69183 red: '69183 red' prompt_tokens 1165 1.8s
+ok   forge            1280x800 want 74869 green: '74869 green' prompt_tokens 1165 1.4s
+ok   forge+tools      1280x800 want 33541 yellow: '33541 YELLOW' prompt_tokens 1652 1.4s
+ok   forge anthropic  1280x800 want 35327 yellow: '35327 yellow' prompt_tokens 1165 4.1s
+ok   llama            2560x1440 want 18731 blue: '18731 blue' prompt_tokens 1173 1.9s
+ok   forge            2560x1440 want 96933 blue: '96933 blue' prompt_tokens 1173 1.8s
+ok   forge+tools      2560x1440 want 26194 yellow: '26194 YELLOW' prompt_tokens 1660 1.3s
+ok   forge anthropic  2560x1440 want 10869 red: '10869 red' prompt_tokens 1173 3.9s
+control, no image: 'UNKNOWN UNKNOWN'

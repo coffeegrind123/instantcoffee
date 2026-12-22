@@ -13,7 +13,8 @@ For the reasoning behind a change rather than the fact of it, see
 **llama b13499 -> b13597, `uc-muse`, Muse's reasoning budget (2026-12-22).** The
 new build constrains Muse's tool calls from the first token and makes
 `REASONING_BUDGET` work for it: 6144 in the Muse modes, 4096 in the Qwen ones.
-Qwen's KLD is unchanged. `uc-muse` is Muse with an uncensoring LoRA. See
+Qwen's KLD is unchanged. `uc-muse` is Muse with an uncensoring LoRA. Both Muse
+modes accept images; forge used to refuse them. See
 `../context/upgrade-llama-b13597-2026-12-22.md`.
 
 **llama b12019 -> b13499, forge 0.10.0 -> 0.11.1 (2026-12-22).** Both prebuilt.
