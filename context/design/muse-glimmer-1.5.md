@@ -255,6 +255,11 @@ Threads:
 - https://www.reddit.com/r/LocalLLaMA/comments/1yonecj/muse_glimmer_15_30b_unbound_and_mistral_5_nano/ : Unbound builds announced (uc-muse; read 2026-12-21)
 - https://www.reddit.com/r/LocalLLaMA/comments/1yp352i/glimmer_15_support_in_splash/ : support in Splash (read 2026-12-21)
 - https://www.reddit.com/r/LocalLLaMA/comments/1you17a/glimmer_15_vs_mistral_5_nano_in_terms_of_raw/ : vs Mistral 5 Nano (read 2026-12-21)
+- https://www.reddit.com/r/LocalLLaMA/comments/1yr55yl/ : Amuse-Glummer, prose finetune; LoRA on INT4 suggested (read 2026-12-22)
+- https://www.reddit.com/r/LocalLLaMA/comments/1yr6kmx/ : prompt injection, base against uncensored LoRA (read 2026-12-22)
+- https://www.reddit.com/r/LocalLLaMA/comments/1yra9xl/ : decode at depth, 2x 3090 vLLM and a 4090 (read 2026-12-22)
+- https://www.reddit.com/r/LocalLLM/comments/1yqwctm/ : INT4 against Q8 on an RTX 6000 Ada (read 2026-12-22)
+- https://github.com/ggml-org/llama.cpp/issues/35562 : weaker attention at long context with a large -ub, RTX 4090 (read 2026-12-22)
 - https://www.reddit.com/r/LocalLLaMA/comments/1ymkpxl/llamacpp_v120_released/ : llama.cpp v1.2.0 released (read 2026-12-21)
 - https://store.piffa.net/lm/REPORT_muse_spec.md : ea_man's n-max / p-min / ngram-mod sweep (linked from 1yotumx)
 

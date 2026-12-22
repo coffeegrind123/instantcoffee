@@ -9,7 +9,8 @@ arm() { # label mode overrides [max context]
   echo "=== $1 $(date -u +%T)"
   UP_LOG=$R/compose.log WITH_OVERRIDES="LLAMA_TAG=server-cuda-$B $3" $H/up_llama.sh $2 || { echo "UPFAIL $1"; return; }
   # A card that fills up pages to host memory: no error, but every number halves.
-  (while sleep 10; do docker exec instantcoffee-llama nvidia-smi --query-gpu=memory.used --format=csv,noheader,nounits; done) > $R/$1.vram 2>/dev/null & V=$!
+  # One nvidia-smi for the whole arm: under WSL2 each launch is reported to leak driver memory on Windows.
+  docker exec instantcoffee-llama nvidia-smi --query-gpu=memory.used --format=csv,noheader,nounits -l 10 > $R/$1.vram 2>/dev/null & V=$!
   python3 $H/soak.py $1 $R/$1.jsonl --minutes ${MIN:-60} --max-ctx ${4:-75000} 2>&1 | tee $R/$1.txt
   kill $V; echo "VRAM MiB: first $(head -1 $R/$1.vram), highest $(sort -n $R/$1.vram | tail -1)"
   docker logs instantcoffee-llama > $R/$1.llama.log 2>&1

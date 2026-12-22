@@ -11,7 +11,7 @@ cd "$ROOT"
 B=${B:-b13499}
 export LLAMA_TAG=server-cuda-$B
 ARGS=(--unpinned --models2 //d/llm-models --base-gguf /models2/Qwen3.8-27B-Q8_0.gguf --base-ngl ${BASE_NGL:-50}
-  --test-gguf /models2/Qwen3.8-27B-UD-Q4_K_XL.gguf,/models2/Qwen3.8-27B-Uncensored-Q4_K_M.gguf,/models2/Qwen3.8-27B-GSQ-RCO-IQ3_S-mtp.gguf
+  --test-gguf ${TESTS:-/models2/Qwen3.8-27B-UD-Q4_K_XL.gguf,/models2/Qwen3.8-27B-Uncensored-Q4_K_M.gguf,/models2/Qwen3.8-27B-GSQ-RCO-IQ3_S-mtp.gguf}
   --null-control --depths 4096 --chunks 12)
 wait_ram() {
   for i in $(seq 1 1440); do

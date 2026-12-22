@@ -53,6 +53,9 @@ Model-specific links (threads, repos, articles) are kept with the model:
   endpoints gave 403 and pages worked; very long threads come back partial.)
 - Bursts of 2-3 threads, ~45 s apart, ~10 a session. An image CAPTCHA is not
   solved: close, wait a minute, start again from a thread URL.
+- 403 "blocked by network security" (2026-12-22): close the tab, wait ~10
+  minutes, start from a thread URL. Collect posts while scrolling, since `/new`
+  drops earlier ones. Comment text is in `[id$="-rtjson-content"]`.
 - Fallback: `arctic-shift.photon-reddit.com/api/posts/search` with `curl`; it
   needs `subreddit` or `author`, and a 422 "slow down" means wait.
 - Queries, each by new and by top of the week: the model name; model + each of
@@ -68,6 +71,9 @@ Model-specific links (threads, repos, articles) are kept with the model:
   community results". Search broadly (`glimmer`, `Qwen3.8`, `DFlash`,
   `llama.cpp`), top and latest, then open threads and the profiles of people who
   post measurements.
+- `bypass_cloudflare` may report a timeout although the box shows Success: click
+  Continue anyway. After that, `fetch()` of `/search?f=tweets&q=...` works, ~20
+  queries a pass. Profiles need no pass and are where new posts show up.
 - List every query with what it returned. Links the operator pastes count as
   sources and get followed.
 
@@ -141,3 +147,4 @@ Model-specific links (threads, repos, articles) are kept with the model:
 | --- | --- | --- |
 | rounds 1-3 | 2026-12-21 ~20:00 | `community-2026-12-21.md` |
 | round 4 | 2026-12-22 ~10:30 | `community-2026-12-22.md` |
+| round 5 | 2026-12-22 ~21:30 | `community-2026-12-22-evening.md` |
