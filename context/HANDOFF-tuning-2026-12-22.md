@@ -16,12 +16,12 @@ finished and is in `HANDOFF-muse-2026-12-19.md`, session 9.
 
 ## Live state
 
-- `main` = e5eff50 plus the commit that adds this file. `.env` is in anthropic
+- `main` = 225ea82 or later. `.env` is in anthropic
   mode, `LLAMA_TAG=server-cuda-b13597`. No mode uses DFlash on Qwen yet.
-- **Running when this was written:** the last DFlash arm (`coding-192k`), then
+- The DFlash comparison is complete. **Running when this was written:**
   `helpers/agent-effort.sh` (Muse medium, then high; 7 tasks x 3 runs each).
-  They belong to the old session and may have died with it. Check:
-  `pgrep -af 'qwen-dflash|agent-effort'` and
+  It belongs to the old session and may have died with it. Check:
+  `pgrep -af agent-effort` and
   `context/bench/agent-muse-b13597/results.jsonl` (42 rows when complete).
   To continue, run `context/bench/muse-2026-12-19/helpers/agent-effort.sh`
   again: finished runs are skipped. `EFFORTS=high` does one level.
@@ -46,7 +46,7 @@ probabilistic. Decode tok/s, MTP -> DFlash; two values are two rounds.
 | `coding` 96K | 102 -> 170 | - | 85 -> 142 at 60-80K | 21,969 -> 22,614 |
 | `uc-coding` 128K | 101 -> 179 | 63 -> 81 | 50 -> 96 | 22,708 -> 23,239 |
 | `coding-128k` | 91 -> 159, 105 -> 176 | 60 -> 64, 65 -> 93 | 48 -> 71, 50 -> 88 | 23,413 -> 23,666 |
-| `coding-192k` | 125 -> 196 | 73 -> 95, 66 -> 90 | 39 -> (running) | 21,245 -> 21,438 |
+| `coding-192k` | 125 -> 196 | 73 -> 95, 66 -> 90 | 39 -> 64 (prefill 1,396 -> 1,667) | 21,245 -> 21,438 |
 | `prose` | 80 -> 113 | 63 -> 77 | no usable result | 22,663 -> 23,214 |
 
 - Coding task (`bench_quality` medium x2): 80/80 both, 336 s -> 205 s.
