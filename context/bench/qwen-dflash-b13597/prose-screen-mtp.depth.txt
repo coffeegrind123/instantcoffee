@@ -1,0 +1,3 @@
+prose-mtp prose: prompt 40 prefill 110 decode 63.6 tok/s over 1651 draft 892/3032 reasoning 2450 content 4676
+prose-mtp prose: prompt 33 prefill 115 decode 61.7 tok/s over 1933 draft 1016/3664 reasoning 2313 content 5515
+prose-mtp deep: prompt 130297 prefill 1779 decode 26.7 tok/s over 34 draft 24/36 reasoning 69 content 0

@@ -1,0 +1,26 @@
+t00 s0 prompt   2932 cache      0 pp  1137.9 tg  174.5 n   630 draft 531/693 stop
+t01 s0 prompt   2858 cache   3562 pp  1613.4 tg  157.7 n   836 draft 690/1022 stop
+t02 s0 prompt   2852 cache   7256 pp  1566.3 tg  175.8 n   432 draft 366/462 stop
+t03 s0 prompt   2847 cache  10540 pp  1679.1 tg  168.4 n   614 draft 517/672 stop
+t04 s0 prompt   2840 cache  14000 pp  1302.5 tg  188.8 n   400 draft 343/392 stop
+t05 s0 prompt   2850 cache  17239 pp  1368.9 tg  153.1 n   673 draft 557/812 stop
+t06 s0 prompt   2855 cache  20762 pp  1458.8 tg  169.7 n   369 draft 318/357 stop
+t07 s0 prompt   2854 cache  23986 pp  1378.8 tg  154.0 n   367 draft 313/371 stop
+t08 s0 prompt   2841 cache  27206 pp  1529.8 tg  143.6 n   985 draft 805/1260 stop
+t09 s0 prompt   2859 cache  31032 pp  1448.8 tg  183.4 n   351 draft 305/315 stop
+t10 s0 prompt   2842 cache  34241 pp  1526.1 tg  178.2 n   365 draft 314/350 stop
+t11 s0 prompt   2859 cache  37447 pp  1493.1 tg  163.9 n   389 draft 334/385 stop
+t12 s0 prompt   2854 cache  40695 pp  1477.5 tg  169.8 n   357 draft 308/343 stop
+t13 s0 prompt   2864 cache  43906 pp  1371.8 tg  163.4 n   370 draft 320/350 stop
+t14 s0 prompt   2846 cache  47140 pp  1256.0 tg  159.4 n   369 draft 318/357 stop
+t15 s0 prompt   2857 cache  50355 pp  1380.6 tg  153.5 n   352 draft 301/357 stop
+t16 s0 prompt   2843 cache  53564 pp  1394.6 tg  167.8 n   364 draft 316/336 stop
+t17 s0 prompt   2836 cache  56771 pp  1320.7 tg  157.2 n   341 draft 295/322 stop
+t18 s0 prompt   2849 cache  59948 pp  1323.9 tg  149.1 n   333 draft 286/329 stop
+t19 s0 prompt   2834 cache  63130 pp  1249.0 tg  147.7 n   371 draft 317/378 stop
+t20 s0 prompt   2846 cache  66335 pp  1342.0 tg  143.0 n   379 draft 324/385 stop
+t21 s0 prompt   2852 cache  69560 pp  1286.2 tg  150.1 n   361 draft 312/343 stop
+t22 s0 prompt   2824 cache  72773 pp  1253.0 tg  142.0 n   341 draft 293/336 stop
+t23 s0 prompt   2884 cache  75938 pp  1203.1 tg  125.2 n   360 draft 310/350 stop
+
+dflash7p-s1: decode first half 167.6 tok/s, second half 152.4 tok/s (-9.1%), 24 turns, deepest prompt 2932 tokens

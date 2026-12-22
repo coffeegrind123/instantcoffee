@@ -1,0 +1,26 @@
+t00 s0 prompt   2932 cache      0 pp  1328.3 tg  124.2 n   609 draft 513/1092 stop
+t01 s0 prompt   2859 cache   3540 pp  1921.8 tg  104.1 n   665 draft 518/1117 stop
+t02 s0 prompt   2852 cache   7064 pp  1986.1 tg  115.5 n   442 draft 392/1169 stop
+t03 s0 prompt   2847 cache  10358 pp  1919.2 tg  105.0 n   458 draft 375/1124 stop
+t04 s0 prompt   2840 cache  13662 pp  1926.6 tg  105.1 n   397 draft 349/1109 stop
+t05 s0 prompt   2849 cache  16899 pp  1878.9 tg   88.5 n   773 draft 580/1649 stop
+t06 s0 prompt   2856 cache  20520 pp  1802.9 tg  115.4 n   366 draft 321/976 stop
+t07 s0 prompt   2854 cache  23742 pp  1731.6 tg  104.2 n   366 draft 319/1156 stop
+t08 s0 prompt   2840 cache  26962 pp  1717.3 tg   79.0 n   708 draft 531/1510 stop
+t09 s0 prompt   2860 cache  30509 pp  1646.8 tg   92.4 n   350 draft 306/1000 stop
+t10 s0 prompt   2841 cache  33719 pp  1646.1 tg  107.2 n   370 draft 330/939 stop
+t11 s0 prompt   2858 cache  36930 pp  1640.2 tg  102.8 n   349 draft 308/962 stop
+t12 s0 prompt   2854 cache  40137 pp  1499.9 tg   92.6 n   342 draft 302/873 stop
+t13 s0 prompt   2864 cache  43333 pp  1523.7 tg   94.9 n   343 draft 301/1092 stop
+t14 s0 prompt   2846 cache  46540 pp  1394.6 tg  100.7 n   374 draft 337/846 stop
+t15 s0 prompt   2857 cache  49760 pp  1429.5 tg   89.9 n   347 draft 301/1157 stop
+t16 s0 prompt   2843 cache  52964 pp  1484.2 tg   81.4 n   338 draft 294/1022 stop
+t17 s0 prompt   2836 cache  56145 pp  1313.5 tg   87.9 n   334 draft 297/890 stop
+t18 s0 prompt   2849 cache  59315 pp  1269.1 tg   89.1 n   327 draft 288/731 stop
+t19 s0 prompt   2834 cache  62491 pp  1276.3 tg   78.8 n   334 draft 295/1233 stop
+t20 s0 prompt   2846 cache  65659 pp  1289.3 tg   88.0 n   333 draft 296/910 stop
+t21 s0 prompt   2852 cache  68838 pp  1281.9 tg   89.9 n   366 draft 328/770 stop
+t22 s0 prompt   2824 cache  72056 pp  1218.2 tg   73.6 n   340 draft 293/1121 stop
+t23 s0 prompt   2884 cache  75220 pp  1235.4 tg   96.5 n   365 draft 327/862 stop
+
+mtp-s1: decode first half 103.6 tok/s, second half 88.6 tok/s (-14.5%), 24 turns, deepest prompt 2932 tokens

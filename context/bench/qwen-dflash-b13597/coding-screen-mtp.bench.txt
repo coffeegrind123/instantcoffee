@@ -1,0 +1,27 @@
+
+bench — qwen3.8-27b via http://host.docker.internal:18080
+prefill and decode rates come from llama's own timings block; each prompt carries a unique nonce
+
+  pp=1024   prompt=1059   prefill=  1281.8 tok/s  decode=  88.1 tok/s  wall=  4.53s draft=175/319 (55% accepted)
+
+best prefill: 1281.8 tok/s     best decode: 88.1 tok/s
+MTP draft acceptance: 175/319 = 54.9% across 1 run(s)
+Sweep SPEC_DRAFT_N_MAX in .env and re-run: raise it while decode improves, stop when acceptance stops paying for the extra drafts.
+{
+  "model": "qwen3.8-27b",
+  "rows": [
+    {
+      "requested": 1024,
+      "status": 200,
+      "wall_s": 4.53,
+      "prompt_n": 1059,
+      "prompt_tps": 1281.8169604113434,
+      "predicted_n": 256,
+      "predicted_tps": 88.06434568191159,
+      "cache_n": 0,
+      "draft_n": 319,
+      "draft_accepted": 175,
+      "draft_acceptance": 0.549
+    }
+  ]
+}

@@ -1,3 +1,5 @@
+> Finished. Current work continues in `HANDOFF-tuning-2026-12-22.md`.
+
 # Handoff — 2026-12-22 session 9: all steps done, on b13597
 
 Session 8 below holds the results and the detail behind each step. Sessions 1-8

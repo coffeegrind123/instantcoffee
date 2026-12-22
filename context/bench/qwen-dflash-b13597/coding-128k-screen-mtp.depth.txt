@@ -1,0 +1,3 @@
+coding-128k-mtp prose: prompt 40 prefill 102 decode 59.7 tok/s over 1699 draft 932/3064 reasoning 2093 content 5245
+coding-128k-mtp prose: prompt 33 prefill 110 decode 61.3 tok/s over 2124 draft 1168/3820 reasoning 2409 content 6116
+coding-128k-mtp deep: prompt 130297 prefill 1732 decode 47.6 tok/s over 772 draft 532/967 reasoning 1016 content 2450

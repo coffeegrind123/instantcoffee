@@ -1,0 +1,29 @@
+coding-192k-dflash7p prose: prompt 40 prefill 87 decode 95.7 tok/s over 1867 draft 1161/4935 reasoning 3493 content 4449
+coding-192k-dflash7p prose: prompt 33 prefill 102 decode 93.5 tok/s over 2201 draft 1351/5950 reasoning 4049 content 4797
+Traceback (most recent call last):
+  File "<repo>/context/bench/muse-2026-12-19/helpers/depth_decode.py", line 19, in <module>
+    ask("deep", f"Run {os.getpid()}.\n" + text(int(depth / per)) + "\nWrite a new Python module that schedules these handlers with priorities and retries, then explain the design in three paragraphs.", 1500)
+  File "<repo>/context/bench/muse-2026-12-19/helpers/depth_decode.py", line 9, in ask
+    r = post("/v1/chat/completions", {"messages": [{"role": "user", "content": prompt}], "max_tokens": n})
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<repo>/context/bench/muse-2026-12-19/helpers/depth_decode.py", line 7, in post
+    return json.load(urllib.request.urlopen(urllib.request.Request(U + path, json.dumps(body).encode(), {"Content-Type": "application/json"}), timeout=1200))
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.11/urllib/request.py", line 216, in urlopen
+    return opener.open(url, data, timeout)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.11/urllib/request.py", line 525, in open
+    response = meth(req, response)
+               ^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.11/urllib/request.py", line 634, in http_response
+    response = self.parent.error(
+               ^^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.11/urllib/request.py", line 563, in error
+    return self._call_chain(*args)
+           ^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.11/urllib/request.py", line 496, in _call_chain
+    result = func(*args)
+             ^^^^^^^^^^^
+  File "/usr/lib/python3.11/urllib/request.py", line 643, in http_error_default
+    raise HTTPError(req.full_url, code, msg, hdrs, fp)
+urllib.error.HTTPError: HTTP Error 400: Bad Request

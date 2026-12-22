@@ -1,0 +1,3 @@
+uc-coding-mtp prose: prompt 40 prefill 116 decode 62.8 tok/s over 2158 draft 1152/4020 reasoning 2992 content 6262
+uc-coding-mtp prose: prompt 33 prefill 96 decode 63.0 tok/s over 1924 draft 1011/3648 reasoning 2842 content 5103
+uc-coding-mtp deep: prompt 130297 prefill 1718 decode 49.6 tok/s over 773 draft 570/1164 reasoning 1939 content 0

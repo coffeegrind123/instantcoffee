@@ -58,3 +58,5 @@ results/
 /context/bench/**/*llama-partial.log
 # Full replies from refusal_probe.py. The verdicts are committed, the texts not.
 /context/bench/**/refusals*.jsonl
+# Full pi event streams from agent_bench; results.jsonl and the final files are kept.
+/context/bench/**/*.events

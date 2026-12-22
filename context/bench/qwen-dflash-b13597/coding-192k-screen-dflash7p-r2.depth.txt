@@ -1,0 +1,3 @@
+coding-192k-dflash7p prose: prompt 40 prefill 153 decode 92.6 tok/s over 1926 draft 1193/5124 reasoning 2224 content 6114
+coding-192k-dflash7p prose: prompt 33 prefill 119 decode 86.9 tok/s over 2284 draft 1411/6111 reasoning 3896 content 5422
+coding-192k-dflash7p deep: prompt 182372 prefill 1667 decode 64.1 tok/s over 1500 draft 1176/2254 reasoning 1061 content 4117

@@ -1,0 +1,3 @@
+coding-192k-mtp prose: prompt 40 prefill 102 decode 65.4 tok/s over 2028 draft 1047/3920 reasoning 2983 content 5803
+coding-192k-mtp prose: prompt 33 prefill 24 decode 66.2 tok/s over 1843 draft 969/3492 reasoning 3259 content 4603
+coding-192k-mtp deep: prompt 182372 prefill 1396 decode 38.8 tok/s over 1500 draft 1069/2072 reasoning 1098 content 3565
