@@ -1,0 +1,42 @@
+{"label": "medium", "task": "billing", "rep": 1, "passed": 11, "checks": 11, "wall": 37.1, "turns": 10, "calls": 14, "tokens": 4542, "rc": "0", "failed": {}}
+{"label": "medium", "task": "config", "rep": 1, "passed": 13, "checks": 14, "wall": 49.8, "turns": 10, "calls": 14, "tokens": 6020, "rc": "0", "failed": {"check_null_new_dict": "AssertionError: "}}
+{"label": "medium", "task": "cache", "rep": 1, "passed": 14, "checks": 14, "wall": 53.7, "turns": 14, "calls": 17, "tokens": 6307, "rc": "0", "failed": {}}
+{"label": "medium", "task": "patch", "rep": 1, "passed": 19, "checks": 19, "wall": 87.5, "turns": 11, "calls": 13, "tokens": 9979, "rc": "0", "failed": {}}
+{"label": "medium", "task": "query", "rep": 1, "passed": 17, "checks": 17, "wall": 82.5, "turns": 12, "calls": 16, "tokens": 10431, "rc": "0", "failed": {}}
+{"label": "medium", "task": "build", "rep": 1, "passed": 17, "checks": 17, "wall": 78.9, "turns": 17, "calls": 22, "tokens": 8670, "rc": "0", "failed": {}}
+{"label": "medium", "task": "events", "rep": 1, "passed": 18, "checks": 18, "wall": 63.9, "turns": 12, "calls": 16, "tokens": 7296, "rc": "0", "failed": {}}
+{"label": "medium", "task": "billing", "rep": 2, "passed": 11, "checks": 11, "wall": 43.6, "turns": 14, "calls": 17, "tokens": 5188, "rc": "0", "failed": {}}
+{"label": "medium", "task": "config", "rep": 2, "passed": 13, "checks": 14, "wall": 55.8, "turns": 15, "calls": 19, "tokens": 6112, "rc": "0", "failed": {"check_null_new_dict": "AssertionError: "}}
+{"label": "medium", "task": "cache", "rep": 2, "passed": 14, "checks": 14, "wall": 56.3, "turns": 11, "calls": 13, "tokens": 6399, "rc": "0", "failed": {}}
+{"label": "medium", "task": "patch", "rep": 2, "passed": 19, "checks": 19, "wall": 107.9, "turns": 15, "calls": 18, "tokens": 11651, "rc": "0", "failed": {}}
+{"label": "medium", "task": "query", "rep": 2, "passed": 17, "checks": 17, "wall": 84.3, "turns": 22, "calls": 27, "tokens": 9626, "rc": "0", "failed": {}}
+{"label": "medium", "task": "build", "rep": 2, "passed": 15, "checks": 17, "wall": 72.6, "turns": 18, "calls": 21, "tokens": 8563, "rc": "0", "failed": {"check_unwritten_stale": "AssertionError: ", "check_cycle": "AssertionError: "}}
+{"label": "medium", "task": "events", "rep": 2, "passed": 18, "checks": 18, "wall": 69.9, "turns": 14, "calls": 18, "tokens": 8208, "rc": "0", "failed": {}}
+{"label": "medium", "task": "billing", "rep": 3, "passed": 11, "checks": 11, "wall": 41.1, "turns": 10, "calls": 12, "tokens": 5303, "rc": "0", "failed": {}}
+{"label": "medium", "task": "config", "rep": 3, "passed": 14, "checks": 14, "wall": 54.3, "turns": 11, "calls": 15, "tokens": 6379, "rc": "0", "failed": {}}
+{"label": "medium", "task": "cache", "rep": 3, "passed": 14, "checks": 14, "wall": 54.4, "turns": 10, "calls": 11, "tokens": 6058, "rc": "0", "failed": {}}
+{"label": "medium", "task": "patch", "rep": 3, "passed": 19, "checks": 19, "wall": 108.9, "turns": 14, "calls": 16, "tokens": 12262, "rc": "0", "failed": {}}
+{"label": "medium", "task": "query", "rep": 3, "passed": 17, "checks": 17, "wall": 75.3, "turns": 10, "calls": 13, "tokens": 9099, "rc": "0", "failed": {}}
+{"label": "medium", "task": "build", "rep": 3, "passed": 16, "checks": 17, "wall": 77.0, "turns": 13, "calls": 16, "tokens": 8063, "rc": "0", "failed": {"check_cycle": "AssertionError: "}}
+{"label": "medium", "task": "events", "rep": 3, "passed": 18, "checks": 18, "wall": 64.3, "turns": 13, "calls": 16, "tokens": 7706, "rc": "0", "failed": {}}
+{"label": "high", "task": "billing", "rep": 1, "passed": 11, "checks": 11, "wall": 85.1, "turns": 15, "calls": 22, "tokens": 10726, "rc": "0", "failed": {}}
+{"label": "high", "task": "config", "rep": 1, "passed": 13, "checks": 14, "wall": 112.8, "turns": 14, "calls": 22, "tokens": 11891, "rc": "0", "failed": {"check_null_new_dict": "AssertionError: "}}
+{"label": "high", "task": "cache", "rep": 1, "passed": 14, "checks": 14, "wall": 106.5, "turns": 20, "calls": 22, "tokens": 11538, "rc": "0", "failed": {}}
+{"label": "high", "task": "patch", "rep": 1, "passed": 19, "checks": 19, "wall": 146.6, "turns": 11, "calls": 14, "tokens": 16784, "rc": "0", "failed": {}}
+{"label": "high", "task": "query", "rep": 1, "passed": 17, "checks": 17, "wall": 123.9, "turns": 18, "calls": 18, "tokens": 13652, "rc": "0", "failed": {}}
+{"label": "high", "task": "build", "rep": 1, "passed": 16, "checks": 17, "wall": 131.0, "turns": 15, "calls": 21, "tokens": 13737, "rc": "0", "failed": {"check_unwritten_stale": "AssertionError: "}}
+{"label": "high", "task": "events", "rep": 1, "passed": 18, "checks": 18, "wall": 167.0, "turns": 20, "calls": 24, "tokens": 17449, "rc": "0", "failed": {}}
+{"label": "high", "task": "billing", "rep": 2, "passed": 11, "checks": 11, "wall": 103.6, "turns": 18, "calls": 23, "tokens": 12503, "rc": "0", "failed": {}}
+{"label": "high", "task": "config", "rep": 2, "passed": 13, "checks": 14, "wall": 111.1, "turns": 16, "calls": 22, "tokens": 11832, "rc": "0", "failed": {"check_null_new_dict": "AssertionError: "}}
+{"label": "high", "task": "cache", "rep": 2, "passed": 14, "checks": 14, "wall": 94.2, "turns": 11, "calls": 14, "tokens": 9947, "rc": "0", "failed": {}}
+{"label": "high", "task": "patch", "rep": 2, "passed": 19, "checks": 19, "wall": 227.9, "turns": 11, "calls": 15, "tokens": 25256, "rc": "0", "failed": {}}
+{"label": "high", "task": "query", "rep": 2, "passed": 17, "checks": 17, "wall": 205.2, "turns": 19, "calls": 26, "tokens": 24485, "rc": "0", "failed": {}}
+{"label": "high", "task": "build", "rep": 2, "passed": 16, "checks": 17, "wall": 144.3, "turns": 18, "calls": 24, "tokens": 16609, "rc": "0", "failed": {"check_unwritten_stale": "AssertionError: "}}
+{"label": "high", "task": "events", "rep": 2, "passed": 18, "checks": 18, "wall": 128.3, "turns": 14, "calls": 17, "tokens": 14912, "rc": "0", "failed": {}}
+{"label": "high", "task": "billing", "rep": 3, "passed": 11, "checks": 11, "wall": 89.6, "turns": 14, "calls": 17, "tokens": 10958, "rc": "0", "failed": {}}
+{"label": "high", "task": "config", "rep": 3, "passed": 14, "checks": 14, "wall": 111.7, "turns": 13, "calls": 19, "tokens": 12701, "rc": "0", "failed": {}}
+{"label": "high", "task": "cache", "rep": 3, "passed": 14, "checks": 14, "wall": 143.0, "turns": 14, "calls": 17, "tokens": 14413, "rc": "0", "failed": {}}
+{"label": "high", "task": "patch", "rep": 3, "passed": 19, "checks": 19, "wall": 180.5, "turns": 16, "calls": 20, "tokens": 20576, "rc": "0", "failed": {}}
+{"label": "high", "task": "query", "rep": 3, "passed": 17, "checks": 17, "wall": 146.8, "turns": 24, "calls": 31, "tokens": 16686, "rc": "0", "failed": {}}
+{"label": "high", "task": "build", "rep": 3, "passed": 17, "checks": 17, "wall": 176.8, "turns": 21, "calls": 27, "tokens": 19299, "rc": "0", "failed": {}}
+{"label": "high", "task": "events", "rep": 3, "passed": 18, "checks": 18, "wall": 113.0, "turns": 16, "calls": 20, "tokens": 13550, "rc": "0", "failed": {}}

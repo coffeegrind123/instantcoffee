@@ -10,6 +10,10 @@ For the reasoning behind a change rather than the fact of it, see
 
 ---
 
+**Muse runs at medium effort (2026-12-22).** `muse` and `uc-muse` go from high
+to medium: 325 against 326 of 330 checks on the agent benchmark, in half the
+time and tokens. Only `muse` was measured.
+
 **The watchdog catches a hung GPU (2026-12-22).** `/health` stays 200 while a
 GPU call hangs, so the llama healthcheck now also reads the token counters in
 `/slots`: a running request that stands still for `LLAMA_HANG_KILL_AFTER`
