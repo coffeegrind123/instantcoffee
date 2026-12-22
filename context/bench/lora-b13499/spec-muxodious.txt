@@ -1,0 +1,14 @@
+t00 s0 prompt   2841 cache      0 pp  2654.4 tg  119.2 n  1024 draft 741/1687 length
+t00 s1 prompt   2646 cache    193 pp  2630.5 tg  113.8 n  1024 draft 722/1796 length
+t01 s0 prompt   2642 cache   3864 pp  2182.7 tg  109.3 n  1024 draft 714/1845 length
+t01 s1 prompt   2624 cache   3862 pp  2074.2 tg  127.9 n   887 draft 656/1380 stop
+t02 s0 prompt   2646 cache   7529 pp  2440.6 tg  108.5 n  1024 draft 701/1926 length
+t02 s1 prompt   2644 cache   7372 pp  2242.6 tg  140.8 n   594 draft 459/804 stop
+t03 s0 prompt   2635 cache  11198 pp  2176.9 tg  145.0 n   552 draft 426/750 stop
+t03 s1 prompt   2654 cache  10609 pp  2122.6 tg  186.2 n   371 draft 311/360 stop
+t04 s0 prompt   2626 cache  14384 pp  2321.9 tg  124.9 n  1024 draft 753/1617 length
+t04 s1 prompt   2629 cache  13634 pp  2207.3 tg  183.1 n   368 draft 306/366 stop
+t05 s0 prompt   2631 cache  18033 pp  2333.9 tg  129.8 n   747 draft 557/1134 stop
+t05 s1 prompt   2598 cache  16630 pp  2159.9 tg  183.3 n   340 draft 282/342 stop
+
+lora-muxodious: decode first half 119.9 tok/s, second half 158.7 tok/s (+32.3%), 12 turns, deepest prompt 2841 tokens

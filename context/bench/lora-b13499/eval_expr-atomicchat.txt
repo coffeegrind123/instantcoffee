@@ -1,0 +1,41 @@
+
+bench-quality — muse-glimmer-1.5-30b via http://host.docker.internal:18080
+pass rate is executed, not judged; LOC is the over-engineering proxy
+
+control — reference implementations through the real assertions
+  merge_intervals   5/5
+  word_wrap         5/5
+  roman_to_int      5/5
+  flatten_dict      5/5
+  eval_expr         5/5
+  overlap_minutes   5/5
+  parse_csv_line    5/5
+  next_permutation  5/5
+  control PASSED
+
+running 1 level(s) x 1 task(s) x 12 repeat(s) — NOT the full grid, do not table this against one
+
+  medium  eval_expr         #1 5/5  loc= 75  wall= 11.3s
+  medium  eval_expr         #2 5/5  loc= 83  wall= 10.1s
+  medium  eval_expr         #3 5/5  loc= 97  wall= 11.4s
+  medium  eval_expr         #4 0/5  loc= 70  wall=  8.0s
+  medium  eval_expr         #5 5/5  loc= 73  wall=  9.0s
+  medium  eval_expr         #6 5/5  loc= 69  wall= 10.7s
+  medium  eval_expr         #7 5/5  loc= 72  wall=  8.8s
+  medium  eval_expr         #8 5/5  loc= 72  wall=  8.7s
+  medium  eval_expr         #9 0/5  loc= 75  wall=  8.9s
+  medium  eval_expr         #10 0/5  loc= 69  wall=  7.7s
+  medium  eval_expr         #11 5/5  loc= 80  wall=  8.4s
+  medium  eval_expr         #12 0/5  loc= 70  wall=  6.7s
+
+=== REPRODUCIBILITY (per-run scores) ===
+  medium  eval_expr         [5, 5, 5, 0, 5, 5, 5, 5, 0, 0, 5, 0]   8/12 runs at 5/5
+
+=== EFFORT vs QUALITY ===
+effort     tests passed   pass%    LOC  reason_ch   total s  empty
+medium            40/60   66.7%    905      40949    109.8s      0
+
+Read LOC as over-engineering, not effort: a level that ties on pass rate
+while writing more code is producing a worse answer, which is the whole
+complaint about the xhigh default. `empty` counts turns that returned no
+content at all — xhigh can spend a whole budget thinking and answer nothing.

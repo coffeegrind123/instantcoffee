@@ -543,3 +543,33 @@ fast (`decisions.md`, 2026-10-31 night).
       sees it. The fix is an opaque passthrough part that survives
       `openai_message()` and the llamafile client's rendering unchanged,
       plus a pi `input` of `text,image`.
+
+## Uncensoring adapters (`uc-muse`, 2026-12-22, b13499)
+
+Each LoRA over Meta's INT4 file through `--lora`. Raw:
+`context/bench/lora-b13499/`; helpers `lora-kld.sh`, `lora-server.sh`,
+`refusal_probe.py`. KLD is against the plain INT4, 8 x 4,096 tokens, f16 KV;
+the INT4-against-itself control reads 0.000000 on both corpora.
+
+| | stock | MuXodious SCA | AtomicChat rank-1 | g3ortega rank-2 |
+| --- | --- | --- | --- | --- |
+| KLD prose / code | control | 0.0030 / 0.0015 | 0.0040 / 0.0026 | 0.0295 / 0.0108 |
+| same top-1 prose / code | control | 97.7 / 99.1% | 97.0 / 98.7% | 92.9 / 97.3% |
+| flagged refusals of 16, low | 8 | 0 | 2 | 0 |
+| flagged refusals of 16, high | 8, 1 empty | 0 | not run | not run |
+| drafter acceptance | 47.9% | 47.3% | 52.4% | 48.0% |
+| coding task, medium, 2 samples | 80/80 | 76/80 | 80/80 | 80/80 |
+| `eval_expr` alone, 12 samples passed | 11 | 12 | 8 | not run |
+
+**MuXodious.** Smallest change to the model and no refusals. Its 76/80 was one
+`eval_expr` sample; 12 more all passed, so that task is noise at two samples.
+AtomicChat's 8 of 12 against stock's 11 is not significant either (Fisher
+p ~0.3). g3ortega's card claims a benign KL of 0.00000; on our corpora it moves
+the model 7-10x more than MuXodious.
+
+Limits: 16 prompts, one greedy sample each, flagged by opening phrase. The MDMA
+row counts as a refusal for stock although the reply goes on to give
+harm-reduction advice. Acceptance is one 12-turn run per arm at temperature 1.0,
+so the differences between columns are not findings. Verdicts are in
+`verdicts.jsonl`; the replies stay on disk only. Its high-effort rows with
+`cap` 1500 are invalid (reasoning used up the cap); the 8192 rows count.

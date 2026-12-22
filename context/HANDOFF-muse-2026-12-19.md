@@ -14,12 +14,22 @@ are committed to `main`, split by topic. Raw llama-server logs under
 - Removing the `agent-ac7fa282012fa2e6a` worktree now and the `llm-models-ext4`
   volume after the vision work is approved.
 
+## Done in session 9
+
+- Commits split by topic and pushed; the old worktree is removed.
+- `patches/forge_image_ingress.py`: images reach llama (211/211).
+- `LORA_REPO` / `LORA_FILE` mode keys and the `uc-muse` mode (MuXodious
+  adapter), started from the normal model folder and driven through forge.
+  Design note, "Uncensoring adapters".
+
 ## Order
 
-1. b13586 or later once its CUDA image is on GHCR (session 8, step 2).
-2. Uncensored Muse LoRA test, then the mode (step 3).
-3. Muse vision (step 4).
-4. Remove the `llm-models-ext4` volume.
+1. b13586 or later once its CUDA image is on GHCR (session 8, step 2):
+   `B=b13xxx helpers/muse-next.sh`, then `B=... helpers/qwen-verify.sh` and
+   `B=... helpers/kld-b13499.sh`. Set `REASONING_BUDGET` in every local mode,
+   6144 in both `muse` and `uc-muse`.
+2. Muse vision: MMPROJ_FILE, PI_MODEL_INPUT, then an image through forge.
+3. Remove the `llm-models-ext4` volume (it also holds the three test LoRAs).
 
 ---
 

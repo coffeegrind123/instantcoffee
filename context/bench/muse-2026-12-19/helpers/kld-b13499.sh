@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# KLD re-baseline on b13499 (same arms as decisions.md 2026-10-31 evening). Waits up to
+# KLD re-baseline on build B, default b13499 (same arms as decisions.md 2026-10-31 evening). Waits up to
 # 12 h for MemAvailable >= 17000 MiB and no lineage-build container, then runs prose then
 # code. 14200 left ~1.2 GiB margin and the 2026-12-20 14:33 try took the Docker VM down
 # (order-4 page allocation failures in 9p reads); the 2026-10-31 pass had 16.6 GiB.
@@ -8,7 +8,8 @@
 # Never stops anything but instantcoffee-llama; preflight still refuses on its own.
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/../../../../" && pwd)
 cd "$ROOT"
-export LLAMA_TAG=server-cuda-b13499
+B=${B:-b13499}
+export LLAMA_TAG=server-cuda-$B
 ARGS=(--unpinned --models2 //d/llm-models --base-gguf /models2/Qwen3.8-27B-Q8_0.gguf --base-ngl ${BASE_NGL:-50}
   --test-gguf /models2/Qwen3.8-27B-UD-Q4_K_XL.gguf,/models2/Qwen3.8-27B-Uncensored-Q4_K_M.gguf,/models2/Qwen3.8-27B-GSQ-RCO-IQ3_S-mtp.gguf
   --null-control --depths 4096 --chunks 12)
@@ -51,7 +52,7 @@ for pass in ${PASSES:-prose code}; do
   for try in 1 2 3 4 5 6; do
     wait_ram || exit 1
     echo "=== KLD $pass start try $try $(date -u +%T)"
-    ./scripts/kld-run.sh --corpus /captures/corpus/kld-weights/$pass.txt --out-subdir kld-$pass-b13499 "${ARGS[@]}"
+    ./scripts/kld-run.sh --corpus /captures/corpus/kld-weights/$pass.txt --out-subdir kld-$pass-$B "${ARGS[@]}"
     rc=$?; echo "=== KLD $pass exit $rc $(date -u +%T)"
     [ -e "$WD_FLAG" ] && { rm -f "$WD_FLAG"; echo "KLD STOPPED BY WATCHDOG, no retry $(date -u +%T)"; exit 2; }
     [ $rc -eq 0 ] && break

@@ -1,13 +1,14 @@
 #!/usr/bin/env bash
-# Qwen `coding` on b13499: checklist steps 1, 3, 4, 6 of upgrade-llama-b13499 (verbosity 5).
+# Qwen `coding` on build B (default b13499): checklist steps 1, 3, 4, 6 of upgrade-llama-b13499 (verbosity 5).
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/../../../../" && pwd)
 cd "$ROOT"
-S=context/bench/muse-2026-12-19/helpers; R=context/bench/verify-b13499; mkdir -p $R/tape
+B=${B:-b13499}
+S=context/bench/muse-2026-12-19/helpers; R=context/bench/verify-$B; mkdir -p $R/tape
 L=http://host.docker.internal:18080
 export LLAMA_URL=$L OBSERVE_URL= MODEL_ALIAS=$(grep '^MODEL_ALIAS=' modes/coding.env | cut -d= -f2)
 export CTX_SIZE=$(grep '^CTX_SIZE=' modes/coding.env | cut -d= -f2)
 echo "=== coding v5 up $(date -u +%T) load $(cut -d' ' -f1 /proc/loadavg)"
-UP_LOG=$R/compose.log WITH_OVERRIDES="LLAMA_TAG=server-cuda-b13499 LLAMA_LOG_VERBOSITY=5" $S/up_llama.sh coding || { echo UPFAIL; exit 1; }
+UP_LOG=$R/compose.log WITH_OVERRIDES="LLAMA_TAG=server-cuda-$B LLAMA_LOG_VERBOSITY=5" $S/up_llama.sh coding || { echo UPFAIL; exit 1; }
 docker logs instantcoffee-llama > $R/startup.log 2>&1
 echo "--- startup grep"
 grep -E "rs_replay|memory breakdown|recurrent|RS buffer|n_rs_seq|CUDA0 \(|checkpoint" $R/startup.log | head -30
@@ -40,7 +41,7 @@ echo "--- stranded"
 python3 scripts/stranded_tool_calls.py $(find $R/tape -name '*.jsonl') 2>&1 | tail -15
 
 echo "--- checkpoints: spec_reuse_probe s2 t8 $(date -u +%T)"
-python3 scripts/spec_reuse_probe.py --label coding-b13499 --sessions 2 --turns 8 --out $R/reuse.jsonl > $R/reuse.txt 2>&1; tail -8 $R/reuse.txt
+python3 scripts/spec_reuse_probe.py --label coding-$B --sessions 2 --turns 8 --out $R/reuse.jsonl > $R/reuse.txt 2>&1; tail -8 $R/reuse.txt
 docker logs instantcoffee-llama > $R/llama.log 2>&1
 echo "checkpoint lines: created $(grep -c 'created context checkpoint' $R/llama.log) restored $(grep -ciE 'restored context checkpoint|restoring checkpoint' $R/llama.log) erased $(grep -ci 'erased.*checkpoint\|erasing.*checkpoint' $R/llama.log) full-reprocess $(grep -c 'forcing full prompt re-processing' $R/llama.log) cache_reuse-unsupported $(grep -c 'cache_reuse is not supported' $R/llama.log)"
 echo VERIFY DONE $(date -u +%T)

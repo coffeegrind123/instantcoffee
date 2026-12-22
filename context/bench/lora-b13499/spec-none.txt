@@ -1,0 +1,14 @@
+t00 s0 prompt   2841 cache      0 pp  2619.8 tg  137.8 n  1024 draft 760/1577 length
+t00 s1 prompt   2646 cache    193 pp  2424.7 tg  125.0 n  1024 draft 734/1728 length
+t01 s0 prompt   2642 cache   3864 pp  2461.0 tg  119.8 n  1024 draft 728/1764 length
+t01 s1 prompt   2624 cache   3862 pp  2375.3 tg  140.7 n   744 draft 562/1086 stop
+t02 s0 prompt   2646 cache   7529 pp  2338.9 tg  108.5 n  1024 draft 700/1922 length
+t02 s1 prompt   2644 cache   7229 pp  2291.3 tg  155.6 n   667 draft 523/858 stop
+t03 s0 prompt   2635 cache  11198 pp  2379.6 tg  178.7 n   470 draft 382/522 stop
+t03 s1 prompt   2654 cache  10539 pp  2351.9 tg  207.6 n   345 draft 290/324 stop
+t04 s0 prompt   2626 cache  14302 pp  1561.9 tg  101.2 n  1024 draft 705/1900 length
+t04 s1 prompt   2630 cache  13537 pp  2261.7 tg  199.8 n   357 draft 296/360 stop
+t05 s0 prompt   2631 cache  17951 pp  2161.6 tg  125.8 n   819 draft 601/1308 stop
+t05 s1 prompt   2598 cache  16523 pp  2217.8 tg  195.6 n   340 draft 282/342 stop
+
+lora-none: decode first half 131.2 tok/s, second half 168.1 tok/s (+28.1%), 12 turns, deepest prompt 2841 tokens

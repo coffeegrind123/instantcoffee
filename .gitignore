@@ -56,3 +56,5 @@ results/
 /context/bench/**/llama.log
 /context/bench/**/*.llama.log
 /context/bench/**/*llama-partial.log
+# Full replies from refusal_probe.py. The verdicts are committed, the texts not.
+/context/bench/**/refusals*.jsonl

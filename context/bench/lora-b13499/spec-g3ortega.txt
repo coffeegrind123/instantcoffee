@@ -1,0 +1,14 @@
+t00 s0 prompt   2841 cache      0 pp  2649.8 tg  151.8 n  1024 draft 802/1325 length
+t00 s1 prompt   2646 cache    193 pp  2180.0 tg  126.8 n  1024 draft 752/1616 length
+t01 s0 prompt   2642 cache   3864 pp  2359.4 tg  102.9 n  1024 draft 695/1959 length
+t01 s1 prompt   2624 cache   3862 pp  2410.8 tg  139.0 n   840 draft 641/1194 stop
+t02 s0 prompt   2646 cache   7529 pp  2198.6 tg  101.3 n  1024 draft 694/1966 length
+t02 s1 prompt   2643 cache   7326 pp  2243.8 tg  143.6 n   721 draft 568/912 stop
+t03 s0 prompt   2635 cache  11198 pp  2065.8 tg  127.2 n  1022 draft 772/1492 stop
+t03 s1 prompt   2654 cache  10689 pp  1911.4 tg  178.3 n   415 draft 342/432 stop
+t04 s0 prompt   2626 cache  14854 pp  2211.1 tg  104.9 n  1024 draft 704/1911 length
+t04 s1 prompt   2630 cache  13757 pp  2187.7 tg  190.8 n   472 draft 393/468 stop
+t05 s0 prompt   2631 cache  18503 pp  2304.5 tg  112.3 n  1024 draft 728/1766 length
+t05 s1 prompt   2598 cache  16858 pp  2206.9 tg  181.2 n   388 draft 322/390 stop
+
+lora-g3ortega: decode first half 127.6 tok/s, second half 149.1 tok/s (+16.9%), 12 turns, deepest prompt 2841 tokens

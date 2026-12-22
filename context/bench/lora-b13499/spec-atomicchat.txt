@@ -1,0 +1,14 @@
+t00 s0 prompt   2841 cache      0 pp  1566.4 tg  133.0 n  1024 draft 771/1506 length
+t00 s1 prompt   2646 cache    193 pp  2465.0 tg  114.6 n  1024 draft 738/1704 length
+t01 s0 prompt   2642 cache   3864 pp  1838.2 tg  107.9 n  1024 draft 722/1804 length
+t01 s1 prompt   2624 cache   3862 pp  2043.2 tg  138.9 n   622 draft 477/864 stop
+t02 s0 prompt   2646 cache   7529 pp  2177.7 tg  124.4 n  1004 draft 735/1608 stop
+t02 s1 prompt   2644 cache   7107 pp  2232.1 tg  135.9 n   562 draft 429/792 stop
+t03 s0 prompt   2634 cache  11178 pp  2249.7 tg  154.8 n   515 draft 407/642 stop
+t03 s1 prompt   2654 cache  10312 pp  2347.7 tg  189.3 n   344 draft 285/348 stop
+t04 s0 prompt   2626 cache  14326 pp  2357.2 tg  184.1 n   409 draft 337/432 stop
+t04 s1 prompt   2630 cache  13309 pp  2234.7 tg  180.4 n   379 draft 314/384 stop
+t05 s0 prompt   2629 cache  17361 pp  2422.3 tg  130.1 n   820 draft 613/1242 stop
+t05 s1 prompt   2598 cache  16317 pp  2218.4 tg  177.9 n   346 draft 287/348 stop
+
+lora-atomicchat: decode first half 125.8 tok/s, second half 169.4 tok/s (+34.7%), 12 turns, deepest prompt 2841 tokens

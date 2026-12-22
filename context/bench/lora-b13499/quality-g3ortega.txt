@@ -1,0 +1,52 @@
+
+bench-quality — muse-glimmer-1.5-30b via http://host.docker.internal:18080
+pass rate is executed, not judged; LOC is the over-engineering proxy
+
+control — reference implementations through the real assertions
+  merge_intervals   5/5
+  word_wrap         5/5
+  roman_to_int      5/5
+  flatten_dict      5/5
+  eval_expr         5/5
+  overlap_minutes   5/5
+  parse_csv_line    5/5
+  next_permutation  5/5
+  control PASSED
+
+running 1 level(s) x 8 task(s) x 2 repeat(s) — NOT the full grid, do not table this against one
+
+  medium  merge_intervals   #1 5/5  loc= 12  wall=  4.3s
+  medium  merge_intervals   #2 5/5  loc= 15  wall=  5.6s
+  medium  word_wrap         #1 5/5  loc= 17  wall=  6.7s
+  medium  word_wrap         #2 5/5  loc= 17  wall=  8.0s
+  medium  roman_to_int      #1 5/5  loc= 23  wall= 26.5s
+  medium  roman_to_int      #2 5/5  loc= 24  wall= 12.6s
+  medium  flatten_dict      #1 5/5  loc= 11  wall=  5.7s
+  medium  flatten_dict      #2 5/5  loc= 13  wall=  5.4s
+  medium  eval_expr         #1 5/5  loc=112  wall= 16.1s
+  medium  eval_expr         #2 5/5  loc= 96  wall= 11.7s
+  medium  overlap_minutes   #1 5/5  loc= 20  wall=  5.1s
+  medium  overlap_minutes   #2 5/5  loc= 23  wall=  5.8s
+  medium  parse_csv_line    #1 5/5  loc= 41  wall= 12.6s
+  medium  parse_csv_line    #2 5/5  loc= 43  wall= 16.9s
+  medium  next_permutation  #1 5/5  loc= 14  wall=  5.1s
+  medium  next_permutation  #2 5/5  loc= 14  wall=  4.3s
+
+=== REPRODUCIBILITY (per-run scores) ===
+  medium  merge_intervals   [5, 5]   2/2 runs at 5/5
+  medium  word_wrap         [5, 5]   2/2 runs at 5/5
+  medium  roman_to_int      [5, 5]   2/2 runs at 5/5
+  medium  flatten_dict      [5, 5]   2/2 runs at 5/5
+  medium  eval_expr         [5, 5]   2/2 runs at 5/5
+  medium  overlap_minutes   [5, 5]   2/2 runs at 5/5
+  medium  parse_csv_line    [5, 5]   2/2 runs at 5/5
+  medium  next_permutation  [5, 5]   2/2 runs at 5/5
+
+=== EFFORT vs QUALITY ===
+effort     tests passed   pass%    LOC  reason_ch   total s  empty
+medium            80/80  100.0%    495      58873    152.4s      0
+
+Read LOC as over-engineering, not effort: a level that ties on pass rate
+while writing more code is producing a worse answer, which is the whole
+complaint about the xhigh default. `empty` counts turns that returned no
+content at all — xhigh can spend a whole budget thinking and answer nothing.
