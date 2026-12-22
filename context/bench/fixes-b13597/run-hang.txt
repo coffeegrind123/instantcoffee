@@ -1,0 +1,16 @@
+=== muse  12:50:32
+healthy after 460s (attempt 1)
+vram idle 23465 MiB
+--- hang 12:58:17
+holding thread 7 inside a GPU call, after 0 stops outside one
+health while hung 200
+process gone
+stalls 0
+stalls 1
+stalls 2
+stalls 3
+stalls 4
+stalls 5
+stalls 
+restarted 1 13:00:08
+watchdog: llama-server made no progress on a running request for 6 consecutive probes - killing it so the container exits and restart:unless-stopped fires

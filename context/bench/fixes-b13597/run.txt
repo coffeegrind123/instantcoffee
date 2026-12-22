@@ -1,0 +1,70 @@
+=== muse IMAGE_MAX_TOKENS= 12:18:06
+healthy after 320s (attempt 1)
+vram idle 22271 MiB
+1280x800 text 24px  rows   80  read 9/9  prompt_tokens 1192  2.3s  last '122: NVL9M2\n127: F4P2MK\n169: NDZLRZ'
+1280x800 text 16px  rows  186  read 8/9  prompt_tokens 1192  1.9s  last '266: VTLD9V\n144: KHRMWK\n250: KPF2NG'
+1280x800 text 12px  rows  328  read 3/9  prompt_tokens 1192  4.8s  last '255: 4CRCY5\n139: 6W4BMX\n177: 8BG2VK'
+1920x1080 text 24px  rows  162  read 8/9  prompt_tokens 1200  2.2s  last '253: H8623B\n156: VAWFYG\n178: WHEXL4'
+1920x1080 text 16px  rows  378  read 5/9  prompt_tokens 1200  6.9s  last '198: MBES6J\n312: 8UXLAZ\n358: CGYSXJ'
+1920x1080 text 12px  rows  672  read 0/9  prompt_tokens 1200  11.0s  last '647: UNREADABLE\n498: UNREADABLE\n387: FZAAAE'
+2560x1440 text 24px  rows  296  read 8/9  prompt_tokens 1200  3.3s  last '277: DB69FZ\n250: HEY4PH\n150: E6YWTP'
+2560x1440 text 16px  rows  672  read 0/9  prompt_tokens 1200  14.3s  last '627: UNREADABLE\n197: VRJKEW\n602: UNREADABLE'
+2560x1440 text 12px  rows 1200  read 0/9  prompt_tokens 1202  6.4s  last '194: UNREADABLE\n1136: UNREADABLE\n1100: UNREADABLE'
+vram after images 22456 MiB
+old  tool called 7/8  budget hit 8  glued to the text 7  'How many primes are there below 300? Work it' '(300) since 300 not primeReasonin'
+new  tool called 8/8  budget hit 8  glued to the text 0  'How many primes are there below 300? Work it' 'e., pi(299) ? Primes < \n\nReasonin'
+old  tool called 5/8  budget hit 8  glued to the text 7  'Work out 17 * 23 + 19 * 31 step by step, the' 'ber with tool.\n\nCompute: Reasonin'
+new  tool called 8/8  budget hit 8  glued to the text 0  'Work out 17 * 23 + 19 * 31 step by step, the' '*20=340, 17*3=51 total \n\nReasonin'
+old  tool called 8/8  budget hit 0  glued to the text 0  'Find out why the build in /srv/app fails. Th' ''
+new  tool called 8/8  budget hit 0  glued to the text 0  'Find out why the build in /srv/app fails. Th' ''
+old  tool called 7/8  budget hit 3  glued to the text 3  'Which Python files under /srv/app import req' 'e=\'*.py\' "import requestsReasonin'
+new  tool called 8/8  budget hit 3  glued to the text 0  'Which Python files under /srv/app import req' 'mport" etc. Use ripgrep\n\nReasonin'
+TOTAL old  tool called 27/32  glued 17/19
+TOTAL new  tool called 32/32  glued 0/19
+=== muse  12:27:45
+healthy after 290s (attempt 1)
+vram idle 23492 MiB
+ok   llama            512x512 want 99583 green: '99583 green' prompt_tokens 526 2.5s
+ok   forge            512x512 want 41221 red: '41221 red' prompt_tokens 526 1.4s
+ok   forge+tools      512x512 want 10066 blue: '10066 BLUE' prompt_tokens 1013 0.9s
+ok   forge anthropic  512x512 want 36451 green: '36451 GREEN' prompt_tokens 526 6.1s
+ok   llama            1280x800 want 77345 yellow: '77345 YELLOW' prompt_tokens 1425 2.0s
+ok   forge            1280x800 want 94865 yellow: '94865 YELLOW' prompt_tokens 1425 1.7s
+ok   forge+tools      1280x800 want 16890 yellow: '16890 yellow' prompt_tokens 1912 1.8s
+ok   forge anthropic  1280x800 want 50262 blue: '50262 blue' prompt_tokens 1425 6.9s
+ok   llama            2560x1440 want 91081 red: '91081 red' prompt_tokens 4245 7.1s
+ok   forge            2560x1440 want 95959 red: '95959 red' prompt_tokens 4245 6.0s
+ok   forge+tools      2560x1440 want 47334 blue: '47334 blue' prompt_tokens 4732 6.0s
+ok   forge anthropic  2560x1440 want 91649 green: '91649 green' prompt_tokens 4245 14.1s
+control, no image: 'No image was provided, so I cannot determine the number or circle colour.'
+1280x800 text 24px  rows   80  read 9/9  prompt_tokens 1452  2.4s  last '122: NVL9M2\n127: F4P2MK\n169: NDZLRZ'
+1280x800 text 16px  rows  186  read 9/9  prompt_tokens 1452  2.0s  last '266: VTLD9V\n144: KHRMWK\n250: KPF2NG'
+1280x800 text 12px  rows  328  read 7/9  prompt_tokens 1452  3.5s  last '255: 4CRCYS\n139: DVCR2V\n177: U8G2VK'
+1920x1080 text 24px  rows  162  read 9/9  prompt_tokens 2883  3.7s  last '253: H8623B\n156: VAWFYG\n178: WHEXL4'
+1920x1080 text 16px  rows  378  read 9/9  prompt_tokens 2883  4.0s  last '198: MBES6J\n312: 9UXLAZ\n358: CGYSXJ'
+1920x1080 text 12px  rows  672  read 7/9  prompt_tokens 2883  4.8s  last '647: RWNYRM\n498: HVPHLG\n387: 2YLZV6'
+2560x1440 text 24px  rows  296  read 9/9  prompt_tokens 4272  7.7s  last '277: DB69FZ\n250: HEY4PH\n150: E6YWTP'
+2560x1440 text 16px  rows  672  read 9/9  prompt_tokens 4272  7.1s  last '627: 278MYJ\n197: VAYFRJ\n602: 2A3LHY'
+2560x1440 text 12px  rows 1200  read 5/9  prompt_tokens 4274  10.5s  last '194: SETUPB\n1136: 32M2NE\n1100: MGFPTB'
+vram after images 23765 MiB
+--- long prefill
+long deep: prompt 248150 prefill 1891 decode 74.1 tok/s over 1500 draft 1046/2713 reasoning 5611 content 0
+highest stall count 0; restarts 0
+--- hang 12:39:35
+holding thread 7
+health while hung 200
+restarted 0 12:44:50
+=== coding  12:44:51
+healthy after 170s (attempt 1)
+vram idle 22131 MiB
+old  tool called 8/8  budget hit 8  glued to the text 8  'How many primes are there below 300? Work it' ', 13, 17, 19 → 8\n\n20-39: Reasonin'
+new  tool called 8/8  budget hit 8  glued to the text 0  'How many primes are there below 300? Work it' ', 13, 17, 19, 23, 29, (\n\nReasonin'
+old  tool called 8/8  budget hit 4  glued to the text 4  'Work out 17 * 23 + 19 * 31 step by step, the' ' 17 * 20 + 17 * 3 = 340 +Reasonin'
+new  tool called 8/8  budget hit 6  glued to the text 0  'Work out 17 * 23 + 19 * 31 step by step, the' ' 23:\n17 * 20 = 340\n17 *\n\nReasonin'
+old  tool called 8/8  budget hit 0  glued to the text 0  'Find out why the build in /srv/app fails. Th' ''
+new  tool called 8/8  budget hit 0  glued to the text 0  'Find out why the build in /srv/app fails. Th' ''
+old  tool called 8/8  budget hit 0  glued to the text 0  'Which Python files under /srv/app import req' ''
+new  tool called 8/8  budget hit 1  glued to the text 0  'Which Python files under /srv/app import req' 'I need to be careful to\n\nReasonin'
+TOTAL old  tool called 32/32  glued 12/12
+TOTAL new  tool called 32/32  glued 0/15
+FIXES DONE 12:49:56

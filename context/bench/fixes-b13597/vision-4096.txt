@@ -1,0 +1,13 @@
+ok   llama            512x512 want 99583 green: '99583 green' prompt_tokens 526 2.5s
+ok   forge            512x512 want 41221 red: '41221 red' prompt_tokens 526 1.4s
+ok   forge+tools      512x512 want 10066 blue: '10066 BLUE' prompt_tokens 1013 0.9s
+ok   forge anthropic  512x512 want 36451 green: '36451 GREEN' prompt_tokens 526 6.1s
+ok   llama            1280x800 want 77345 yellow: '77345 YELLOW' prompt_tokens 1425 2.0s
+ok   forge            1280x800 want 94865 yellow: '94865 YELLOW' prompt_tokens 1425 1.7s
+ok   forge+tools      1280x800 want 16890 yellow: '16890 yellow' prompt_tokens 1912 1.8s
+ok   forge anthropic  1280x800 want 50262 blue: '50262 blue' prompt_tokens 1425 6.9s
+ok   llama            2560x1440 want 91081 red: '91081 red' prompt_tokens 4245 7.1s
+ok   forge            2560x1440 want 95959 red: '95959 red' prompt_tokens 4245 6.0s
+ok   forge+tools      2560x1440 want 47334 blue: '47334 blue' prompt_tokens 4732 6.0s
+ok   forge anthropic  2560x1440 want 91649 green: '91649 green' prompt_tokens 4245 14.1s
+control, no image: 'No image was provided, so I cannot determine the number or circle colour.'

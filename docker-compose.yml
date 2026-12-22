@@ -26,6 +26,9 @@ services:
       # was up and has stopped answering. Defaulted here rather than required,
       # so a .env predating this key starts the same container it always did.
       - LLAMA_HEALTH_KILL_AFTER=${LLAMA_HEALTH_KILL_AFTER:-8}
+      # The same for a server that answers but whose running request stands
+      # still. 20 x 15s = five minutes; see .env for why it is longer.
+      - LLAMA_HANG_KILL_AFTER=${LLAMA_HANG_KILL_AFTER:-20}
       # ggml-cuda reads this as `env != nullptr && atoi(env) == 1` (ggml-cuda.cu
       # @ b10689), so the 0 default is off and identical to not setting it.
       - GGML_CUDA_GRAPH_OPT=${GGML_CUDA_GRAPH_OPT:-0}
@@ -215,10 +218,22 @@ services:
       #  2. curl exit 22 — an HTTP error status — does not count. A server
       #     answering 503 is a server. Only 7 (refused) and 28 (timeout), i.e.
       #     nobody home, do.
-      #  3. --max-time 4 under Docker's timeout: 5s, so the probe always
+      #  3. --max-time 4 per curl, under Docker's timeout, so the probe always
       #     finishes and records its own result rather than being killed
       #     mid-count. The wedged container's probes were dying at Docker's
       #     timeout, which is why nothing accumulated.
+      #
+      # /health IS NOT ENOUGH: an HTTP thread answers it, so it stays 200 while
+      # the GPU is hung (llama.cpp #33871). Generating a token to find out is
+      # worse: there is one slot, so behind a 240K prompt (~110 s) that probe
+      # times out on a server that is only busy. Instead, a request that is
+      # running while none of its token counters in /slots move is a hang.
+      # llama-server answers /slots from a second thread during a decode, so a
+      # long prefill is seen advancing batch by batch.
+      #
+      # /slots NOT answering is no evidence and is not counted: that is a
+      # prompt-cache copy, which has taken 18 minutes and finished
+      # (docs/troubleshooting.md). Every GPU call runs where /slots answers.
       #
       # $$ is an escaped $: compose interpolates this string before the
       # container ever sees it. `docker compose config` is the check.
@@ -228,16 +243,8 @@ services:
         - -c
         - |
           S=/run/llama-watchdog
-          curl -fsS --max-time 4 -o /dev/null http://127.0.0.1:8080/health
-          rc=$$?
-          if [ "$$rc" = 0 ]; then : > "$$S/up"; rm -f "$$S/fails"; exit 0; fi
-          [ -f "$$S/up" ] || exit 1
-          [ "$$rc" = 22 ] && exit 1
-          n=$$(cat "$$S/fails" 2>/dev/null || echo 0)
-          n=$$((n + 1))
-          echo "$$n" > "$$S/fails"
-          if [ "$$n" -ge "$$LLAMA_HEALTH_KILL_AFTER" ]; then
-            m="watchdog: llama-server unreachable for $$n consecutive probes (curl rc=$$rc) - killing it so the container exits and restart:unless-stopped fires"
+          end() {
+            m="watchdog: llama-server $$1 - killing it so the container exits and restart:unless-stopped fires"
             # Twice, on purpose. A healthcheck's own output goes ONLY to
             # .State.Health.Log[].Output, which nobody reads and which does not
             # survive the restart it is explaining. /proc/1/fd/2 is the
@@ -250,10 +257,34 @@ services:
               [ "$$p" = 1 ] && continue
               grep -q llama-server "$$d/comm" 2>/dev/null && kill -9 "$$p" 2>/dev/null
             done
+            exit 1
+          }
+          curl -fsS --max-time 4 -o /dev/null http://127.0.0.1:8080/health
+          rc=$$?
+          if [ "$$rc" = 0 ]; then
+            : > "$$S/up"; rm -f "$$S/fails"
+            slots=$$(curl -fsS --max-time 4 http://127.0.0.1:8080/slots) || exit 0
+            now=$$(echo "$$slots" | grep -oE '"(id_task|n_prompt_tokens|n_prompt_tokens_processed|n_decoded)": ?[0-9]+')
+            busy=$$(echo "$$slots" | grep -cE '"is_processing": ?true')
+            if [ "$$busy" = 0 ] || [ "$$now" != "$$(cat "$$S/seen" 2>/dev/null)" ]; then
+              echo "$$now" > "$$S/seen"; echo 0 > "$$S/stalls"; exit 0
+            fi
+            n=$$(cat "$$S/stalls" 2>/dev/null || echo 0)
+            n=$$((n + 1))
+            echo "$$n" > "$$S/stalls"
+            [ "$$n" -ge "$$LLAMA_HANG_KILL_AFTER" ] && end "made no progress on a running request for $$n consecutive probes"
+            exit 0
           fi
+          [ -f "$$S/up" ] || exit 1
+          [ "$$rc" = 22 ] && exit 1
+          n=$$(cat "$$S/fails" 2>/dev/null || echo 0)
+          n=$$((n + 1))
+          echo "$$n" > "$$S/fails"
+          [ "$$n" -ge "$$LLAMA_HEALTH_KILL_AFTER" ] && end "unreachable for $$n consecutive probes (curl rc=$$rc)"
           exit 1
       interval: 15s
-      timeout: 5s
+      # Two curls of at most 4 s each.
+      timeout: 10s
       # A 27B GGUF takes a while to read off disk and upload to VRAM on a cold
       # start. start_period keeps those minutes from counting as failures.
       # 600s was too short here: 17.9 GB over a Docker Desktop bind mount

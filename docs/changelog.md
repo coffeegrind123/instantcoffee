@@ -10,6 +10,12 @@ For the reasoning behind a change rather than the fact of it, see
 
 ---
 
+**The watchdog catches a hung GPU (2026-12-22).** `/health` stays 200 while a
+GPU call hangs, so the llama healthcheck now also reads the token counters in
+`/slots`: a running request that stands still for `LLAMA_HANG_KILL_AFTER`
+probes (20, five minutes) ends the container. A 248K prompt never counts as
+standing still. `scripts/test_llama_watchdog.sh` is 26/26.
+
 **Muse reads small text; the budget message allows a tool call (2026-12-22).**
 `IMAGE_MAX_TOKENS` is a new mode key, 4096 in the Muse modes. The message
 llama-server writes into the thinking when `REASONING_BUDGET` runs out told the

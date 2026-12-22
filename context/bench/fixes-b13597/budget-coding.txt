@@ -1,0 +1,10 @@
+old  tool called 8/8  budget hit 8  glued to the text 8  'How many primes are there below 300? Work it' ', 13, 17, 19 → 8\n\n20-39: Reasonin'
+new  tool called 8/8  budget hit 8  glued to the text 0  'How many primes are there below 300? Work it' ', 13, 17, 19, 23, 29, (\n\nReasonin'
+old  tool called 8/8  budget hit 4  glued to the text 4  'Work out 17 * 23 + 19 * 31 step by step, the' ' 17 * 20 + 17 * 3 = 340 +Reasonin'
+new  tool called 8/8  budget hit 6  glued to the text 0  'Work out 17 * 23 + 19 * 31 step by step, the' ' 23:\n17 * 20 = 340\n17 *\n\nReasonin'
+old  tool called 8/8  budget hit 0  glued to the text 0  'Find out why the build in /srv/app fails. Th' ''
+new  tool called 8/8  budget hit 0  glued to the text 0  'Find out why the build in /srv/app fails. Th' ''
+old  tool called 8/8  budget hit 0  glued to the text 0  'Which Python files under /srv/app import req' ''
+new  tool called 8/8  budget hit 1  glued to the text 0  'Which Python files under /srv/app import req' 'I need to be careful to\n\nReasonin'
+TOTAL old  tool called 32/32  glued 12/12
+TOTAL new  tool called 32/32  glued 0/15

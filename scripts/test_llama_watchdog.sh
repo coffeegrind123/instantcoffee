@@ -18,7 +18,7 @@
 # `docker inspect`, not copied into this file, so the two cannot drift — against
 # a throwaway container whose "llama-server" is a renamed `sleep`.
 #
-# THE FOUR THINGS THAT MUST HOLD, each one a way the naive version breaks a
+# THE FIVE THINGS THAT MUST HOLD, each one a way the naive version breaks a
 # working stack:
 #
 #   1. It must NOT kill during a cold load. A 27B GGUF takes ~24 minutes off
@@ -31,6 +31,9 @@
 #   4. Its state must not survive the restart it causes, or the first failed
 #      probe after the restart kills again and the container never comes up.
 #      That is what the tmpfs is for, and 4 is the check that it works.
+#   5. A server that answers /health while its GPU is hung must be ended, and
+#      one that is busy with a long prompt must not. Only the token counters in
+#      /slots tell them apart.
 #
 # Costs no GPU: the throwaway container never loads a model.
 
@@ -57,7 +60,8 @@ set +e
 
 # Fixed by `container_name:` in docker-compose.yml, so a literal is the same
 # string compose uses and there is no helper to go stale.
-LLAMA="instantcoffee-llama"
+# WATCHDOG_FROM names another created container, to test an edit while llama is busy.
+LLAMA="${WATCHDOG_FROM:-instantcoffee-llama}"
 NAME="instantcoffee-watchdog-test"
 STATE="/run/llama-watchdog"
 PASSED=0
@@ -118,7 +122,7 @@ info "probe read from $LLAMA; throwaway container from $IMG"
 start_target() {
   cleanup
   docker run -d --init --name "$NAME" --tmpfs "$STATE" \
-    -e LLAMA_HEALTH_KILL_AFTER=3 --entrypoint sh "$IMG" \
+    -e LLAMA_HEALTH_KILL_AFTER=3 -e LLAMA_HANG_KILL_AFTER=3 --entrypoint sh "$IMG" \
     -c 'cp /bin/sleep /usr/local/bin/llama-server && exec llama-server 3600' \
     >/dev/null
   # The rename has to have taken effect before any probe runs, or case 3 would
@@ -217,6 +221,58 @@ eq "the watchdog's state is gone after a restart" \
 # behaves differently from the writable layer.
 eq "CONTROL — a file outside the tmpfs survives the same restart" \
    "$(docker exec "$NAME" sh -c '[ -f /tmp/control-marker ] && echo yes || echo no' | tr -d '\r\n')" "yes"
+
+# --- 5. /health answers, but is the server getting anywhere? ------------------
+printf '\na hung GPU: /health stays 200 while the token counters stand still\n'
+start_target
+# /slots comes from a file: "SLOW" never answers, "404" is a server without it.
+docker exec -d "$NAME" python3 -c '
+import http.server, time
+class H(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):
+        body = open("/tmp/slots").read().strip() if self.path == "/slots" else "ok"
+        if body == "SLOW": time.sleep(30)
+        self.send_response(404 if body == "404" else 200); self.end_headers(); self.wfile.write(body.encode())
+    def log_message(self, *a): pass
+http.server.ThreadingHTTPServer(("127.0.0.1", 8080), H).serve_forever()'
+# busy, prompt tokens, decoded tokens
+slots() { docker exec -e B="[{\"id\":0,\"is_processing\":$1,\"id_task\":7,\"n_prompt_tokens\":$2,\"next_token\":[{\"n_decoded\":$3}]}]" "$NAME" sh -c 'echo "$B" > /tmp/slots'; }
+stalls() { docker exec "$NAME" sh -c "cat $STATE/stalls 2>/dev/null || echo 0" 2>/dev/null | tr -d '\r\n'; }
+slots true 2048 0
+for _ in $(seq 1 40); do
+  [[ "$(docker exec "$NAME" sh -c 'curl -fsS --max-time 1 -o /dev/null http://127.0.0.1:8080/health; echo $?' | tr -d '\r\n')" == "0" ]] && break
+  sleep 0.25
+done
+for t in 2048 4096 6144 8192 10240 12288; do slots true "$t" 0; probe >/dev/null; done
+eq "a long prefill that advances is never counted" "$(stalls)" "0"
+for t in 10 20 30 40 50; do slots true 12288 "$t"; probe >/dev/null; done
+eq "...nor is a long generation" "$(stalls)" "0"
+probe >/dev/null; probe >/dev/null
+eq "standing still counts" "$(stalls)" "2"
+slots true 12288 51; probe >/dev/null
+eq "...and one more token clears it" "$(stalls)" "0"
+probe >/dev/null
+slots false 12288 51; for _ in 1 2 3 4 5; do probe >/dev/null; done
+eq "an idle server standing still is not counted" "$(stalls)" "0"
+docker exec "$NAME" sh -c 'echo 404 > /tmp/slots'; for _ in 1 2 3 4 5; do probe >/dev/null; done
+eq "a server without /slots is not counted" "$(stalls)" "0"
+eq "...and llama-server is alive after all of it" "$(alive)" "1"
+# llama-server answers /slots during a decode but not while it copies its prompt
+# cache, which has taken 18 minutes and finished (docs/troubleshooting.md).
+docker exec "$NAME" sh -c 'echo SLOW > /tmp/slots'; for _ in 1 2 3 4; do probe >/dev/null; done
+eq "/slots not answering at all is not counted" "$(stalls)" "0"
+eq "...and does not kill" "$(alive)" "1"
+slots true 12288 51; probe >/dev/null
+slots true 12288 51; probe >/dev/null; probe >/dev/null; probe >/dev/null
+for _ in $(seq 1 40); do
+  [[ "$(docker inspect -f '{{.State.Running}}' "$NAME" 2>/dev/null)" == "false" ]] && break
+  sleep 0.25
+done
+eq "a hang ends the container at LLAMA_HANG_KILL_AFTER" \
+   "$(docker inspect -f '{{.State.Running}}' "$NAME" 2>/dev/null)" "false"
+check "...and said why in docker logs" \
+      "$(docker logs "$NAME" 2>&1 | grep -q 'watchdog: llama-server made no progress' && echo 1 || echo 0)" \
+      "$(docker logs "$NAME" 2>&1 | tail -2)"
 
 total=$((PASSED + FAILED))
 printf '\n%d/%d passed' "$PASSED" "$total"

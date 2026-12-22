@@ -283,6 +283,12 @@ finishes after 18m29s is indistinguishable from outside from one that never
 will, so any kill threshold short enough to be useful would end a working engine
 mid-copy and buy a cold reload for nothing. This is a diagnosis, not a trigger.
 
+The watchdog does act on the opposite reading: `/slots` ANSWERS, a request is
+running, and none of its token counters has moved for `LLAMA_HANG_KILL_AFTER`
+probes (20, five minutes). That is a hung GPU call (llama.cpp #33871), because
+the server answers `/slots` during a decode and not during a copy. `docker logs
+instantcoffee-llama` then says `watchdog: llama-server made no progress`.
+
 **Why the entries are so large here.** Qwen3.8-27B is a hybrid: 48 of its 64
 layers hold a constant-size recurrent state, so a cached prompt costs ~150 MiB
 before its first KV byte and each `CTX_CHECKPOINTS` copy adds ~150 MiB more. The
