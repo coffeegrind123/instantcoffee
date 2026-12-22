@@ -10,6 +10,13 @@ For the reasoning behind a change rather than the fact of it, see
 
 ---
 
+**Muse reads small text; the budget message allows a tool call (2026-12-22).**
+`IMAGE_MAX_TOKENS` is a new mode key, 4096 in the Muse modes. The message
+llama-server writes into the thinking when `REASONING_BUDGET` runs out told the
+model to give its final answer, and Muse obeyed in the middle of agent work: in
+4 of 42 benchmark runs it stopped with nothing fixed and said it was done. It
+now asks for the next tool call or the answer.
+
 **llama b13499 -> b13597, `uc-muse`, Muse's reasoning budget (2026-12-22).** The
 new build constrains Muse's tool calls from the first token and makes
 `REASONING_BUDGET` work for it: 6144 in the Muse modes, 4096 in the Qwen ones.
