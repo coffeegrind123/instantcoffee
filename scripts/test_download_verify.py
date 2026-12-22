@@ -19,7 +19,9 @@ pinned itself to whatever bytes it happened to have.
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
+import io
 import os
 import sys
 import tempfile
@@ -154,10 +156,11 @@ def main() -> int:
     def main_rc(**env) -> int:
         saved = {k: os.environ.get(k) for k in
                  ("MODEL_REPO", "GGUF_FILE", "MMPROJ_FILE",
-                  "DRAFT_MODEL_REPO", "DRAFT_GGUF_FILE")}
+                  "DRAFT_MODEL_REPO", "DRAFT_GGUF_FILE", "LORA_REPO", "LORA_FILE")}
         os.environ.update({"MODEL_REPO": "o/r", "GGUF_FILE": "m.gguf",
                            "MMPROJ_FILE": "",
-                           "DRAFT_MODEL_REPO": "", "DRAFT_GGUF_FILE": ""})
+                           "DRAFT_MODEL_REPO": "", "DRAFT_GGUF_FILE": "",
+                           "LORA_REPO": "", "LORA_FILE": ""})
         os.environ.update(env)
         try:
             return dm.main()
@@ -172,6 +175,18 @@ def main() -> int:
           main_rc(DRAFT_MODEL_REPO="o/draft"), 2)
     check("draft file without draft repo is refused",
           main_rc(DRAFT_GGUF_FILE="d.gguf"), 2)
+    # On a box with no /models mount every pair ends in 2, so the message is
+    # what tells the guard from the mount check.
+    def refusal(**env) -> str:
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            main_rc(**env)
+        return err.getvalue().split(" must be set together")[0]
+
+    check("LoRA repo without LoRA file is refused",
+          refusal(LORA_REPO="o/lora"), "LORA_REPO and LORA_FILE")
+    check("LoRA file without LoRA repo is refused",
+          refusal(LORA_FILE="l.gguf"), "LORA_REPO and LORA_FILE")
 
     total = PASSES + len(FAILURES)
     if FAILURES:

@@ -90,6 +90,9 @@ services:
     # the draft model it is gated on the filename: a set projector is loaded
     # and holds VRAM whether or not any request carries an image.
     #
+    # LORA_FILE is an adapter applied over GGUF_FILE at load (uc-muse). Empty
+    # everywhere else, so the flag is never passed.
+    #
     # The chat-template kwargs are shared across model families on purpose.
     # Muse Glimmer 1.5's template reads reasoning_effort (low/medium/high/xhigh)
     # and never reads preserve_thinking; Jinja leaves an unread kwarg alone, so
@@ -120,6 +123,7 @@ services:
       --chat-template-kwargs '{"preserve_thinking": true, "reasoning_effort": "${REASONING_EFFORT:-medium}", "current_date": ""}'
       ${CHAT_TEMPLATE_FILE:+--chat-template-file /models/${CHAT_TEMPLATE_FILE}}
       ${MMPROJ_FILE:+--mmproj /models/${MMPROJ_FILE}}
+      ${LORA_FILE:+--lora /models/${LORA_FILE}}
       -ngl ${NGL}
       -fa ${FLASH_ATTN}
       -ctk ${CACHE_TYPE_K:-f16}
@@ -407,6 +411,8 @@ services:
       # disk. Both empty by default; the downloader refuses a half-set pair.
       DRAFT_MODEL_REPO: ${DRAFT_MODEL_REPO:-}
       DRAFT_GGUF_FILE: ${DRAFT_GGUF_FILE:-}
+      LORA_REPO: ${LORA_REPO:-}
+      LORA_FILE: ${LORA_FILE:-}
       HF_TOKEN: ${HF_TOKEN:-}
       # The downloader compares the local file's size against what the Hub
       # currently serves, because repos re-upload under the same filename.

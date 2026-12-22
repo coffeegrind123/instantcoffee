@@ -210,6 +210,10 @@ def main() -> int:
     draft_repo = os.environ.get("DRAFT_MODEL_REPO", "").strip()
     draft_gguf = os.environ.get("DRAFT_GGUF_FILE", "").strip()
 
+    # A LoRA adapter applied at load over GGUF_FILE, from its own repo.
+    lora_repo = os.environ.get("LORA_REPO", "").strip()
+    lora_file = os.environ.get("LORA_FILE", "").strip()
+
     if not repo or not gguf:
         print("MODEL_REPO and GGUF_FILE must be set", file=sys.stderr)
         return 2
@@ -220,6 +224,10 @@ def main() -> int:
     if bool(draft_repo) != bool(draft_gguf):
         print("DRAFT_MODEL_REPO and DRAFT_GGUF_FILE must be set together "
               f"(repo={draft_repo!r}, file={draft_gguf!r})", file=sys.stderr)
+        return 2
+    if bool(lora_repo) != bool(lora_file):
+        print("LORA_REPO and LORA_FILE must be set together "
+              f"(repo={lora_repo!r}, file={lora_file!r})", file=sys.stderr)
         return 2
 
     if not DEST.is_dir():
@@ -243,6 +251,8 @@ def main() -> int:
         draft_names.add(draft_gguf)
     else:
         print("[skip] DRAFT_GGUF_FILE empty — no speculative draft model")
+    if lora_file:
+        fetch(lora_repo, lora_file, token)
 
     # The blob cache is a full second copy of every file downloaded this run.
     cache = DEST / ".hf-cache"
@@ -258,7 +268,7 @@ def main() -> int:
         print("\nFor versions.lock — verified against the Hub's LFS oid this run:")
         print(f"  model_repo          = {repo}")
         for name, sha in VERIFIED.items():
-            if name in draft_names:
+            if name in draft_names or name == lora_file:
                 continue
             size = (DEST / name).stat().st_size
             print(f"  model_file          = {name}")
@@ -270,6 +280,11 @@ def main() -> int:
             print(f"  draft_model_file    = {name}")
             print(f"  draft_model_size    = {size}")
             print(f"  draft_model_sha256  = {VERIFIED[name]}")
+        if lora_file in VERIFIED:
+            print(f"  lora_repo           = {lora_repo}")
+            print(f"  lora_file           = {lora_file}")
+            print(f"  lora_size           = {(DEST / lora_file).stat().st_size}")
+            print(f"  lora_sha256         = {VERIFIED[lora_file]}")
     else:
         print("\n[warn] nothing was content-verified this run — the Hub published "
               "no sha256, was unreachable, or SKIP_HASH_CHECK was set. Do NOT "
