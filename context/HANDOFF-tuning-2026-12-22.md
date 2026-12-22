@@ -10,13 +10,12 @@ The operator wants ALL of this done, nothing skipped, in this order. It replaces
 | 1 | unsloth V3.1 against V3 (`helpers/ud-v31.sh`, results in `context/bench/ud-v31-b13597/`) | running. Coding task done: 80/80 both, 169 s against 248 s, 22,777 against 22,624 MiB idle. Left: 20 min of `coding-128k`, then KLD of both files. The Q8_0 reference is current (hash checked). Adopt only if KLD is no worse and `coding-128k` holds its speed. The new file is `//c/llm-models/unsloth-v3.1/`; V3 stays until then |
 | 2 | Muse at long context, `-ub 512` against 128 and 64 (llama.cpp #35562) | 32 look-alike records at 100K and 200K, ordinary text as control, prompt speed. `UBATCH_SIZE` is a mode key |
 | 3 | `coding-128k` with DFlash at `-b 512 -ub 256` | 25 min soak, logging Windows' `GPU Adapter Memory \ Shared Usage` (`windows-host` skill). Slow run to beat: `soak-b13597/qwen-128k-ub256.jsonl`. Needs a `BATCH_SIZE` key if it works. If it still slows: `GGML_CUDA_DISABLE_GRAPHS=1`. Else stays on MTP |
-| 4 | Pi-Agent v4 LoRA for Muse, `//c/llm-models/pi-agent-lora/` (hash checked, Apache 2.0) | agent_bench at medium against plain Muse (325/330, `agent-muse-b13597-newmsg`), drafter acceptance, VRAM (~0.8 GiB free; lower `IMAGE_MAX_TOKENS` for the test if it does not fit), then together with the uncensoring LoRA. Never copy from the recipe's GitHub repo: "MIT + NO CLAUDE" |
-| 5 | Wrap up: decisions, docs, versions.lock, this table | |
+| 4 | Wrap up: decisions, docs, versions.lock, this table | |
 
 Done today: fixes 1-3, the effort test (Muse at medium), the soaks, DFlash on four
 Qwen modes, `CACHE_RAM` 6144, prose draft length (stays 7), template crash,
 research round 5 (`context/research/community-2026-12-22-evening.md`).
-Dropped by the operator: Amuse-Glummer. Open, unexplained: DFlash on `coding` ran
+Dropped by the operator: Amuse-Glummer, and the Pi-Agent LoRA (file deleted). Open, unexplained: DFlash on `coding` ran
 8-9% slower in the last 30 of 90 minutes.
 From round 4, never approved or run: RedHatAI's drafter against incoai's, and
 Muse `UD-IQ4_XS` against INT4.
