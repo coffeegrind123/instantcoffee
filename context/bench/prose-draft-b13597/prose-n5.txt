@@ -1,0 +1,15 @@
+n5 prose: prompt 40 prefill 40 decode 75.4 tok/s over 2130 draft 1250/4400 reasoning 3593 content 5350
+n5 prose: prompt 33 prefill 141 decode 74.8 tok/s over 2211 draft 1288/4610 reasoning 3407 content 5916
+n5 deep: prompt 1927 prefill 1637 decode 102.3 tok/s over 1500 draft 1082/2082 reasoning 3621 content 0
+n5 prose: prompt 40 prefill 110 decode 72.7 tok/s over 1852 draft 1075/3885 reasoning 2655 content 5267
+n5 prose: prompt 33 prefill 105 decode 76.2 tok/s over 2196 draft 1333/4315 reasoning 3497 content 5558
+n5 deep: prompt 1927 prefill 1617 decode 103.1 tok/s over 1500 draft 1092/2031 reasoning 4120 content 0
+n5 prose: prompt 40 prefill 133 decode 78.4 tok/s over 2474 draft 1504/4845 reasoning 3588 content 6705
+n5 prose: prompt 33 prefill 90 decode 75.2 tok/s over 1990 draft 1169/4105 reasoning 2396 content 5898
+n5 deep: prompt 1927 prefill 1743 decode 109.0 tok/s over 1500 draft 1142/1780 reasoning 3517 content 0
+n5 prose: prompt 40 prefill 146 decode 75.9 tok/s over 1881 draft 1135/3730 reasoning 2233 content 5736
+n5 prose: prompt 33 prefill 146 decode 74.2 tok/s over 1487 draft 865/3105 reasoning 1793 content 4222
+n5 deep: prompt 1927 prefill 1800 decode 128.2 tok/s over 1500 draft 1197/1510 reasoning 2577 content 0
+n5 prose: prompt 40 prefill 130 decode 72.6 tok/s over 1771 draft 1059/3555 reasoning 2294 content 5095
+n5 prose: prompt 33 prefill 132 decode 79.3 tok/s over 1964 draft 1188/3875 reasoning 1996 content 6077
+n5 deep: prompt 1927 prefill 1754 decode 122.5 tok/s over 1500 draft 1163/1674 reasoning 3368 content 0

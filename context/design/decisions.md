@@ -9697,5 +9697,18 @@ DFlash on `coding` ran 8-9% slower in its last 30 minutes than in its first. The
 MTP arm did not, but stopped at 60 minutes, before the drop, so the cause is
 open. Only `coding` was soaked; the other three share its engine path.
 
-`coding-128k` waits: it needs `-ub 256` to keep its prompt speed, and one upstream
-report has faults at that size.
+`coding-128k` stays on MTP. Soaked at 128K, prompts to ~119K tokens:
+
+| arm | time | requests, faults | prompt tok/s, first -> last 5 min | decode | VRAM high |
+| --- | --- | --- | --- | --- | --- |
+| `coding-128k`, DFlash, `-ub 256` | 29 min, stopped | 87, 0 | 1,454 -> 720 | 137 -> 45 | 23,647 MiB |
+| `coding-128k`, MTP | 25 min | 102, 0 | 2,114 -> 2,062 | 94 -> 81 | 23,600 MiB |
+| `uc-coding`, DFlash | 25 min | 101, 0 | 2,119 -> 1,780 | 121 -> 144 | 23,579 MiB |
+| `uc-coding`, MTP | 25 min | 91, 0 | see the .jsonl | 73-107 | 23,030 MiB |
+
+The first arm slows after ~8 minutes and does not recover, which the short
+screens missed. Windows paging VRAM to host memory would look like this, but it
+is not proven: two healthy arms peaked within 70 MiB of it. `prose` was not
+soaked; it has `uc-coding`'s weights, window and drafter.
+
+Prose draft length, 10 answers each: 7 gives 75.6 tok/s, 4 gives 76.4. Kept at 7.

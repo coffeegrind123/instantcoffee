@@ -1,0 +1,3 @@
+uc-128k-mtp: time; 91 requests, 23427 tokens, 61 requests past 35K (39 with >30K reused), tool calls 74, drafts accepted 19356/50871
+  decode tok/s per 10 min, under 35K: 98 107 -
+  decode tok/s per 10 min, past 35K: 85 75 73

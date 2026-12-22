@@ -10,6 +10,9 @@ For the reasoning behind a change rather than the fact of it, see
 
 ---
 
+**`CACHE_RAM` is 6144 (2026-12-22).** With DFlash's state in the cache, 4096 no
+longer held two sessions at ~34K tokens each. Up to 2 GiB more host RAM.
+
 **DFlash on four Qwen modes (2026-12-22).** `coding`, `uc-coding`, `prose` and
 `coding-192k` draft with DFlash2 instead of the MTP head: 1.4-1.8x the decode
 speed for 200-650 MiB of VRAM. A second GGUF is needed, so run

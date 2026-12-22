@@ -296,7 +296,7 @@ server's own cache dump shows a **34-token** prompt occupying **300.559 MiB**,
 and a 29,714-token prompt **1,783.870 MiB** against what was then a
 `CACHE_RAM=2048` cap — so at long contexts the cache held exactly one prompt
 and every prompt switch evicted it and re-copied more than a gigabyte. The cap
-is 4096 since 2026-12-20, which holds two prompts to ~30K tokens each; past
+is 6144 since 2026-12-22, which holds two prompts to ~34K tokens each; past
 that the same thing happens:
 
     docker logs instantcoffee-llama 2>&1 | grep -E 'cache state:|- prompt 0x'
