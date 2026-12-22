@@ -250,6 +250,24 @@ moment the pin moves. `scripts/gguf_probe.py` already reads the template's
 length and capabilities off the Hub before a model is selected — what it does
 not do is compare that template against the one currently in service.
 
+## 2026-12-22 — tool calls without arguments (Qwen discussion 267)
+
+The report: `arguments: null` or `"{}"` in history crashes the template's
+`| items`. Checked on b13597 with each mode's embedded template on a tiny CPU
+model, `template_probe.py`, llama direct / through forge 0.11.1:
+
+| `arguments` | unsloth (`coding`, `coding-128k`) | orcarouter and GSQ (`uc-coding`, `prose`, `coding-192k`; byte-identical) | Muse |
+| --- | --- | --- | --- |
+| `{}`, `"{}"` | ok / ok | ok / ok | ok / ok |
+| `null`, `"null"` | ok / ok | ok / ok | **500 / 502** |
+| `""` | **500** / ok | **500** / ok | **500** / ok |
+
+**The report does not reproduce here**: llama.cpp parses the arguments before
+templating, so the Qwen templates never see the string. What does fail is `""`,
+which forge repairs, and `null` on Muse, which forge passes on. The OpenAI wire
+defines `arguments` as a string and pi sends one, so nothing in this stack
+produces `null`; a client that did would lose the session. Left as is.
+
 ---
 
 [back to context/README.md](../README.md)

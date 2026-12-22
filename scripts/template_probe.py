@@ -303,6 +303,32 @@ CASES = [
         {"tools": TOOLS},
         "official's 'No user query found' guard would fire; measured, it does not",
     ),
+    # Added 2026-12-22 (Qwen/Qwen3.8-27B discussion 267): a call to a tool that takes no
+    # arguments, in each spelling a client uses for "none".
+    *(
+        (
+            f"tool args {label}",
+            False,
+            [
+                {"role": "system", "content": "S"},
+                {"role": "user", "content": "list files"},
+                {
+                    "role": "assistant",
+                    "content": "",
+                    "tool_calls": [
+                        {"id": "c1", "type": "function",
+                         "function": {"name": "bash", "arguments": value}}
+                    ],
+                },
+                {"role": "tool", "tool_call_id": "c1", "content": "a.txt"},
+                {"role": "user", "content": "thanks"},
+            ],
+            {"tools": TOOLS},
+            "one call without arguments makes every later turn of the session fail",
+        )
+        for label, value in (("{}", {}), ('"{}"', "{}"), ("null", None),
+                             ('"null"', "null"), ('""', ""))
+    ),
     # Added 2026-12-21. Muse's template has a deferred-tool branch no other row runs.
     (
         "deferred tool (on the function)",
