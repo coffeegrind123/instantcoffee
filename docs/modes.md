@@ -149,6 +149,12 @@ Added 2026-10-31, measured on llama b12019 (`context/bench/capacity/*-b12019*`,
 
 GPU figures are device-wide with a quiet desktop (Windows holding ~1.4-1.9 GB).
 
+The stack has run b13499 since 2026-12-22. Re-measured there: `coding-128k` at
+125K deep prefills ~1,770 t/s (746 on b12019 in the same paired run, desktop at
+~1 GB) and decodes 35-48 t/s. GSQ IQ3_S at a 200K window ran ~1,390 t/s at 195K
+deep. UD-Q4_K_XL does not fit at 160K or 200K. The other rows, and the KLD
+column, are the b12019 figures.
+
 - **Close GPU-heavy desktop apps for long sessions.** Every slow run on
   2026-10-31 coincided with the desktop holding ~2.2-2.4 GB instead of
   ~1.4-1.9 GB. With the card that full, Windows evicts llama's allocations and

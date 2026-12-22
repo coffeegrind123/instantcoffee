@@ -287,9 +287,11 @@ mid-copy and buy a cold reload for nothing. This is a diagnosis, not a trigger.
 layers hold a constant-size recurrent state, so a cached prompt costs ~150 MiB
 before its first KV byte and each `CTX_CHECKPOINTS` copy adds ~150 MiB more. The
 server's own cache dump shows a **34-token** prompt occupying **300.559 MiB**,
-and a 29,714-token prompt **1,783.870 MiB** against the `CACHE_RAM=2048` cap —
-so at long contexts the cache holds exactly one prompt and every prompt switch
-evicts it and re-copies more than a gigabyte:
+and a 29,714-token prompt **1,783.870 MiB** against what was then a
+`CACHE_RAM=2048` cap — so at long contexts the cache held exactly one prompt
+and every prompt switch evicted it and re-copied more than a gigabyte. The cap
+is 4096 since 2026-12-20, which holds two prompts to ~30K tokens each; past
+that the same thing happens:
 
     docker logs instantcoffee-llama 2>&1 | grep -E 'cache state:|- prompt 0x'
 

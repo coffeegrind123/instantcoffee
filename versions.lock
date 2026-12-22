@@ -36,28 +36,22 @@
 # time of these numbers; a re-download is in flight and the quant-level
 # numbers will need one more pass. See the 2026-08-22 entry in
 # context/design/decisions.md.
-updated_utc         = 2026-10-31T13:39:14Z
-updated_note        = b11118 -> b12019 and forge 0.9.5 -> 0.10.0, 2026-10-31.
-                      llama: 902-commit survey, smoke pass, #25618 and the
-                      engine greedy re-baseline measured; C1 KLD re-run on
-                      b12019 matches b11118 within 1 SE. forge: dropped the
-                      now-redundant stream_timeout patch (0.10.0 added the
-                      identical native handler). See
-                      context/upgrade-llama-b12019-2026-10-31.md.
-llama_image         = ghcr.io/ggml-org/llama.cpp:server-cuda-b12019
-llama_image_digest  = sha256:c1d664830580e1651c1cc8d3bbc161af474800a56a83226e6e22f94bb8ba1c59
-llama_image_note    = Binary self-reports build 12019 (tag commit 0ec4027a).
-                      Pinned by hand on 2026-10-31, survey-gated rather than via
-                      update.sh: update.sh bumps llama AND forge together and
-                      would have failed the forge build on the stale
-                      stream_timeout patch. Applied by editing LLAMA_TAG and
-                      recreating only the llama container. Both b12019 breaking
-                      defaults are non-issues here (we pass --port 8080 and -m
-                      explicitly). b11118 image kept local for rollback.
-llama_image_prev    = server-cuda-b11118 @ sha256:bfb3264fc2166e01e2b4f9b537e45d7006d87c75021b911f132ef607f5bbced3
-llama_image_prev_note = PRIOR TO THAT: server-cuda-b10689 @ sha256:e52c610406cd
-                      18714902d1ca3bffadebca4a2a8370faaba8a5be5cc5d5203921
-forge_version       = 0.10.0
+updated_utc         = 2026-12-22T00:25:41Z
+updated_note        = b12019 -> b13499 and forge 0.10.0 -> 0.11.1, 2026-12-22.
+                      llama: smoke 11/11, greedy diff, server checks, window
+                      sweep; KLD re-run shows no fidelity loss against b12019
+                      (base arm at -ngl 50, was 44). forge: patches re-judged
+                      for 0.11. See context/upgrade-llama-b13499-2026-12-19.md
+                      and context/design/forge-0.11-port.md.
+llama_image         = ghcr.io/ggml-org/llama.cpp:server-cuda-b13499
+llama_image_digest  = sha256:be3d4d956db624268f4d5cbe265b699a2b24c0c23e3fb24e578dcae5b06c89d5
+llama_image_note    = Pinned by hand on 2026-12-22, survey-gated rather than
+                      via update.sh, which bumps llama and forge together.
+                      b12019 image kept local for rollback.
+llama_image_prev    = server-cuda-b12019 @ sha256:c1d664830580e1651c1cc8d3bbc161af474800a56a83226e6e22f94bb8ba1c59
+llama_image_prev_note = PRIOR TO THAT: server-cuda-b11118 @ sha256:bfb3264fc216
+                      6e01e2b4f9b537e45d7006d87c75021b911f132ef607f5bbced3
+forge_version       = 0.11.1
 observe_commit      = abfe6aa
 observe_commit_note = The vendor/instantcoffee-observe submodule commit the
                       dashboard image is built from (instantcoffee/observe:

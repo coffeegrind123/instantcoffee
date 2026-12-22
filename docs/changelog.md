@@ -10,6 +10,12 @@ For the reasoning behind a change rather than the fact of it, see
 
 ---
 
+**llama b12019 -> b13499, forge 0.10.0 -> 0.11.1 (2026-12-22).** Both prebuilt.
+A KLD re-run found no fidelity loss. At 128K, `coding-128k` reads long prompts
+about 2.4x faster than on b12019 in a paired run, and the build uses ~580 MiB
+less VRAM. `CACHE_RAM` is now 4096, so two sessions can share the slot without
+re-reading their prompts. See `../context/upgrade-llama-b13499-2026-12-19.md`.
+
 **Team solve takes a task without a command (2026-12-09).** `/team-solve run
 "what to do"` no longer needs `--check`. The planner settles a Check from the
 project, else the one the prompt names ("Check: go test ./x/ passes."), else

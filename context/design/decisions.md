@@ -9648,3 +9648,30 @@ tokens (control, change at the start: all of them). The handoff's planned check
 build: that line and the checkpoint-restore line are trace level. Measure with
 the request's own `timings.prompt_n` / `cache_n` instead.
 
+
+## 2026-12-22 — b13499 KLD re-baseline: no fidelity loss; b13499 is the default
+
+Same corpora, arms and flags as 2026-10-31 (evening), 12 x 4,096, f16 KV, except
+the Q8_0 base and null control ran at -ngl 50 instead of 44 to save host RAM.
+Logs: `.kld-logs/20261221T234251Z/` (prose), `20261222T000511Z/` (code).
+
+Mean KLD / same top-1 / PPL ratio, b12019 -> b13499:
+
+| arm | prose | code |
+| --- | --- | --- |
+| Q8_0 null control | 0.000000 -> 0.000000, 99.996 -> 99.996%, 1.0018 -> 1.0018 | 0.000000 -> 0.000000, 100.000%, 1.0000 |
+| UD-Q4_K_XL (`coding`) | 0.0185 -> 0.0154 ±0.0022, 96.25 -> 96.62%, 0.9958 -> 0.9942 | 0.0060 -> 0.0050 ±0.0001, 97.98 -> 98.22%, 1.0022 -> 1.0016 |
+| orcarouter Q4_K_M | 0.0463 -> 0.0432 ±0.0031, 92.94 -> 93.10%, 0.9774 -> 0.9827 | 0.0168 -> 0.0160 ±0.0004, 96.81 -> 96.96%, 1.0092 -> 1.0090 |
+| GSQ-RCO IQ3_S-mtp | 0.0849 -> 0.0850 ±0.0036, 89.67 -> 89.74%, 0.9677 -> 0.9676 | 0.0332 -> 0.0328 ±0.0009, 95.60 -> 95.64%, 1.0147 -> 1.0141 |
+
+Base PPL: prose 6.3434 -> 6.3458, code 1.7450 -> 1.7456.
+
+**Verdict: adopt.** The planned gate was "within 1 SE". Four arms move more than
+that (UD both corpora, Q4_K_M both), all TOWARD the Q8_0 reference; UD code moves
+~6 SE. The gate exists to catch damage, and nothing got worse beyond noise. Not
+separated: how much of the gain is the engine and how much the base's -ngl 44 ->
+50. So do not quote it as "b13499 made the quants better". Ranking unchanged.
+
+Memory: base at -ngl 50 never took the VM under 5,297 MiB available. A one-chunk
+probe bottomed at 5,345; the same probe beside another session's vite build was
+killed at 2,553. Run KLD on a quiet box.
