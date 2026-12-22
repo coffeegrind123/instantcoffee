@@ -163,6 +163,10 @@ muse_draft_sha256   = f60ab6dee1087d830cea161e8b9aa0190fe4e1dd857a78caa892aa2664
 muse_mmproj_file    = mmproj-Muse-Glimmer-1.5-30B-INT4.gguf (same repo)
 muse_mmproj_size    = 1664293760
 muse_mmproj_sha256  = 7b7ccaf0d05732d42c6c41add16616086cffdf426c7c55b9460db82429da2827
+uc_muse_lora_repo   = MuXodious/Muse-Glimmer-1.5-30B-SCA-LoRA
+uc_muse_lora_file   = GGUF/Muse-Glimmer-1.5-30B-SCA-F32-LoRA.gguf
+uc_muse_lora_size   = 7789728
+uc_muse_lora_sha256 = a5fb2ab0110f79f16156c1c09e8c609c1f074fb1918ef2e6a1b56c1476dbca68
 muse_files_note     = DOWNLOADED AND VERIFIED 2026-12-19: each file's sha256 on
                       disk equals the Hub LFS oid. Also on disk as a control,
                       unused: unsloth mmproj-Muse-Glimmer-1.5-30B-BF16.gguf,

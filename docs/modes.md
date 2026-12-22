@@ -43,7 +43,7 @@ qpi -nt -nc --system-prompt "You are a literary fiction writer. Return only pros
 
 ## Local modes
 
-The stack ships six local mode files, and `coding` comes in three context-window tiers
+The stack ships seven local mode files, and `coding` comes in three context-window tiers
 (see "Context-window tiers" below). A mode is just a file of `KEY=VALUE` lines in
 `modes/`. `scripts/mode.sh` and pi's `/stack mode` both discover it at runtime.
 Every mode declares `STACK_BACKEND`; local mode files also retain an identical
@@ -60,6 +60,7 @@ set of model keys so a switch cannot leave a stale window, model, or sampler.
   `THINK_LANG` off).
 - **`muse`** — a different model family: Meta's Muse Glimmer 1.5 30B in Meta's
   own INT4 GGUF, Meta's preset. See "Muse Glimmer 1.5" below.
+- **`uc-muse`** — `muse` plus an uncensoring LoRA over the same weights.
 
 ```bash
 ./scripts/mode.sh                    # which preset .env matches, and what differs
@@ -107,6 +108,11 @@ than carrying a second definition of what "prose mode" means:
 
 Differences from the Qwen modes that change how you drive it:
 
+- **`uc-muse`** loads MuXodious' SCA adapter with `--lora` (`LORA_REPO`,
+  `LORA_FILE`; `download-model.sh` fetches it). It refused 0 of 16 borderline
+  prose, security and advice requests where `muse` refused 8, at low and at
+  high effort, and barely moves the model otherwise (KLD 0.003 prose, 0.0015
+  code; same drafter acceptance). Switching between the two reloads the model.
 - **It always reasons.** `low` is the floor; there is no thinking-off. A client
   sending top-level `reasoning_effort: "none"` gets the template's default,
   `xhigh`, the MOST reasoning (measured; llama.cpp #35191).

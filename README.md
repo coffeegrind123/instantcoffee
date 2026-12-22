@@ -188,7 +188,7 @@ live in **[docs/benchmarking.md](docs/benchmarking.md)**, because burying
 
 ## Modes
 
-Six local regime files plus `anthropic`. `coding` is the reference profile
+Seven local regime files plus `anthropic`. `coding` is the reference profile
 and runs the stock unsloth weights. The checked-in `.env` currently matches
 `uc-coding` (the decensored model at 128K), so `./scripts/mode.sh` reports that
 as active until another profile is applied.
@@ -208,11 +208,12 @@ window at launch.
 in 13 of 52 layers, so its window is far larger than Qwen's on the same card.
 It always reasons (`low` is the floor), and `REASONING_BUDGET` does not apply to
 it. The measured window, speed and quality against `coding` are in
-`context/design/muse-glimmer-1.5.md`.
+`context/design/muse-glimmer-1.5.md`. `uc-muse` is the same weights with an 8 MB
+uncensoring LoRA applied at load.
 
 ```bash
 ./scripts/mode.sh                 # what is active, and what each mode sets
-./scripts/mode.sh --list          # anthropic, coding, coding-128k, coding-192k, muse, uc-coding, prose
+./scripts/mode.sh --list          # anthropic, coding, coding-128k, coding-192k, muse, uc-coding, uc-muse, prose
 ./scripts/mode.sh uc-coding       # rewrite .env (nothing is live yet)
 ./scripts/download-model.sh       # the model has to be on disk first
 docker compose up -d --force-recreate llama
