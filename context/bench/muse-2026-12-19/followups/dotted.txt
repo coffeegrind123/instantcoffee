@@ -1,0 +1,4 @@
+llama tool_choice=auto: 6/6 structured; text []; other []
+llama tool_choice=required: 6/6 structured; text []; other []
+forge tool_choice=auto: 6/6 structured; text []; other []
+forge tool_choice=required: 6/6 structured; text []; other []

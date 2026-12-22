@@ -1,0 +1,30 @@
+=== muse up 11:42:30 load 13.78
+healthy after 95s (attempt 1)
+muse prefix 137
+--- muse bench --full 11:44:45
+      "wall_s": 8.2,
+      "prompt_n": 16400,
+      "prompt_tps": 3020.755723088797,
+      "predicted_n": 256,
+      "predicted_tps": 102.41449193174616,
+      "cache_n": 134,
+      "draft_n": 476,
+      "draft_accepted": 175,
+      "draft_acceptance": 0.368
+    },
+    {
+      "requested": 16384,
+      "status": 200,
+      "wall_s": 7.49,
+      "prompt_n": 16400,
+      "prompt_tps": 3069.769304964921,
+      "predicted_n": 256,
+      "predicted_tps": 167.3720358740627,
+      "cache_n": 134,
+      "draft_n": 288,
+      "draft_accepted": 207,
+      "draft_acceptance": 0.719
+    }
+  ]
+}
+SPEED DONE 11:45:50

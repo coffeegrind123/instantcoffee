@@ -1,0 +1,70 @@
+== b12019-specon-32k 09:12:37
+healthy after 65s (attempt 1)
+
+nvsmi 20651 MiB
+nvsmi 
+1/8 finish=stop tok=38 tg=66.1659513590844
+2/8 finish=stop tok=151 tg=102.13120591761825
+3/8 finish=stop tok=98 tg=113.02357881588576
+4/8 finish=stop tok=152 tg=88.44094429157632
+5/8 finish=stop tok=545 tg=83.65134427248933
+6/8 finish=stop tok=378 tg=107.93750046524784
+7/8 finish=stop tok=62 tg=116.57461731037515
+8/8 finish=length tok=1024 tg=88.4510279600357
+total 8
+drwxr-xr-x    2 root     root          4096 Dec 19 20:00 .
+drwxr-xr-x    1 root     root          4096 Dec 20 09:14 ..
+slot-cache emptied
+== b13499-specoff-32k 09:14:43
+healthy after 30s (attempt 1)
+
+nvsmi 19440 MiB
+nvsmi 
+1/8 finish=stop tok=36 tg=43.13851159809697
+2/8 finish=stop tok=145 tg=44.563321230059074
+3/8 finish=stop tok=98 tg=44.74469002770019
+4/8 finish=stop tok=152 tg=44.82337512296744
+5/8 finish=stop tok=495 tg=44.6126761771741
+6/8 finish=stop tok=378 tg=45.00798742546075
+7/8 finish=stop tok=62 tg=44.48641887974446
+8/8 finish=length tok=1024 tg=45.07806171913715
+== b13499-specon-32k 09:16:13
+healthy after 30s (attempt 1)
+
+nvsmi 19913 MiB
+nvsmi 
+1/8 finish=stop tok=38 tg=66.76398570168047
+2/8 finish=stop tok=145 tg=106.77470685152532
+3/8 finish=stop tok=98 tg=124.85760440734471
+4/8 finish=stop tok=152 tg=98.84120146389711
+5/8 finish=stop tok=538 tg=92.59795725802446
+6/8 finish=stop tok=378 tg=117.3269862649623
+7/8 finish=stop tok=62 tg=126.9114740455633
+8/8 finish=length tok=1024 tg=95.03306834930626
+== b12019-specon-96k 09:17:16
+healthy after 30s (attempt 1)
+
+nvsmi 23265 MiB
+nvsmi 
+1/8 finish=stop tok=38 tg=51.52550303513064
+2/8 finish=stop tok=151 tg=91.64637208671456
+3/8 finish=stop tok=98 tg=105.37018610330189
+4/8 finish=stop tok=152 tg=78.35099689968739
+5/8 finish=stop tok=545 tg=78.4841366102961
+6/8 finish=stop tok=378 tg=96.76596343221942
+7/8 finish=stop tok=62 tg=103.71115932074291
+8/8 finish=length tok=1024 tg=82.17103752862934
+== b13499-specon-96k 09:18:25
+healthy after 30s (attempt 1)
+
+nvsmi 22636 MiB
+nvsmi 
+1/8 finish=stop tok=38 tg=66.78567754069866
+2/8 finish=stop tok=145 tg=106.75903300040329
+3/8 finish=stop tok=98 tg=110.13603503461336
+4/8 finish=stop tok=152 tg=85.4236191215397
+5/8 finish=stop tok=538 tg=86.20908319449444
+6/8 finish=stop tok=378 tg=105.73000539026711
+7/8 finish=stop tok=62 tg=113.97246350545666
+8/8 finish=length tok=1024 tg=92.42182586137955
+QWEN DONE 09:19:29

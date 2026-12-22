@@ -1,0 +1,42 @@
+RAM ok 14861 MiB 14:33:27
+=== KLD prose start try 1 14:33:27
+Weights fidelity run (quant damage)   20261220T143327Z
+  image     ghcr.io/ggml-org/llama.cpp:server-cuda-b13499
+  corpus    /captures/corpus/kld-weights/prose.txt
+  depths    4096
+  base arm  /models2/Qwen3.8-27B-Q8_0.gguf  -ctk f16 -ctv f16  -ngl 44   (writes the logits)
+  test arm  /models2/Qwen3.8-27B-Q8_0.gguf  -ctk f16 -ctv f16  -ngl 44   NULL CONTROL — measures the instrument, not the arm
+  test arm  /models2/Qwen3.8-27B-UD-Q4_K_XL.gguf  -ctk f16 -ctv f16  -ngl 999   (reads the logits, reports KLD)
+  test arm  /models2/Qwen3.8-27B-Uncensored-Q4_K_M.gguf  -ctk f16 -ctv f16  -ngl 999   (reads the logits, reports KLD)
+  test arm  /models2/Qwen3.8-27B-GSQ-RCO-IQ3_S-mtp.gguf  -ctk f16 -ctv f16  -ngl 999   (reads the logits, reports KLD)
+  logs      <repo>/.kld-logs/20261220T143327Z
+
+==> preflight
+    corpus        /captures/corpus/kld-weights/prose.txt  1290590 bytes
+    sidecar       ABSENT at /captures/corpus/kld-weights/prose.txt.meta.json — this corpus was not built by
+                  capture.sh export, so nothing pins it to the server's
+                  own token counter.
+
+    REFUSING: the corpus is not pinned (SUSPECT delta, declared gaps, or no
+    sidecar at all). Rebuild it with 'capture.sh export', or, if you
+    deliberately want prose-at-depth rather than tool fidelity, say so by
+    passing --unpinned.
+    --unpinned given; continuing anyway.
+    tokens        llama's /tokenize did not answer; the run will still work,
+                  but there is nothing to compare perplexity's count against.
+    base weights  /models2/Qwen3.8-27B-Q8_0.gguf  -ngl 44: host 9779 MiB, GPU 17911 MiB
+    test weights  /models2/Qwen3.8-27B-UD-Q4_K_XL.gguf  -ngl 999: host 682 MiB, GPU 16053 MiB
+    test weights  /models2/Qwen3.8-27B-Uncensored-Q4_K_M.gguf  -ngl 999: host 682 MiB, GPU 15339 MiB
+    test weights  /models2/Qwen3.8-27B-GSQ-RCO-IQ3_S-mtp.gguf  -ngl 999: host 388 MiB, GPU 11159 MiB
+    n_vocab       248320 (tokenizer.ggml.tokens, read from the GGUF)
+    host memory   14887 MiB available, 30882 MiB free swap
+    n_ctx 4096   ok: ~13659 MiB host RAM, 8192 tokens needed
+    logits volume instantcoffee-kld-logits: 601321 MiB free (the VM's own disk, not 9p)
+    free on tape  6742021 MiB
+    llama traffic 0 task lines in the last 10 minutes
+
+==> instantcoffee-llama is not running; nothing to stop, and it will not be started afterwards
+
+--- base  Qwen3.8-27B-Q8_0  kv=f16  -ngl 44  n_ctx=4096  ->  /captures/kld-prose-b13499/base-Qwen3.8-27B-Q8_0-f16-4096.log
+    docker run --rm --gpus all -v //c/llm-models:/models:ro -v //d/llm-models:/models2:ro -v //d/llm-captures:/captures -v instantcoffee-kld-logits:/logits --entrypoint /app/llama ghcr.io/ggml-org/llama.cpp:server-cuda-b13499 perplexity -m /models2/Qwen3.8-27B-Q8_0.gguf -f /captures/corpus/kld-weights/prose.txt -c 4096 -ngl 44 -fa on -ctk f16 -ctv f16 -kvu -np 1 -ub 512 --load-mode none --kl-divergence-base /logits/logits-Qwen3.8-27B-Q8_0-f16-4096.bin --chunks 12
+    exit 125

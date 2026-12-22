@@ -1,0 +1,22 @@
+model            Qwen3.8-27B-UD-Q4_K_XL.gguf
+chat template    9993 chars
+
+case                               llama                                         forge
+one leading system               · OK   91 chars                                      OK   accepted
+system + developer                 OK   93 chars                                      OK   accepted
+two leading system                 OK   93 chars                                      OK   accepted
+late system message                FAIL HTTP 500: System message must be at the begi  FAIL HTTP 502: Backend returned 500: System message must be at the beginnin
+reasoning_effort=medium          · OK   91 chars                                      OK   accepted
+reasoning_effort=high (kwargs)     OK   300 chars                                     OK   accepted
+reasoning_effort=high (top level)  OK   300 chars                                     OK   accepted
+reasoning_effort=xhigh (kwargs)    OK   300 chars                                     OK   accepted
+reasoning_effort=low (kwargs)      OK   229 chars                                     OK   accepted
+reasoning_effort=none (top level)  OK   102 chars                                     OK   accepted
+tool args as object              · OK   1411 chars                                    OK   accepted
+tool args as JSON string           OK   1411 chars                                    OK   accepted
+two tool calls in one turn         OK   1538 chars                                    OK   accepted
+reasoning_content replayed         OK   191 chars                                     OK   accepted
+ends on a tool result              OK   1383 chars                                    OK   accepted
+
+· = control, ???? = did not answer (not a refusal). 1 non-control shape(s) refused by this template.
+    late system message: invalid in BOTH templates — the one row unsloth does not fix

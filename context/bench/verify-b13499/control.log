@@ -1,0 +1,22 @@
+=== coding b12019 up 11:57:02 load 12.39
+healthy after 40s (attempt 1)
+t00 s0 prompt   2932 cache      0 pp   388.3 tg  103.7 n   571 draft 482/1060 stop
+t00 s1 prompt   2865 cache     63 pp  1925.4 tg  113.1 n   725 draft 582/1100 stop
+t01 s0 prompt   2859 cache   3502 pp  1897.9 tg  116.4 n   741 draft 617/1376 stop
+t01 s1 prompt   2850 cache   3652 pp  1879.9 tg  105.2 n   692 draft 545/849 stop
+t02 s0 prompt   2853 cache   7101 pp  1776.6 tg  109.2 n   452 draft 382/905 stop
+t02 s1 prompt  10047 cache      0 pp  2142.4 tg  102.9 n   575 draft 470/859 stop
+t03 s0 prompt  13253 cache      0 pp  2229.8 tg  116.8 n   616 draft 523/1190 stop
+t03 s1 prompt  13488 cache      0 pp  2215.2 tg   91.6 n   367 draft 298/887 stop
+t04 s0 prompt  16708 cache      0 pp  2255.0 tg  106.4 n   407 draft 346/785 stop
+t04 s1 prompt  16705 cache      0 pp  2231.1 tg   83.2 n   384 draft 303/988 stop
+t05 s0 prompt  19964 cache      0 pp  2228.4 tg   85.9 n   810 draft 622/1457 stop
+t05 s1 prompt  19901 cache      0 pp  2238.2 tg   95.1 n   349 draft 282/614 stop
+t06 s0 prompt  23629 cache      0 pp  2217.1 tg   97.5 n   381 draft 324/1126 stop
+t06 s1 prompt  23124 cache      0 pp  2272.5 tg   78.1 n   716 draft 533/906 stop
+t07 s0 prompt  26864 cache      0 pp  2258.3 tg  106.6 n   368 draft 318/906 stop
+t07 s1 prompt  26712 cache      0 pp  2199.6 tg   92.1 n   412 draft 335/743 stop
+
+coding-b12019: decode first half 107.4 tok/s, second half 93.1 tok/s (-13.3%), 16 turns, deepest prompt 26864 tokens
+b12019: full-reprocess 0 restored-ckpt 0 cache-restore 0
+CONTROL DONE 12:01:19

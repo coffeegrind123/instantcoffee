@@ -1,0 +1,64 @@
+{
+  "label": "ud-160k",
+  "settings": "CTX_SIZE=163840",
+  "loaded": true,
+  "server_n_ctx": "163840",
+  "vram_used_mib": "23647",
+  "vram_total_mib": "24564",
+  "vram_idle_mib": "1803",
+  "engine_memory_breakdown": "| memory breakdown [MiB] | total    free     self   model   context   compute    unaccounted |\n|   - CUDA0 (RTX 4090)   | 24563 = 22992 + (22564 = 16053 +    5610 +     900) +      -20993 |\n|   - Host               |                    882 =   682 +       0 +     200                |\n| memory breakdown [MiB] | total    free     self   model   context   compute    unaccounted |\n|   - CUDA0 (RTX 4090)   | 24563 = 22992 + (16931 = 16053 +     640 +     238) +      -15360 |\n|   - Host               |                    862 =   682 +       0 +     180                |\n| memory breakdown [MiB] | total   free     self   model   context   compute    unaccounted |\n|   - CUDA0 (RTX 4090)   | 24563 =    0 + (22554 = 16053 +    5610 +     890) +        2008 |\n|   - Host               |                   892 =   682 +       0 +     210                |",
+  "bench": "prefill",
+  "measured_utc": "2026-12-21T20:44:29Z",
+  "pins": {
+    "llama_tag": "server-cuda-b13499",
+    "llama_digest": "sha256:be3d4d956db624268f4d5cbe265b699a2b24c0c23e3fb24e578dcae5b06c89d5",
+    "model_repo": "unsloth/Qwen3.8-27B-GGUF",
+    "gguf_file": "Qwen3.8-27B-UD-Q4_K_XL.gguf",
+    "gguf_size": "17559178144",
+    "gguf_mtime": "1797713512"
+  },
+  "result": {
+    "model": "qwen3.8-27b",
+    "rows": [
+      {
+        "requested": 155000,
+        "status": 200,
+        "wall_s": 380.14,
+        "prompt_n": 155029,
+        "prompt_tps": 427.75698813961804,
+        "predicted_n": 256,
+        "predicted_tps": 15.575919628254718,
+        "cache_n": 0,
+        "draft_n": 380,
+        "draft_accepted": 181,
+        "draft_acceptance": 0.476
+      },
+      {
+        "requested": 155000,
+        "status": 200,
+        "wall_s": 322.15,
+        "prompt_n": 155029,
+        "prompt_tps": 500.10784340516255,
+        "predicted_n": 256,
+        "predicted_tps": 23.99862445531357,
+        "cache_n": 0,
+        "draft_n": 412,
+        "draft_accepted": 173,
+        "draft_acceptance": 0.42
+      },
+      {
+        "requested": 155000,
+        "status": 200,
+        "wall_s": 416.28,
+        "prompt_n": 155029,
+        "prompt_tps": 384.2524969459871,
+        "predicted_n": 256,
+        "predicted_tps": 20.40842786437087,
+        "cache_n": 0,
+        "draft_n": 422,
+        "draft_accepted": 170,
+        "draft_acceptance": 0.403
+      }
+    ]
+  }
+}

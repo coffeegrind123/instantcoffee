@@ -1,0 +1,15 @@
+n5-r1-s2-r1.jsonl            turns 16 tok  11480 decode   97.8 tok/s  accept 0.535  wall  152.0s
+n5-r2-s2-r2.jsonl            turns 16 tok  11480 decode  115.0 tok/s  accept 0.535  wall  124.1s
+n6-r1-s2-r1.jsonl            turns 16 tok  11720 decode  119.3 tok/s  accept 0.489  wall  125.4s
+n6-r2-s2-r2.jsonl            turns 16 tok  11720 decode  126.4 tok/s  accept 0.489  wall  116.2s
+n6kq4-r1-s2-r1.jsonl         turns 16 tok  11970 decode  111.4 tok/s  accept 0.449  wall  130.0s
+n6kq4-r2-s2-r2.jsonl         turns 16 tok  11970 decode  113.4 tok/s  accept 0.449  wall  127.7s
+n6ngram-r1-s2-r1.jsonl       turns 16 tok  12211 decode  114.7 tok/s  accept 0.376  wall  131.2s
+n6ngram-r2-s2-r2.jsonl       turns 16 tok  12211 decode  116.2 tok/s  accept 0.376  wall  128.9s
+n6p75-r1-s2-r1.jsonl         turns 16 tok  11139 decode   70.0 tok/s  accept 0.869  wall  185.4s
+n6p75-r2-s2-r2.jsonl         turns 16 tok  11139 decode   74.4 tok/s  accept 0.869  wall  172.2s
+n7-r1-s2-r1.jsonl            turns 16 tok  13043 decode  115.4 tok/s  accept 0.414  wall  139.9s
+n7-r2-s2-r2.jsonl            turns 16 tok  13043 decode  120.0 tok/s  accept 0.414  wall  132.4s
+n9-r1-s2-r1.jsonl            turns 16 tok  12915 decode   99.8 tok/s  accept 0.338  wall  168.6s
+n9-r2-s2-r2.jsonl            turns 16 tok  12915 decode  114.3 tok/s  accept 0.338  wall  138.9s
+loads at arm start in dflash-batch3.log (6.5-35, lineage-build compiling); compare round pairs

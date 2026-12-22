@@ -1,0 +1,71 @@
+=== coding v5 up 11:46:18 load 17.30
+healthy after 35s (attempt 1)
+--- startup grep
+0.02.436.797 I llama_prepare_model_devices: using device CUDA0 (NVIDIA GeForce RTX 4090) (0000:0a:00.0) - 22992 MiB free
+0.02.865.286 I llama_context: n_rs_seq              = 4
+0.02.865.286 I llama_context: rs_replay             = true
+0.02.879.190 D llama_memory_recurrent, layer   0: dev = CUDA0
+0.02.879.277 D llama_memory_recurrent, layer   1: dev = CUDA0
+0.02.879.279 D llama_memory_recurrent, layer   2: dev = CUDA0
+0.02.879.280 D llama_memory_recurrent: layer   3: skipped
+0.02.879.280 D llama_memory_recurrent, layer   4: dev = CUDA0
+0.02.879.281 D llama_memory_recurrent, layer   5: dev = CUDA0
+0.02.879.284 D llama_memory_recurrent, layer   6: dev = CUDA0
+0.02.879.286 D llama_memory_recurrent: layer   7: skipped
+0.02.879.286 D llama_memory_recurrent, layer   8: dev = CUDA0
+0.02.879.287 D llama_memory_recurrent, layer   9: dev = CUDA0
+0.02.879.288 D llama_memory_recurrent, layer  10: dev = CUDA0
+0.02.879.289 D llama_memory_recurrent: layer  11: skipped
+0.02.879.290 D llama_memory_recurrent, layer  12: dev = CUDA0
+0.02.879.290 D llama_memory_recurrent, layer  13: dev = CUDA0
+0.02.879.291 D llama_memory_recurrent, layer  14: dev = CUDA0
+0.02.879.292 D llama_memory_recurrent: layer  15: skipped
+0.02.879.292 D llama_memory_recurrent, layer  16: dev = CUDA0
+0.02.879.293 D llama_memory_recurrent, layer  17: dev = CUDA0
+0.02.879.294 D llama_memory_recurrent, layer  18: dev = CUDA0
+0.02.879.295 D llama_memory_recurrent: layer  19: skipped
+0.02.879.295 D llama_memory_recurrent, layer  20: dev = CUDA0
+0.02.879.296 D llama_memory_recurrent, layer  21: dev = CUDA0
+0.02.879.297 D llama_memory_recurrent, layer  22: dev = CUDA0
+0.02.879.298 D llama_memory_recurrent: layer  23: skipped
+0.02.879.298 D llama_memory_recurrent, layer  24: dev = CUDA0
+0.02.879.299 D llama_memory_recurrent, layer  25: dev = CUDA0
+0.02.879.300 D llama_memory_recurrent, layer  26: dev = CUDA0
+--- bad reasoning_effort
+500
+{"error":{"code":500,"message":"\n------------\nWhile executing CallExpression at line 64, column 28 in source:\n...', 'low') %}↵        {{- raise_exception('Unexpected reasoning effort ' ~ reason...\n                                           ^\nError: Jinja Exception: Unexpected reasoning effort
+--- /metrics
+29
+llamacpp:prompt_tokens_total llamacpp:prompt_tokens_cached_total llamacpp:prompt_seconds_total llamacpp:tokens_predicted_total llamacpp:tokens_predicted_seconds_total llamacpp:n_decode_total llamacpp:n_tokens_max llamacpp:kv_preemptions_total llamacpp:kv_preempted_tokens_total llamacpp:spec_decode_num_draft_tokens_total llamacpp:spec_decode_num_accepted_tokens_total llamacpp:spec_decode_num_drafts_total llamacpp:prompt_cache_disk_saves_total llamacpp:prompt_cache_disk_save_bytes_total llamacpp:prompt_cache_disk_save_seconds_total llamacpp:prompt_cache_disk_loads_total llamacpp:prompt_cache_disk_load_bytes_total llamacpp:prompt_cache_disk_load_seconds_total llamacpp:prompt_cache_disk_evictions_total llamacpp:prompt_tokens_seconds llamacpp:predicted_tokens_seconds llamacpp:requests_processing llamacpp:requests_deferred llamacpp:n_busy_slots_per_decode llamacpp:prompt_cache_disk_files llamacpp:prompt_cache_disk_bytes llamacpp:prompt_cache_disk_skips_total 
+--- named tool_choice + empty-string param
+finish tool_calls calls [{"type": "function", "function": {"name": "search_notes", "arguments": "{\"query\":\"\"}"}, "id": "kGqGqMUqfFTXfHBod4tjeGFx0nP5bisg"}] content ''
+--- forge + local capture (client-forge), smoke + bench_tools through it 11:47:15
+  [PASS] forge OpenAI tool call — get_weather({'city': 'Paris'}) in 2.5s, 66 completion tokens
+  [PASS] tool arguments parse as JSON — city='Paris'
+  [PASS] no repeat loop (OpenAI tool call)
+
+11/11 checks passed
+Stack is healthy.
+  "repeat": 3,
+  "max_tokens": 512,
+  "warmup": 1
+}
+--- stranded
+completions        18
+  with reasoning   18
+  with tool markup 0
+STRANDED (recoverable, lost): 0
+  undeclared name (stays text, logged): 0
+  fenced/quoted (correctly text):       0
+  length-cut (truncated wrapper):       0
+--- checkpoints: spec_reuse_probe s2 t8 11:49:47
+t05 s0 prompt  20130 cache      0 pp  2146.9 tg   98.9 n   713 draft 565/1036 stop
+t05 s1 prompt  19979 cache      0 pp  2196.4 tg   85.7 n   350 draft 280/810 stop
+t06 s0 prompt  23698 cache      0 pp  2184.5 tg  106.8 n   382 draft 337/888 stop
+t06 s1 prompt  23203 cache      0 pp  2136.2 tg   89.8 n   907 draft 718/1548 stop
+t07 s0 prompt  26934 cache      0 pp  2116.3 tg   95.9 n   347 draft 306/960 stop
+t07 s1 prompt  26982 cache      0 pp  2114.6 tg   77.6 n   436 draft 356/876 stop
+
+coding-b13499: decode first half 112.3 tok/s, second half 93.7 tok/s (-16.6%), 16 turns, deepest prompt 26982 tokens
+checkpoint lines: created 147 restored 1 erased 141 full-reprocess 31 cache_reuse-unsupported 1
+VERIFY DONE 11:55:43

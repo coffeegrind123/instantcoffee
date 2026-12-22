@@ -1,0 +1,132 @@
+waiting: 11323 MiB available 12:23:14
+waiting: 11976 MiB available 12:29:29
+waiting: 11329 MiB available 12:35:47
+waiting: 2515 MiB available 12:42:09
+waiting: 1762 MiB available 12:48:36
+waiting: 1682 MiB available 12:55:15
+RAM ok 14546 MiB 13:01:47
+=== KLD prose start 13:01:47
+Weights fidelity run (quant damage)   20261220T130148Z
+  image     ghcr.io/ggml-org/llama.cpp:server-cuda-b13499
+  corpus    /captures/corpus/kld-weights/prose.txt
+  depths    4096
+  base arm  /models2/Qwen3.8-27B-Q8_0.gguf  -ctk f16 -ctv f16  -ngl 44   (writes the logits)
+  test arm  /models2/Qwen3.8-27B-Q8_0.gguf  -ctk f16 -ctv f16  -ngl 44   NULL CONTROL — measures the instrument, not the arm
+  test arm  /models2/Qwen3.8-27B-UD-Q4_K_XL.gguf  -ctk f16 -ctv f16  -ngl 999   (reads the logits, reports KLD)
+  test arm  /models2/Qwen3.8-27B-Uncensored-Q4_K_M.gguf  -ctk f16 -ctv f16  -ngl 999   (reads the logits, reports KLD)
+  test arm  /models2/Qwen3.8-27B-GSQ-RCO-IQ3_S-mtp.gguf  -ctk f16 -ctv f16  -ngl 999   (reads the logits, reports KLD)
+  logs      <repo>/.kld-logs/20261220T130148Z
+
+==> preflight
+    corpus        /captures/corpus/kld-weights/prose.txt  1290590 bytes
+    sidecar       ABSENT at /captures/corpus/kld-weights/prose.txt.meta.json — this corpus was not built by
+                  capture.sh export, so nothing pins it to the server's
+                  own token counter.
+
+    REFUSING: the corpus is not pinned (SUSPECT delta, declared gaps, or no
+    sidecar at all). Rebuild it with 'capture.sh export', or, if you
+    deliberately want prose-at-depth rather than tool fidelity, say so by
+    passing --unpinned.
+    --unpinned given; continuing anyway.
+    tokens        llama's /tokenize did not answer; the run will still work,
+                  but there is nothing to compare perplexity's count against.
+    base weights  /models2/Qwen3.8-27B-Q8_0.gguf  -ngl 44: host 9779 MiB, GPU 17911 MiB
+    test weights  /models2/Qwen3.8-27B-UD-Q4_K_XL.gguf  -ngl 999: host 682 MiB, GPU 16053 MiB
+    test weights  /models2/Qwen3.8-27B-Uncensored-Q4_K_M.gguf  -ngl 999: host 682 MiB, GPU 15339 MiB
+    test weights  /models2/Qwen3.8-27B-GSQ-RCO-IQ3_S-mtp.gguf  -ngl 999: host 388 MiB, GPU 11159 MiB
+    n_vocab       248320 (tokenizer.ggml.tokens, read from the GGUF)
+    host memory   12472 MiB available, 30737 MiB free swap
+    n_ctx 4096   REFUSED: ~13659 MiB wanted against 12472 MiB free — it
+                  would swap. Free real memory or drop this depth. A swapping
+                  base arm has written a SHORT logits file and exited 0 (twice),
+                  and a sibling script in the same state DEADLOCKED THE HOST
+                  (twice). Pass --allow-swap only if you have read both.
+
+    At least one depth cannot run. Drop it from --depths, or build a
+    longer corpus — but note limit (1): a captured session cannot exceed
+    the server's own context window, so n_ctx above CTX_SIZE/2 is not
+    reachable from real traffic at all.
+err  preflight failed; nothing was stopped
+=== KLD prose exit 1 13:02:10
+waiting: 12428 MiB available 13:02:12
+waiting: 11053 MiB available 13:08:29
+waiting: 5138 MiB available 13:15:04
+waiting: 3879 MiB available 13:21:30
+waiting: 4462 MiB available 13:27:43
+waiting: 5267 MiB available 13:33:56
+waiting: 4593 MiB available 13:40:10
+waiting: 4459 MiB available 13:46:24
+waiting: 3619 MiB available 13:52:42
+waiting: 5946 MiB available 13:59:01
+waiting: 4281 MiB available 14:05:24
+waiting: 6093 MiB available 14:11:49
+waiting: 7753 MiB available 14:18:29
+RAM ok 14333 MiB 14:19:32
+=== KLD code start 14:19:32
+Weights fidelity run (quant damage)   20261220T141933Z
+  image     ghcr.io/ggml-org/llama.cpp:server-cuda-b13499
+  corpus    /captures/corpus/kld-weights/code.txt
+  depths    4096
+  base arm  /models2/Qwen3.8-27B-Q8_0.gguf  -ctk f16 -ctv f16  -ngl 44   (writes the logits)
+  test arm  /models2/Qwen3.8-27B-Q8_0.gguf  -ctk f16 -ctv f16  -ngl 44   NULL CONTROL — measures the instrument, not the arm
+  test arm  /models2/Qwen3.8-27B-UD-Q4_K_XL.gguf  -ctk f16 -ctv f16  -ngl 999   (reads the logits, reports KLD)
+  test arm  /models2/Qwen3.8-27B-Uncensored-Q4_K_M.gguf  -ctk f16 -ctv f16  -ngl 999   (reads the logits, reports KLD)
+  test arm  /models2/Qwen3.8-27B-GSQ-RCO-IQ3_S-mtp.gguf  -ctk f16 -ctv f16  -ngl 999   (reads the logits, reports KLD)
+  logs      <repo>/.kld-logs/20261220T141933Z
+
+==> preflight
+    corpus        /captures/corpus/kld-weights/code.txt  296737 bytes
+    sidecar       ABSENT at /captures/corpus/kld-weights/code.txt.meta.json — this corpus was not built by
+                  capture.sh export, so nothing pins it to the server's
+                  own token counter.
+
+    REFUSING: the corpus is not pinned (SUSPECT delta, declared gaps, or no
+    sidecar at all). Rebuild it with 'capture.sh export', or, if you
+    deliberately want prose-at-depth rather than tool fidelity, say so by
+    passing --unpinned.
+    --unpinned given; continuing anyway.
+    tokens        llama's /tokenize did not answer; the run will still work,
+                  but there is nothing to compare perplexity's count against.
+    base weights  /models2/Qwen3.8-27B-Q8_0.gguf  -ngl 44: host 9779 MiB, GPU 17911 MiB
+    test weights  /models2/Qwen3.8-27B-UD-Q4_K_XL.gguf  -ngl 999: host 682 MiB, GPU 16053 MiB
+    test weights  /models2/Qwen3.8-27B-Uncensored-Q4_K_M.gguf  -ngl 999: host 682 MiB, GPU 15339 MiB
+    test weights  /models2/Qwen3.8-27B-GSQ-RCO-IQ3_S-mtp.gguf  -ngl 999: host 388 MiB, GPU 11159 MiB
+    n_vocab       248320 (tokenizer.ggml.tokens, read from the GGUF)
+    host memory   14511 MiB available, 30978 MiB free swap
+    n_ctx 4096   ok: ~13659 MiB host RAM, 8192 tokens needed
+    logits volume instantcoffee-kld-logits: 601941 MiB free (the VM's own disk, not 9p)
+    free on tape  6742021 MiB
+    llama traffic 0 task lines in the last 10 minutes
+
+==> instantcoffee-llama is not running; nothing to stop, and it will not be started afterwards
+
+--- base  Qwen3.8-27B-Q8_0  kv=f16  -ngl 44  n_ctx=4096  ->  /captures/kld-code-b13499/base-Qwen3.8-27B-Q8_0-f16-4096.log
+    docker run --rm --gpus all -v //c/llm-models:/models:ro -v //d/llm-models:/models2:ro -v //d/llm-captures:/captures -v instantcoffee-kld-logits:/logits --entrypoint /app/llama ghcr.io/ggml-org/llama.cpp:server-cuda-b13499 perplexity -m /models2/Qwen3.8-27B-Q8_0.gguf -f /captures/corpus/kld-weights/code.txt -c 4096 -ngl 44 -fa on -ctk f16 -ctv f16 -kvu -np 1 -ub 512 --load-mode none --kl-divergence-base /logits/logits-Qwen3.8-27B-Q8_0-f16-4096.bin --chunks 12
+    exit 1
+    | 0.02.852.163 W model has unused tensor blk.64.attn_norm.weight (size = 20480 bytes) -- ignoring
+    | 0.02.852.210 W model has unused tensor blk.64.post_attention_norm.weight (size = 20480 bytes) -- ignoring
+    | 0.02.852.252 W model has unused tensor blk.64.attn_q.weight (size = 66846720 bytes) -- ignoring
+    | 0.02.852.280 W model has unused tensor blk.64.attn_k.weight (size = 5570560 bytes) -- ignoring
+    | 0.02.852.309 W model has unused tensor blk.64.attn_v.weight (size = 5570560 bytes) -- ignoring
+    | 0.02.852.381 W model has unused tensor blk.64.attn_output.weight (size = 33423360 bytes) -- ignoring
+    | 0.02.852.440 W model has unused tensor blk.64.attn_q_norm.weight (size = 1024 bytes) -- ignoring
+    | 0.02.852.455 W model has unused tensor blk.64.attn_k_norm.weight (size = 1024 bytes) -- ignoring
+    | 0.02.852.461 W model has unused tensor blk.64.ffn_gate.weight (size = 94699520 bytes) -- ignoring
+    | 0.02.852.496 W model has unused tensor blk.64.ffn_down.weight (size = 94699520 bytes) -- ignoring
+    | 0.02.852.526 W model has unused tensor blk.64.ffn_up.weight (size = 94699520 bytes) -- ignoring
+    | 0.02.852.556 W model has unused tensor blk.64.nextn.eh_proj.weight (size = 55705600 bytes) -- ignoring
+    | 0.02.852.585 W model has unused tensor blk.64.nextn.enorm.weight (size = 20480 bytes) -- ignoring
+    | 0.02.852.591 W model has unused tensor blk.64.nextn.hnorm.weight (size = 20480 bytes) -- ignoring
+    | 0.02.852.629 W model has unused tensor blk.64.nextn.shared_head_norm.weight (size = 20480 bytes) -- ignoring
+    | 1.07.860.538 E llama_model_load: error loading model: read error: Cannot allocate memory
+    | 1.07.860.577 E llama_model_load_from_file_impl: failed to load model
+    | 1.07.860.589 E cmn  common_init_: failed to load model '/models2/Qwen3.8-27B-Q8_0.gguf'
+    | 1.07.860.598 E llama_perplexity: unable to load model
+    base arm at 4096 failed; skipping its test arm
+
+
+==> tokenization, both counts
+    llama /tokenize (specials parsed)   unmeasured
+==> logs in <repo>/.kld-logs/20261220T141933Z
+=== KLD code exit 1 14:21:05
+KLD DONE 14:21:05

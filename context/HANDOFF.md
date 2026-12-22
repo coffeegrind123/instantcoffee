@@ -1,5 +1,7 @@
 # Handoff — 2026-11-01 (part 22: batch, eval_expr x20 and the unattended /loop all DONE; the 128K re-baseline must be re-run quiet; Ovis research in progress)
 
+> **2026-12-19:** the Muse Glimmer 1.5 mode + llama b13499 + forge 0.11.1 workstream has its own handoff: `context/HANDOFF-muse-2026-12-19.md`. Start there for that work.
+
 Everything below part 22 is history. Start here.
 
 ## Outcome (evidence in audit §9, status table in OPEN-WORK)

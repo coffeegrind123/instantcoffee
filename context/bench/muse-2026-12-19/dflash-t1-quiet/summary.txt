@@ -1,0 +1,11 @@
+dflash-n11-r1-s2-r1.jsonl    turns 16 tok  11775 decode  105.6 tok/s  accept 0.260  wall  138.0s
+dflash-n11-r2-s2-r2.jsonl    turns 16 tok  11775 decode  114.2 tok/s  accept 0.260  wall  127.2s
+dflash-n9-r1-s2-r1.jsonl     turns 16 tok  12733 decode  102.6 tok/s  accept 0.283  wall  149.9s
+dflash-n9-r2-s2-r2.jsonl     turns 16 tok  12733 decode   86.9 tok/s  accept 0.283  wall  179.1s
+dflash-n9prob-r1-s2-r1.jsonl turns 16 tok  12915 decode  117.0 tok/s  accept 0.338  wall  135.9s
+dflash-n9prob-r2-s2-r2.jsonl turns 16 tok  12915 decode  114.8 tok/s  accept 0.338  wall  139.2s
+dflash2-n9-r1-s2-r1.jsonl    turns 16 tok  12733 decode  101.6 tok/s  accept 0.283  wall  152.2s
+dflash2-n9-r2-s2-r2.jsonl    turns 16 tok  12733 decode   98.2 tok/s  accept 0.283  wall  156.3s
+nospec-r1-s2-r1.jsonl        turns 16 tok  12694 decode   46.5 tok/s  accept -  wall  296.9s
+nospec-r2-s2-r2.jsonl        turns 16 tok  12694 decode   41.1 tok/s  accept -  wall  343.0s
+round 1 load ~1 (06:38-07:05); round 2 load ~30, lineage-build compiling (from ~07:10)

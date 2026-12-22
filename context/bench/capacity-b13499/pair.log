@@ -1,0 +1,223 @@
+1158 MiB
+
+
+=== ud-128k-pair1-b12019 21:38:31 load 5.49 avail 16606 MiB
+==> measuring the idle GPU floor — this STOPS llama, which every probe would anyway
+  idle floor: 1156/24564 MiB
+==> ud-128k-pair1-b12019 — CTX_SIZE=131072
+    DRY_PENALTY_LAST_N set to 131072 with it (b10573 rejects the old -1 sentinel)
+==>   recreating llama (cold load is ~15 min on this box) ...
+  ok   llama healthy
+==>   benching [prefill] ...
+==>   stopping llama to collect its own memory breakdown (it prints at exit) ...
+  ok   ud-128k-pair1-b12019 — n_ctx=131072  VRAM 23731/24564 MiB (idle floor 1156)
+==> .env restored to its pre-probe state (which differed from HEAD)
+==> restoring the pre-probe server so the stack is left as it was found
+
+==> capacity probes
+LABEL              LOADED    N_CTX  VRAM-MiB  FREE-MiB  DEC-MEAN   SPREAD  SPREAD%  DRAFT/CYC  SETTINGS
+--------------------------------------------------------------------------------------------------------------
+ud-128k               yes   131072     23765       799      36.2     17.9    49.3%       4.99  CTX_SIZE=131072
+ud-160k               yes   163840     23647       917      20.0      8.4    42.1%       4.98  CTX_SIZE=163840
+ud-200k               yes   204800     24025       539         -        -        -          -  CTX_SIZE=204800
+gsq-200k              yes   204800     21431      3133      40.4      9.6    23.7%       5.12  CTX_SIZE=204800
+ud-128k-pair1-b12019    yes   131072     23731       833      38.8      4.6    11.7%       5.08  CTX_SIZE=131072
+
+LOADED=NO is a result: the config does not fit. VRAM is whole-device,
+so read it against the idle floor recorded in each JSON, not as zero.
+DEC-MEAN is the mean of the bench runs, and only comparable within one
+workload — see --bench in the header.
+
+READ SPREAD% BEFORE READING DEC-MEAN. Above ~15% the runs disagree with
+each other more than any config effect this probe can resolve, and the
+mean is an artefact of whichever run got starved. Re-run on a quiet box
+rather than quoting it. DRAFT/CYC survives contention when decode does
+not, so when the two disagree, believe DRAFT/CYC.
+
+==> provenance
+warn THIS TABLE MIXES 3 DIFFERENT STACKS. The rows above are NOT comparable.
+warn   [DIFFERENT STACK] 1 result(s): gsq-200k
+warn     llama=server-cuda-b13499  digest=be3d4d956db6  gguf=Qwen3.8-27B-GSQ-RCO-IQ3_S-mtp.gguf 12120016960b mtime 1791083931
+      gguf_file: Qwen3.8-27B-GSQ-RCO-IQ3_S-mtp.gguf  ->  Qwen3.8-27B-UD-Q4_K_XL.gguf
+      gguf_mtime: 1791083931  ->  1797713512
+      gguf_size: 12120016960  ->  17559178144
+      llama_digest: sha256:be3d4d956db624268f4d5cbe265b699a2b24c0c23e3fb24e578dcae5b06c89d5  ->  sha256:c1d664830580e1651c1cc8d3bbc161af474800a56a83226e6e22f94bb8ba1c59
+      llama_tag: server-cuda-b13499  ->  server-cuda-b12019
+      model_repo: ISTA-DASLab/Qwen3.8-27B-GSQ-RCO-GGUF  ->  unsloth/Qwen3.8-27B-GGUF
+warn   [DIFFERENT STACK] 3 result(s): ud-128k, ud-160k, ud-200k
+warn     llama=server-cuda-b13499  digest=be3d4d956db6  gguf=Qwen3.8-27B-UD-Q4_K_XL.gguf 17559178144b mtime 1797713512
+      llama_digest: sha256:be3d4d956db624268f4d5cbe265b699a2b24c0c23e3fb24e578dcae5b06c89d5  ->  sha256:c1d664830580e1651c1cc8d3bbc161af474800a56a83226e6e22f94bb8ba1c59
+      llama_tag: server-cuda-b13499  ->  server-cuda-b12019
+  [current stack] 1 result(s)
+    llama=server-cuda-b12019  digest=c1d664830580  gguf=Qwen3.8-27B-UD-Q4_K_XL.gguf 17559178144b mtime 1797713512
+  ok probe complete
+=== ud-128k-pair1-b12019 exit 0 21:50:37
+CAPACITY DONE 21:50:39
+1044 MiB
+
+
+=== ud-128k-pair2-b13499 21:50:46 load 8.63 avail 17421 MiB
+==> measuring the idle GPU floor — this STOPS llama, which every probe would anyway
+  idle floor: 1042/24564 MiB
+==> ud-128k-pair2-b13499 — CTX_SIZE=131072
+    DRY_PENALTY_LAST_N set to 131072 with it (b10573 rejects the old -1 sentinel)
+==>   recreating llama (cold load is ~15 min on this box) ...
+  ok   llama healthy
+==>   benching [prefill] ...
+==>   stopping llama to collect its own memory breakdown (it prints at exit) ...
+  ok   ud-128k-pair2-b13499 — n_ctx=131072  VRAM 23364/24564 MiB (idle floor 1042)
+==> .env restored to its pre-probe state (which differed from HEAD)
+==> restoring the pre-probe server so the stack is left as it was found
+
+==> capacity probes
+LABEL              LOADED    N_CTX  VRAM-MiB  FREE-MiB  DEC-MEAN   SPREAD  SPREAD%  DRAFT/CYC  SETTINGS
+--------------------------------------------------------------------------------------------------------------
+ud-128k               yes   131072     23765       799      36.2     17.9    49.3%       4.99  CTX_SIZE=131072
+ud-160k               yes   163840     23647       917      20.0      8.4    42.1%       4.98  CTX_SIZE=163840
+ud-200k               yes   204800     24025       539         -        -        -          -  CTX_SIZE=204800
+gsq-200k              yes   204800     21431      3133      40.4      9.6    23.7%       5.12  CTX_SIZE=204800
+ud-128k-pair1-b12019    yes   131072     23731       833      38.8      4.6    11.7%       5.08  CTX_SIZE=131072
+ud-128k-pair2-b13499    yes   131072     23364      1200      44.8      7.0    15.7%       5.37  CTX_SIZE=131072
+
+LOADED=NO is a result: the config does not fit. VRAM is whole-device,
+so read it against the idle floor recorded in each JSON, not as zero.
+DEC-MEAN is the mean of the bench runs, and only comparable within one
+workload — see --bench in the header.
+
+READ SPREAD% BEFORE READING DEC-MEAN. Above ~15% the runs disagree with
+each other more than any config effect this probe can resolve, and the
+mean is an artefact of whichever run got starved. Re-run on a quiet box
+rather than quoting it. DRAFT/CYC survives contention when decode does
+not, so when the two disagree, believe DRAFT/CYC.
+
+==> provenance
+warn THIS TABLE MIXES 3 DIFFERENT STACKS. The rows above are NOT comparable.
+warn   [DIFFERENT STACK] 1 result(s): gsq-200k
+warn     llama=server-cuda-b13499  digest=be3d4d956db6  gguf=Qwen3.8-27B-GSQ-RCO-IQ3_S-mtp.gguf 12120016960b mtime 1791083931
+      gguf_file: Qwen3.8-27B-GSQ-RCO-IQ3_S-mtp.gguf  ->  Qwen3.8-27B-UD-Q4_K_XL.gguf
+      gguf_mtime: 1791083931  ->  1797713512
+      gguf_size: 12120016960  ->  17559178144
+      model_repo: ISTA-DASLab/Qwen3.8-27B-GSQ-RCO-GGUF  ->  unsloth/Qwen3.8-27B-GGUF
+  [current stack] 4 result(s)
+    llama=server-cuda-b13499  digest=be3d4d956db6  gguf=Qwen3.8-27B-UD-Q4_K_XL.gguf 17559178144b mtime 1797713512
+warn   [DIFFERENT STACK] 1 result(s): ud-128k-pair1-b12019
+warn     llama=server-cuda-b12019  digest=c1d664830580  gguf=Qwen3.8-27B-UD-Q4_K_XL.gguf 17559178144b mtime 1797713512
+      llama_digest: sha256:c1d664830580e1651c1cc8d3bbc161af474800a56a83226e6e22f94bb8ba1c59  ->  sha256:be3d4d956db624268f4d5cbe265b699a2b24c0c23e3fb24e578dcae5b06c89d5
+      llama_tag: server-cuda-b12019  ->  server-cuda-b13499
+  ok probe complete
+=== ud-128k-pair2-b13499 exit 0 21:57:27
+CAPACITY DONE 21:57:28
+1073 MiB
+
+
+=== ud-128k-pair3-b12019 21:57:36 load 8.23 avail 18308 MiB
+==> measuring the idle GPU floor — this STOPS llama, which every probe would anyway
+  idle floor: 1068/24564 MiB
+==> ud-128k-pair3-b12019 — CTX_SIZE=131072
+    DRY_PENALTY_LAST_N set to 131072 with it (b10573 rejects the old -1 sentinel)
+==>   recreating llama (cold load is ~15 min on this box) ...
+  ok   llama healthy
+==>   benching [prefill] ...
+==>   stopping llama to collect its own memory breakdown (it prints at exit) ...
+  ok   ud-128k-pair3-b12019 — n_ctx=131072  VRAM 23778/24564 MiB (idle floor 1068)
+==> .env restored to its pre-probe state (which differed from HEAD)
+==> restoring the pre-probe server so the stack is left as it was found
+
+==> capacity probes
+LABEL              LOADED    N_CTX  VRAM-MiB  FREE-MiB  DEC-MEAN   SPREAD  SPREAD%  DRAFT/CYC  SETTINGS
+--------------------------------------------------------------------------------------------------------------
+ud-128k               yes   131072     23765       799      36.2     17.9    49.3%       4.99  CTX_SIZE=131072
+ud-160k               yes   163840     23647       917      20.0      8.4    42.1%       4.98  CTX_SIZE=163840
+ud-200k               yes   204800     24025       539         -        -        -          -  CTX_SIZE=204800
+gsq-200k              yes   204800     21431      3133      40.4      9.6    23.7%       5.12  CTX_SIZE=204800
+ud-128k-pair1-b12019    yes   131072     23731       833      38.8      4.6    11.7%       5.08  CTX_SIZE=131072
+ud-128k-pair2-b13499    yes   131072     23364      1200      44.8      7.0    15.7%       5.37  CTX_SIZE=131072
+ud-128k-pair3-b12019    yes   131072     23778       786      41.7     13.1    31.3%       4.74  CTX_SIZE=131072
+
+LOADED=NO is a result: the config does not fit. VRAM is whole-device,
+so read it against the idle floor recorded in each JSON, not as zero.
+DEC-MEAN is the mean of the bench runs, and only comparable within one
+workload — see --bench in the header.
+
+READ SPREAD% BEFORE READING DEC-MEAN. Above ~15% the runs disagree with
+each other more than any config effect this probe can resolve, and the
+mean is an artefact of whichever run got starved. Re-run on a quiet box
+rather than quoting it. DRAFT/CYC survives contention when decode does
+not, so when the two disagree, believe DRAFT/CYC.
+
+==> provenance
+warn THIS TABLE MIXES 3 DIFFERENT STACKS. The rows above are NOT comparable.
+warn   [DIFFERENT STACK] 1 result(s): gsq-200k
+warn     llama=server-cuda-b13499  digest=be3d4d956db6  gguf=Qwen3.8-27B-GSQ-RCO-IQ3_S-mtp.gguf 12120016960b mtime 1791083931
+      gguf_file: Qwen3.8-27B-GSQ-RCO-IQ3_S-mtp.gguf  ->  Qwen3.8-27B-UD-Q4_K_XL.gguf
+      gguf_mtime: 1791083931  ->  1797713512
+      gguf_size: 12120016960  ->  17559178144
+      llama_digest: sha256:be3d4d956db624268f4d5cbe265b699a2b24c0c23e3fb24e578dcae5b06c89d5  ->  sha256:c1d664830580e1651c1cc8d3bbc161af474800a56a83226e6e22f94bb8ba1c59
+      llama_tag: server-cuda-b13499  ->  server-cuda-b12019
+      model_repo: ISTA-DASLab/Qwen3.8-27B-GSQ-RCO-GGUF  ->  unsloth/Qwen3.8-27B-GGUF
+warn   [DIFFERENT STACK] 4 result(s): ud-128k, ud-128k-pair2-b13499, ud-160k, ud-200k
+warn     llama=server-cuda-b13499  digest=be3d4d956db6  gguf=Qwen3.8-27B-UD-Q4_K_XL.gguf 17559178144b mtime 1797713512
+      llama_digest: sha256:be3d4d956db624268f4d5cbe265b699a2b24c0c23e3fb24e578dcae5b06c89d5  ->  sha256:c1d664830580e1651c1cc8d3bbc161af474800a56a83226e6e22f94bb8ba1c59
+      llama_tag: server-cuda-b13499  ->  server-cuda-b12019
+  [current stack] 2 result(s)
+    llama=server-cuda-b12019  digest=c1d664830580  gguf=Qwen3.8-27B-UD-Q4_K_XL.gguf 17559178144b mtime 1797713512
+  ok probe complete
+=== ud-128k-pair3-b12019 exit 0 22:10:18
+CAPACITY DONE 22:10:20
+915 MiB
+
+
+=== ud-128k-pair4-b13499 22:10:27 load 14.62 avail 16052 MiB
+==> measuring the idle GPU floor — this STOPS llama, which every probe would anyway
+  idle floor: 910/24564 MiB
+==> ud-128k-pair4-b13499 — CTX_SIZE=131072
+    DRY_PENALTY_LAST_N set to 131072 with it (b10573 rejects the old -1 sentinel)
+==>   recreating llama (cold load is ~15 min on this box) ...
+  ok   llama healthy
+==>   benching [prefill] ...
+==>   stopping llama to collect its own memory breakdown (it prints at exit) ...
+  ok   ud-128k-pair4-b13499 — n_ctx=131072  VRAM 23272/24564 MiB (idle floor 910)
+==> .env restored to its pre-probe state (which differed from HEAD)
+==> restoring the pre-probe server so the stack is left as it was found
+
+==> capacity probes
+LABEL              LOADED    N_CTX  VRAM-MiB  FREE-MiB  DEC-MEAN   SPREAD  SPREAD%  DRAFT/CYC  SETTINGS
+--------------------------------------------------------------------------------------------------------------
+ud-128k               yes   131072     23765       799      36.2     17.9    49.3%       4.99  CTX_SIZE=131072
+ud-160k               yes   163840     23647       917      20.0      8.4    42.1%       4.98  CTX_SIZE=163840
+ud-200k               yes   204800     24025       539         -        -        -          -  CTX_SIZE=204800
+gsq-200k              yes   204800     21431      3133      40.4      9.6    23.7%       5.12  CTX_SIZE=204800
+ud-128k-pair1-b12019    yes   131072     23731       833      38.8      4.6    11.7%       5.08  CTX_SIZE=131072
+ud-128k-pair2-b13499    yes   131072     23364      1200      44.8      7.0    15.7%       5.37  CTX_SIZE=131072
+ud-128k-pair3-b12019    yes   131072     23778       786      41.7     13.1    31.3%       4.74  CTX_SIZE=131072
+ud-128k-pair4-b13499    yes   131072     23272      1292      43.7     13.4    30.7%       5.03  CTX_SIZE=131072
+
+LOADED=NO is a result: the config does not fit. VRAM is whole-device,
+so read it against the idle floor recorded in each JSON, not as zero.
+DEC-MEAN is the mean of the bench runs, and only comparable within one
+workload — see --bench in the header.
+
+READ SPREAD% BEFORE READING DEC-MEAN. Above ~15% the runs disagree with
+each other more than any config effect this probe can resolve, and the
+mean is an artefact of whichever run got starved. Re-run on a quiet box
+rather than quoting it. DRAFT/CYC survives contention when decode does
+not, so when the two disagree, believe DRAFT/CYC.
+
+==> provenance
+warn THIS TABLE MIXES 3 DIFFERENT STACKS. The rows above are NOT comparable.
+warn   [DIFFERENT STACK] 1 result(s): gsq-200k
+warn     llama=server-cuda-b13499  digest=be3d4d956db6  gguf=Qwen3.8-27B-GSQ-RCO-IQ3_S-mtp.gguf 12120016960b mtime 1791083931
+      gguf_file: Qwen3.8-27B-GSQ-RCO-IQ3_S-mtp.gguf  ->  Qwen3.8-27B-UD-Q4_K_XL.gguf
+      gguf_mtime: 1791083931  ->  1797713512
+      gguf_size: 12120016960  ->  17559178144
+      model_repo: ISTA-DASLab/Qwen3.8-27B-GSQ-RCO-GGUF  ->  unsloth/Qwen3.8-27B-GGUF
+  [current stack] 5 result(s)
+    llama=server-cuda-b13499  digest=be3d4d956db6  gguf=Qwen3.8-27B-UD-Q4_K_XL.gguf 17559178144b mtime 1797713512
+warn   [DIFFERENT STACK] 2 result(s): ud-128k-pair1-b12019, ud-128k-pair3-b12019
+warn     llama=server-cuda-b12019  digest=c1d664830580  gguf=Qwen3.8-27B-UD-Q4_K_XL.gguf 17559178144b mtime 1797713512
+      llama_digest: sha256:c1d664830580e1651c1cc8d3bbc161af474800a56a83226e6e22f94bb8ba1c59  ->  sha256:be3d4d956db624268f4d5cbe265b699a2b24c0c23e3fb24e578dcae5b06c89d5
+      llama_tag: server-cuda-b12019  ->  server-cuda-b13499
+  ok probe complete
+=== ud-128k-pair4-b13499 exit 0 22:17:23
+CAPACITY DONE 22:17:25
+PAIR DONE

@@ -1,0 +1,20 @@
+== b12019 specoff
+healthy after 445s (attempt 1)
+1/8 finish=stop tok=36 tg=33.80675671498779
+2/8 finish=stop tok=151 tg=36.68284380078281
+3/8 finish=stop tok=98 tg=35.75107667868812
+4/8 finish=stop tok=152 tg=36.27076921894382
+5/8 finish=stop tok=492 tg=36.59220314798774
+6/8 finish=stop tok=378 tg=37.1797071777545
+7/8 finish=stop tok=62 tg=37.45327550383866
+8/8 finish=length tok=1024 tg=37.466952719342636
+shared 1,060 MiB
+
+
+== b12019 specon
+load failure attempt 1:
+1.40.107.021 E llama_model_load: error loading model: read error: Cannot allocate memory
+1.40.107.197 E llama_model_load_from_file_impl: failed to load model
+1.40.107.245 E cmn  common_init_: failed to load model '/models/Qwen3.8-27B-UD-Q4_K_XL.gguf'
+1.40.107.288 E srv    load_model: failed to load model, '/models/Qwen3.8-27B-UD-Q4_K_XL.gguf'
+1.40.108.565 E srv  server_run_i: exiting due to model loading error

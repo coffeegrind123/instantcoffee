@@ -50,3 +50,9 @@ results/
 # (it used to, and destroyed the hand-recorded measurements in it twice), but a
 # copy of the previous state is cheap and the file is irreplaceable.
 .versions.lock.bak
+
+# Raw llama-server logs from bench runs: 10-20 MB each at verbosity 5. The
+# numbers taken from them are committed beside them.
+/context/bench/**/llama.log
+/context/bench/**/*.llama.log
+/context/bench/**/*llama-partial.log

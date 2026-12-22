@@ -1,0 +1,10 @@
+dflash-n15-s1.jsonl          turns  8 tok   5509 decode   96.0 tok/s  accept 0.247  wall   75.3s
+dflash-n15-s2.jsonl          turns 16 tok  11362 decode   73.8 tok/s  accept 0.234  wall  196.3s
+dflash-n9-s1.jsonl           turns  8 tok   6030 decode  128.1 tok/s  accept 0.415  wall   58.7s
+dflash-n9-s2.jsonl           turns 16 tok  12675 decode  113.6 tok/s  accept 0.376  wall  140.5s
+dflash2-n15-s1.jsonl         turns  8 tok   5509 decode  107.8 tok/s  accept 0.247  wall   66.7s
+dflash2-n15-s2.jsonl         turns 16 tok  11362 decode  108.7 tok/s  accept 0.234  wall  134.6s
+dflash2-n9-s1.jsonl          turns  8 tok   6030 decode   99.4 tok/s  accept 0.415  wall   77.3s
+dflash2-n9-s2.jsonl          turns 16 tok  12675 decode   99.2 tok/s  accept 0.376  wall  172.8s
+nospec-s1.jsonl              turns  8 tok   6299 decode   37.7 tok/s  accept -  wall  177.9s
+nospec-s2.jsonl              turns 16 tok  12086 decode   39.5 tok/s  accept -  wall  331.0s

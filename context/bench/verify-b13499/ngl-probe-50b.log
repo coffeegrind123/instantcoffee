@@ -1,0 +1,76 @@
+start 1
+c0cb3da397b4ec15137ea1f90361b270852acada719d9939854d7c7b857f46f1
+23:36:23 avail 19166 order4+ 46636 ct 139MiB / 21.5GiB
+23:36:30 avail 18092 order4+ 41612 ct 1.748GiB / 21.5GiB
+23:36:36 avail 14449 order4+ 35727 ct 5.197GiB / 21.5GiB
+23:36:42 avail 11317 order4+ 30948 ct 7.634GiB / 21.5GiB
+23:36:49 avail 11287 order4+ 30942 ct 7.635GiB / 21.5GiB
+23:36:55 avail 11276 order4+ 30934 ct 7.635GiB / 21.5GiB
+23:37:01 avail 11282 order4+ 30933 ct 7.635GiB / 21.5GiB
+23:37:07 avail 11279 order4+ 30937 ct 7.635GiB / 21.5GiB
+23:37:14 avail 11241 order4+ 30930 ct 7.635GiB / 21.5GiB
+23:37:21 avail 11235 order4+ 30930 ct 7.634GiB / 21.5GiB
+23:37:27 avail 11246 order4+ 30922 ct 7.635GiB / 21.5GiB
+23:37:33 avail 11253 order4+ 30922 ct 7.635GiB / 21.5GiB
+23:37:40 avail 11252 order4+ 30922 ct 7.635GiB / 21.5GiB
+23:37:46 avail 11247 order4+ 30922 ct 7.635GiB / 21.5GiB
+23:37:52 avail 11253 order4+ 30922 ct 7.635GiB / 21.5GiB
+23:37:59 avail 11272 order4+ 30961 ct 7.634GiB / 21.5GiB
+23:38:05 avail 11275 order4+ 30961 ct 7.635GiB / 21.5GiB
+23:38:11 avail 11265 order4+ 30961 ct 7.635GiB / 21.5GiB
+23:38:17 avail 11253 order4+ 30961 ct 7.635GiB / 21.5GiB
+23:38:23 avail 11257 order4+ 30961 ct 7.635GiB / 21.5GiB
+23:38:30 avail 11263 order4+ 30961 ct 7.634GiB / 21.5GiB
+23:38:36 avail 11266 order4+ 30961 ct 7.635GiB / 21.5GiB
+23:38:42 avail 11270 order4+ 30954 ct 7.635GiB / 21.5GiB
+23:38:49 avail 11266 order4+ 30961 ct 7.635GiB / 21.5GiB
+23:38:55 avail 11214 order4+ 30961 ct 7.635GiB / 21.5GiB
+23:39:01 avail 11221 order4+ 30961 ct 7.634GiB / 21.5GiB
+23:39:07 avail 11265 order4+ 30961 ct 7.635GiB / 21.5GiB
+23:39:13 avail 11247 order4+ 30961 ct 7.635GiB / 21.5GiB
+23:39:20 avail 11250 order4+ 30915 ct 7.635GiB / 21.5GiB
+23:39:26 avail 11268 order4+ 30577 ct 7.635GiB / 21.5GiB
+23:39:32 avail 11438 order4+ 27622 ct 7.634GiB / 21.5GiB
+23:39:39 avail 11399 order4+ 20838 ct 7.635GiB / 21.5GiB
+23:39:45 avail 11347 order4+ 14159 ct 7.635GiB / 21.5GiB
+23:39:51 avail 11329 order4+ 8427 ct 7.635GiB / 21.5GiB
+23:39:57 avail 11290 order4+ 5223 ct 7.635GiB / 21.5GiB
+23:40:03 avail 10915 order4+ 4813 ct 7.635GiB / 21.5GiB
+23:40:10 avail 10840 order4+ 4826 ct 7.63GiB / 21.5GiB
+23:40:16 avail 10835 order4+ 4813 ct 7.63GiB / 21.5GiB
+23:40:22 avail 10839 order4+ 4809 ct 7.63GiB / 21.5GiB
+23:40:29 avail 10851 order4+ 4828 ct 7.63GiB / 21.5GiB
+23:40:35 avail 10868 order4+ 4893 ct 7.63GiB / 21.5GiB
+23:40:41 avail 10852 order4+ 4894 ct 7.63GiB / 21.5GiB
+23:40:47 avail 11230 order4+ 4948 ct 7.63GiB / 21.5GiB
+23:40:53 avail 11301 order4+ 4980 ct 7.631GiB / 21.5GiB
+23:41:00 avail 11315 order4+ 4927 ct 7.63GiB / 21.5GiB
+23:41:06 avail 11289 order4+ 4922 ct 7.63GiB / 21.5GiB
+23:41:12 avail 11270 order4+ 4924 ct 7.63GiB / 21.5GiB
+23:41:19 avail 11269 order4+ 4924 ct 7.63GiB / 21.5GiB
+23:41:25 avail 10875 order4+ 4704 ct 8.049GiB / 21.5GiB
+23:41:32 avail 10640 order4+ 4693 ct 8.244GiB / 21.5GiB
+23:41:38 avail 10405 order4+ 4681 ct 8.509GiB / 21.5GiB
+23:41:44 avail 10122 order4+ 4677 ct 8.915GiB / 21.5GiB
+23:41:51 avail 9599 order4+ 4685 ct 9.302GiB / 21.5GiB
+23:41:57 avail 9036 order4+ 30409 ct 9.837GiB / 21.5GiB
+23:42:03 avail 7507 order4+ 27369 ct 11.39GiB / 21.5GiB
+23:42:10 avail 7166 order4+ 26912 ct 11.62GiB / 21.5GiB
+23:42:16 avail 6934 order4+ 26780 ct 11.86GiB / 21.5GiB
+23:42:22 avail 6442 order4+ 26770 ct 12.41GiB / 21.5GiB
+23:42:29 avail 5743 order4+ 26766 ct 13.65GiB / 21.5GiB
+23:42:35 avail 5345 order4+ 17981 ct 13.85GiB / 21.5GiB
+23:42:41 avail 5373 order4+ 20952 ct 9.987GiB / 21.5GiB
+exit 0 min avail 5345
+4.57.653.046 I cmn          init: llama threadpool init, n_threads = 8
+4.58.694.932 I 
+4.58.695.233 I system_info: n_threads = 8 (n_threads_batch = 8) / 16 | CUDA : ARCHS = 500,610,700,750,800,860,890,900,1200 | USE_GRAPHS = 1 | FA_QUANTS = q4_0-q4_0,q8_0-q8_0,f16-f16,bf16-bf16,f8_e4m3-f8_e4m3 | NATIVE_FP8 = 1 | CPU : SSE3 = 1 | SSSE3 = 1 | AVX = 1 | AVX2 = 1 | F16C = 1 | FMA = 1 | BMI2 = 1 | LLAMAFILE = 1 | OPENMP = 1 | REPACK = 1 | 
+4.58.695.402 I perplexity: saving all logits to /logits/probe.bin
+4.58.695.434 I perplexity: tokenizing the input ..
+4.59.950.500 I perplexity: tokenization took 1255.06 ms
+4.59.950.751 I perplexity: calculating perplexity over 1 chunks, n_ctx=4096, batch_size=2048, n_seq=1
+0.53 minutes
+[1]6.9063,
+6.06.478.589 I perplexity: 32.56 seconds per pass - ETA 6.18.631.325 I Final estimate: PPL = 6.9063 +/- 0.36295
+
+6.19.156.354 W ~llama_context:      CUDA0 compute buffer size of 515.0000 MiB, does not match expectation of 495.0879 MiB

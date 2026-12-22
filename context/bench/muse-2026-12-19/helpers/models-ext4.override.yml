@@ -1,0 +1,9 @@
+# Measurement-only override: serve the GGUFs from an ext4 volume instead of the
+# 9p bind mount (loads ~7 min over 9p with intermittent ENOMEM).
+services:
+  llama:
+    volumes:
+      - llm-models-ext4:/models:ro
+volumes:
+  llm-models-ext4:
+    external: true

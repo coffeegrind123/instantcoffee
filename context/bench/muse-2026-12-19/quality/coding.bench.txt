@@ -1,0 +1,209 @@
+
+bench — qwen3.8-27b via http://host.docker.internal:18080
+prefill and decode rates come from llama's own timings block; each prompt carries a unique nonce
+
+  pp=256    prompt=291    prefill=   860.2 tok/s  decode=  84.8 tok/s  wall=  4.24s draft=176/313 (56% accepted)
+  pp=256    prompt=291    prefill=  1106.6 tok/s  decode=  80.1 tok/s  wall=  3.71s draft=171/332 (52% accepted)
+  pp=512    prompt=547    prefill=   921.7 tok/s  decode=  82.9 tok/s  wall=  3.84s draft=172/332 (52% accepted)
+  pp=512    prompt=547    prefill=   962.6 tok/s  decode=  77.9 tok/s  wall=  4.09s draft=169/342 (49% accepted)
+  pp=1024   prompt=1059   prefill=  1152.9 tok/s  decode=  81.1 tok/s  wall=  4.22s draft=171/333 (51% accepted)
+  pp=1024   prompt=1059   prefill=  1344.2 tok/s  decode=  95.7 tok/s  wall=  3.66s draft=188/267 (70% accepted)
+  pp=2048   prompt=2083   prefill=  1938.1 tok/s  decode=  84.2 tok/s  wall=  4.43s draft=174/319 (55% accepted)
+  pp=2048   prompt=2083   prefill=  1834.7 tok/s  decode=  81.0 tok/s  wall=  4.53s draft=174/320 (54% accepted)
+  pp=4096   prompt=4131   prefill=  2008.0 tok/s  decode=  83.8 tok/s  wall= 41.07s draft=178/305 (58% accepted)
+  pp=4096   prompt=4132   prefill=  2069.7 tok/s  decode=  87.3 tok/s  wall=  5.41s draft=180/297 (61% accepted)
+  pp=8192   prompt=8228   prefill=  2451.1 tok/s  decode=  85.3 tok/s  wall=  6.82s draft=181/292 (62% accepted)
+  pp=8192   prompt=8228   prefill=  2257.4 tok/s  decode=  79.0 tok/s  wall=  7.46s draft=174/323 (54% accepted)
+  pp=16384  prompt=16420  prefill=  2280.2 tok/s  decode=  77.9 tok/s  wall= 10.97s draft=178/306 (58% accepted)
+  pp=16384  prompt=16420  prefill=  2323.0 tok/s  decode=  74.3 tok/s  wall= 11.42s draft=173/324 (53% accepted)
+
+best prefill: 2451.1 tok/s     best decode: 95.7 tok/s
+MTP draft acceptance: 2459/4405 = 55.8% across 14 run(s)
+Sweep SPEC_DRAFT_N_MAX in .env and re-run: raise it while decode improves, stop when acceptance stops paying for the extra drafts.
+{
+  "model": "qwen3.8-27b",
+  "rows": [
+    {
+      "requested": 256,
+      "status": 200,
+      "wall_s": 4.24,
+      "prompt_n": 291,
+      "prompt_tps": 860.1908973475968,
+      "predicted_n": 256,
+      "predicted_tps": 84.84953349393741,
+      "cache_n": 0,
+      "draft_n": 313,
+      "draft_accepted": 176,
+      "draft_acceptance": 0.562
+    },
+    {
+      "requested": 256,
+      "status": 200,
+      "wall_s": 3.71,
+      "prompt_n": 291,
+      "prompt_tps": 1106.6363957879366,
+      "predicted_n": 256,
+      "predicted_tps": 80.10094603929092,
+      "cache_n": 0,
+      "draft_n": 332,
+      "draft_accepted": 171,
+      "draft_acceptance": 0.515
+    },
+    {
+      "requested": 512,
+      "status": 200,
+      "wall_s": 3.84,
+      "prompt_n": 547,
+      "prompt_tps": 921.7257672061094,
+      "predicted_n": 256,
+      "predicted_tps": 82.91717582148159,
+      "cache_n": 0,
+      "draft_n": 332,
+      "draft_accepted": 172,
+      "draft_acceptance": 0.518
+    },
+    {
+      "requested": 512,
+      "status": 200,
+      "wall_s": 4.09,
+      "prompt_n": 547,
+      "prompt_tps": 962.6027934838654,
+      "predicted_n": 256,
+      "predicted_tps": 77.90622290467394,
+      "cache_n": 0,
+      "draft_n": 342,
+      "draft_accepted": 169,
+      "draft_acceptance": 0.494
+    },
+    {
+      "requested": 1024,
+      "status": 200,
+      "wall_s": 4.22,
+      "prompt_n": 1059,
+      "prompt_tps": 1152.8676357722093,
+      "predicted_n": 256,
+      "predicted_tps": 81.10202061708777,
+      "cache_n": 0,
+      "draft_n": 333,
+      "draft_accepted": 171,
+      "draft_acceptance": 0.514
+    },
+    {
+      "requested": 1024,
+      "status": 200,
+      "wall_s": 3.66,
+      "prompt_n": 1059,
+      "prompt_tps": 1344.2463969373016,
+      "predicted_n": 256,
+      "predicted_tps": 95.70685328627309,
+      "cache_n": 0,
+      "draft_n": 267,
+      "draft_accepted": 188,
+      "draft_acceptance": 0.704
+    },
+    {
+      "requested": 2048,
+      "status": 200,
+      "wall_s": 4.43,
+      "prompt_n": 2083,
+      "prompt_tps": 1938.1305553772188,
+      "predicted_n": 256,
+      "predicted_tps": 84.24190707820325,
+      "cache_n": 0,
+      "draft_n": 319,
+      "draft_accepted": 174,
+      "draft_acceptance": 0.545
+    },
+    {
+      "requested": 2048,
+      "status": 200,
+      "wall_s": 4.53,
+      "prompt_n": 2083,
+      "prompt_tps": 1834.7217793718435,
+      "predicted_n": 256,
+      "predicted_tps": 80.9820743796535,
+      "cache_n": 0,
+      "draft_n": 320,
+      "draft_accepted": 174,
+      "draft_acceptance": 0.544
+    },
+    {
+      "requested": 4096,
+      "status": 200,
+      "wall_s": 41.07,
+      "prompt_n": 4131,
+      "prompt_tps": 2007.9520930142126,
+      "predicted_n": 256,
+      "predicted_tps": 83.78764858343015,
+      "cache_n": 0,
+      "draft_n": 305,
+      "draft_accepted": 178,
+      "draft_acceptance": 0.584
+    },
+    {
+      "requested": 4096,
+      "status": 200,
+      "wall_s": 5.41,
+      "prompt_n": 4132,
+      "prompt_tps": 2069.721359003488,
+      "predicted_n": 256,
+      "predicted_tps": 87.27911965145853,
+      "cache_n": 0,
+      "draft_n": 297,
+      "draft_accepted": 180,
+      "draft_acceptance": 0.606
+    },
+    {
+      "requested": 8192,
+      "status": 200,
+      "wall_s": 6.82,
+      "prompt_n": 8228,
+      "prompt_tps": 2451.0731190143756,
+      "predicted_n": 256,
+      "predicted_tps": 85.25841826576352,
+      "cache_n": 0,
+      "draft_n": 292,
+      "draft_accepted": 181,
+      "draft_acceptance": 0.62
+    },
+    {
+      "requested": 8192,
+      "status": 200,
+      "wall_s": 7.46,
+      "prompt_n": 8228,
+      "prompt_tps": 2257.380313986567,
+      "predicted_n": 256,
+      "predicted_tps": 79.00612158019679,
+      "cache_n": 0,
+      "draft_n": 323,
+      "draft_accepted": 174,
+      "draft_acceptance": 0.539
+    },
+    {
+      "requested": 16384,
+      "status": 200,
+      "wall_s": 10.97,
+      "prompt_n": 16420,
+      "prompt_tps": 2280.1657105569866,
+      "predicted_n": 256,
+      "predicted_tps": 77.94770717583536,
+      "cache_n": 0,
+      "draft_n": 306,
+      "draft_accepted": 178,
+      "draft_acceptance": 0.582
+    },
+    {
+      "requested": 16384,
+      "status": 200,
+      "wall_s": 11.42,
+      "prompt_n": 16420,
+      "prompt_tps": 2322.9513535506494,
+      "predicted_n": 256,
+      "predicted_tps": 74.34558393062478,
+      "cache_n": 0,
+      "draft_n": 324,
+      "draft_accepted": 173,
+      "draft_acceptance": 0.534
+    }
+  ]
+}

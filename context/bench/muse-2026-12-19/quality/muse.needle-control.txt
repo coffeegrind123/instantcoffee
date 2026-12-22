@@ -1,0 +1,18 @@
+  calibrating: 366 words -> 1011 tokens (+1.1%)
+  calibrating: 361 words -> 996 tokens (-0.4%)
+ctx-needle — muse-glimmer-1.5-30b via http://host.docker.internal:18080
+  target ~1000 tokens, alpha=6LMGLQ98 omega=B4TAO6P7
+
+  prompt_tokens = 1165
+  finish_reason = stop
+  answer        = 'ALPHA=6LMGLQ98 OMEGA=B4TAO6P7'
+  [PASS] alpha needle (start of document) 6LMGLQ98
+  [PASS] omega needle (end of document)   B4TAO6P7
+
+  negative control — 270000 tokens, PAST the window
+  calibrating: 102261 words -> 274561 tokens (+1.7%)
+  calibrating: 100562 words -> 269998 tokens (-0.0%)
+  HTTP 400: {"error":{"code":400,"message":"request (270167 tokens) exceeds the available context size (262144 tokens), try increasing it","type":"exceed_context_size_error","n_prompt_tokens":270167,"n_ctx":262144}}
+  [PASS] refused cleanly, naming the limit
+
+ALL CHECKS PASSED

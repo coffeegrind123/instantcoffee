@@ -1,0 +1,21 @@
+model            Muse-Glimmer-1.5-30B-INT4-Q4_K.gguf
+chat template    17033 chars
+
+case                               llama                                         forge
+one leading system               · OK   750 chars                                     OK   accepted
+system + developer                 OK   784 chars                                     OK   accepted
+two leading system                 OK   784 chars                                     OK   accepted
+late system message                OK   820 chars                                     OK   accepted
+reasoning_effort=medium          · OK   749 chars                                     OK   accepted
+reasoning_effort=high (kwargs)     OK   750 chars                                     OK   accepted
+reasoning_effort=high (top level)  OK   750 chars                                     OK   accepted
+reasoning_effort=xhigh (kwargs)    OK   750 chars                                     OK   accepted
+reasoning_effort=low (kwargs)      OK   748 chars                                     OK   accepted
+reasoning_effort=none (top level)  OK   750 chars                                     OK   accepted
+tool args as object              · OK   3214 chars                                    OK   accepted
+tool args as JSON string           OK   3214 chars                                    OK   accepted
+two tool calls in one turn         OK   3475 chars                                    OK   accepted
+reasoning_content replayed         OK   889 chars                                     OK   accepted
+ends on a tool result              OK   3183 chars                                    OK   accepted
+
+· = control, ???? = did not answer (not a refusal). 0 non-control shape(s) refused by this template.

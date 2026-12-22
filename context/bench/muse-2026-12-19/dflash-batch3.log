@@ -1,0 +1,184 @@
+=== n9-r1 07:35:35 load 30.89
+healthy after 40s (attempt 1)
+dedicated 21,720 MiB
+
+
+t07 s1 prompt   2666 cache  23087 pp  1467.8 tg   89.0 n  1024 draft 746/2490 length
+
+n9-r1: decode first half 108.7 tok/s, second half 120.3 tok/s (+10.7%), 16 turns, deepest prompt 2852 tokens
+0.02.392.496 I common_memory_breakdown_print: | memory breakdown [MiB] | total    free     self   model   context   compute    unaccounted |
+0.33.524.083 I common_speculative_impl_draft_dflash: adding speculative implementation 'draft-dflash2'
+0.33.524.201 I common_speculative_impl_draft_dflash: - n_max=9, n_min=0, p_min=0.00
+0.33.524.287 I common_speculative_impl_draft_dflash: - block_size=16, mask_token_id=201818, n_extract=5
+grep: <repo>/context/bench/muse-2026-12-19/dflash-t1-b3/n9-r1.llama.log: Cannot allocate memory
+holes-warnings: 0
+=== n5-r1 07:41:16 load 34.70
+healthy after 45s (attempt 1)
+dedicated 20,911 MiB
+
+
+t07 s1 prompt   2666 cache  23097 pp  1588.6 tg  109.8 n   456 draft 354/510 stop
+
+n5-r1: decode first half 100.4 tok/s, second half 113.4 tok/s (+12.9%), 16 turns, deepest prompt 2852 tokens
+0.04.019.261 I common_memory_breakdown_print: | memory breakdown [MiB] | total    free     self   model   context   compute    unaccounted |
+0.38.281.890 I common_speculative_impl_draft_dflash: adding speculative implementation 'draft-dflash2'
+0.38.281.895 I common_speculative_impl_draft_dflash: - n_max=5, n_min=0, p_min=0.00
+0.38.281.896 I common_speculative_impl_draft_dflash: - block_size=16, mask_token_id=201818, n_extract=5
+holes-warnings: 0
+=== n6-r1 07:46:15 load 20.81
+healthy after 35s (attempt 1)
+dedicated 21,037 MiB
+
+
+t07 s1 prompt   2666 cache  23456 pp  2185.6 tg  113.3 n  1024 draft 757/1593 length
+
+n6-r1: decode first half 128.9 tok/s, second half 140.5 tok/s (+8.9%), 16 turns, deepest prompt 3664 tokens
+0.01.742.846 I common_memory_breakdown_print: | memory breakdown [MiB] | total    free     self   model   context   compute    unaccounted |
+0.30.008.807 I common_speculative_impl_draft_dflash: adding speculative implementation 'draft-dflash2'
+0.30.008.811 I common_speculative_impl_draft_dflash: - n_max=6, n_min=0, p_min=0.00
+0.30.008.811 I common_speculative_impl_draft_dflash: - block_size=16, mask_token_id=201818, n_extract=5
+holes-warnings: 0
+=== n7-r1 07:50:23 load 10.12
+healthy after 35s (attempt 1)
+dedicated 20,958 MiB
+
+
+t07 s1 prompt   2666 cache  23230 pp  2097.8 tg  109.7 n   942 draft 686/1785 stop
+
+n7-r1: decode first half 130.4 tok/s, second half 133.9 tok/s (+2.7%), 16 turns, deepest prompt 2852 tokens
+0.02.931.762 I common_memory_breakdown_print: | memory breakdown [MiB] | total    free     self   model   context   compute    unaccounted |
+0.28.852.684 I common_speculative_impl_draft_dflash: adding speculative implementation 'draft-dflash2'
+0.28.852.713 I common_speculative_impl_draft_dflash: - n_max=7, n_min=0, p_min=0.00
+0.28.852.714 I common_speculative_impl_draft_dflash: - block_size=16, mask_token_id=201818, n_extract=5
+holes-warnings: 0
+=== n6p75-r1 07:55:56 load 29.44
+healthy after 30s (attempt 1)
+dedicated 20,931 MiB
+
+
+t07 s1 prompt   2666 cache  23162 pp  1977.1 tg   51.0 n  1024 draft 530/677 length
+
+n6p75-r1: decode first half 77.6 tok/s, second half 111.9 tok/s (+44.2%), 16 turns, deepest prompt 2852 tokens
+0.01.262.813 I common_memory_breakdown_print: | memory breakdown [MiB] | total    free     self   model   context   compute    unaccounted |
+0.23.235.852 I common_speculative_impl_draft_dflash: adding speculative implementation 'draft-dflash2'
+0.23.235.861 I common_speculative_impl_draft_dflash: - n_max=6, n_min=0, p_min=0.75
+0.23.235.862 I common_speculative_impl_draft_dflash: - block_size=16, mask_token_id=201818, n_extract=5
+holes-warnings: 0
+=== n6ngram-r1 08:01:08 load 16.79
+healthy after 30s (attempt 1)
+dedicated 20,920 MiB
+
+
+t07 s1 prompt   2666 cache  23026 pp  1993.0 tg   96.1 n  1024 draft 708/2102 length
+
+n6ngram-r1: decode first half 126.7 tok/s, second half 146.2 tok/s (+15.3%), 16 turns, deepest prompt 2852 tokens
+0.01.450.000 I common_memory_breakdown_print: | memory breakdown [MiB] | total    free     self   model   context   compute    unaccounted |
+0.24.602.793 I common_speculative_impl_draft_dflash: adding speculative implementation 'draft-dflash2'
+0.24.602.793 I common_speculative_impl_draft_dflash: - n_max=6, n_min=0, p_min=0.00
+0.24.602.795 I common_speculative_impl_draft_dflash: - block_size=16, mask_token_id=201818, n_extract=5
+holes-warnings: 0
+=== n6kq4-r1 08:05:00 load 12.81
+healthy after 25s (attempt 1)
+dedicated 20,886 MiB
+
+
+t07 s1 prompt   2666 cache  23356 pp  2191.3 tg  100.6 n  1024 draft 723/1800 length
+
+n6kq4-r1: decode first half 120.6 tok/s, second half 133.0 tok/s (+10.3%), 16 turns, deepest prompt 2852 tokens
+0.01.125.308 I common_memory_breakdown_print: | memory breakdown [MiB] | total    free     self   model   context   compute    unaccounted |
+0.20.153.295 I common_speculative_impl_draft_dflash: adding speculative implementation 'draft-dflash2'
+0.20.153.307 I common_speculative_impl_draft_dflash: - n_max=6, n_min=0, p_min=0.00
+0.20.153.307 I common_speculative_impl_draft_dflash: - block_size=16, mask_token_id=201818, n_extract=5
+holes-warnings: 0
+=== n6kq4-r2 08:08:59 load 18.70
+healthy after 30s (attempt 1)
+dedicated 20,886 MiB
+
+
+t07 s1 prompt   2666 cache  23356 pp  2420.4 tg  104.4 n  1024 draft 723/1800 length
+
+n6kq4-r2: decode first half 122.7 tok/s, second half 133.8 tok/s (+9.0%), 16 turns, deepest prompt 2852 tokens
+0.01.608.950 I common_memory_breakdown_print: | memory breakdown [MiB] | total    free     self   model   context   compute    unaccounted |
+0.21.701.766 I common_speculative_impl_draft_dflash: adding speculative implementation 'draft-dflash2'
+0.21.701.791 I common_speculative_impl_draft_dflash: - n_max=6, n_min=0, p_min=0.00
+0.21.701.792 I common_speculative_impl_draft_dflash: - block_size=16, mask_token_id=201818, n_extract=5
+holes-warnings: 0
+=== n6ngram-r2 08:12:48 load 9.01
+healthy after 30s (attempt 1)
+dedicated 20,920 MiB
+
+
+t07 s1 prompt   2666 cache  23026 pp  2052.9 tg   86.9 n  1024 draft 708/2102 length
+
+n6ngram-r2: decode first half 129.5 tok/s, second half 156.1 tok/s (+20.5%), 16 turns, deepest prompt 2852 tokens
+0.01.098.096 I common_memory_breakdown_print: | memory breakdown [MiB] | total    free     self   model   context   compute    unaccounted |
+0.22.395.828 I common_speculative_impl_draft_dflash: adding speculative implementation 'draft-dflash2'
+0.22.395.829 I common_speculative_impl_draft_dflash: - n_max=6, n_min=0, p_min=0.00
+0.22.395.830 I common_speculative_impl_draft_dflash: - block_size=16, mask_token_id=201818, n_extract=5
+holes-warnings: 0
+=== n6p75-r2 08:16:34 load 6.58
+healthy after 30s (attempt 1)
+dedicated 21,069 MiB
+
+
+t07 s1 prompt   2666 cache  23162 pp  2251.4 tg   54.4 n  1024 draft 530/677 length
+
+n6p75-r2: decode first half 84.2 tok/s, second half 120.3 tok/s (+42.8%), 16 turns, deepest prompt 2852 tokens
+0.01.503.632 I common_memory_breakdown_print: | memory breakdown [MiB] | total    free     self   model   context   compute    unaccounted |
+0.22.334.506 I common_speculative_impl_draft_dflash: adding speculative implementation 'draft-dflash2'
+0.22.334.532 I common_speculative_impl_draft_dflash: - n_max=6, n_min=0, p_min=0.75
+0.22.334.533 I common_speculative_impl_draft_dflash: - block_size=16, mask_token_id=201818, n_extract=5
+holes-warnings: 0
+=== n7-r2 08:21:12 load 6.51
+healthy after 25s (attempt 1)
+dedicated 21,069 MiB
+
+
+t07 s1 prompt   2666 cache  23230 pp  2035.6 tg  115.2 n   942 draft 686/1785 stop
+
+n7-r2: decode first half 134.9 tok/s, second half 141.1 tok/s (+4.6%), 16 turns, deepest prompt 2852 tokens
+0.01.037.468 I common_memory_breakdown_print: | memory breakdown [MiB] | total    free     self   model   context   compute    unaccounted |
+0.19.741.968 I common_speculative_impl_draft_dflash: adding speculative implementation 'draft-dflash2'
+0.19.741.982 I common_speculative_impl_draft_dflash: - n_max=7, n_min=0, p_min=0.00
+0.19.741.982 I common_speculative_impl_draft_dflash: - block_size=16, mask_token_id=201818, n_extract=5
+holes-warnings: 0
+=== n6-r2 08:25:30 load 13.43
+healthy after 30s (attempt 1)
+dedicated 20,654 MiB
+
+
+t07 s1 prompt   2666 cache  23456 pp  2158.2 tg  123.1 n  1024 draft 757/1593 length
+
+n6-r2: decode first half 136.8 tok/s, second half 147.1 tok/s (+7.5%), 16 turns, deepest prompt 3664 tokens
+0.01.542.740 I common_memory_breakdown_print: | memory breakdown [MiB] | total    free     self   model   context   compute    unaccounted |
+0.24.545.780 I common_speculative_impl_draft_dflash: adding speculative implementation 'draft-dflash2'
+0.24.545.785 I common_speculative_impl_draft_dflash: - n_max=6, n_min=0, p_min=0.00
+0.24.545.785 I common_speculative_impl_draft_dflash: - block_size=16, mask_token_id=201818, n_extract=5
+holes-warnings: 0
+=== n5-r2 08:29:13 load 9.67
+healthy after 30s (attempt 1)
+dedicated 20,756 MiB
+
+
+t07 s1 prompt   2666 cache  23097 pp  1946.8 tg  139.3 n   456 draft 354/510 stop
+
+n5-r2: decode first half 119.7 tok/s, second half 134.6 tok/s (+12.5%), 16 turns, deepest prompt 2852 tokens
+0.01.478.627 I common_memory_breakdown_print: | memory breakdown [MiB] | total    free     self   model   context   compute    unaccounted |
+0.20.856.964 I common_speculative_impl_draft_dflash: adding speculative implementation 'draft-dflash2'
+0.20.856.978 I common_speculative_impl_draft_dflash: - n_max=5, n_min=0, p_min=0.00
+0.20.856.978 I common_speculative_impl_draft_dflash: - block_size=16, mask_token_id=201818, n_extract=5
+holes-warnings: 0
+=== n9-r2 08:33:19 load 13.99
+healthy after 30s (attempt 1)
+dedicated 20,669 MiB
+
+
+t07 s1 prompt   2666 cache  23087 pp  2032.5 tg  100.8 n  1024 draft 746/2490 length
+
+n9-r2: decode first half 125.1 tok/s, second half 138.4 tok/s (+10.7%), 16 turns, deepest prompt 2852 tokens
+0.01.327.500 I common_memory_breakdown_print: | memory breakdown [MiB] | total    free     self   model   context   compute    unaccounted |
+0.21.816.515 I common_speculative_impl_draft_dflash: adding speculative implementation 'draft-dflash2'
+0.21.816.542 I common_speculative_impl_draft_dflash: - n_max=9, n_min=0, p_min=0.00
+0.21.816.542 I common_speculative_impl_draft_dflash: - block_size=16, mask_token_id=201818, n_extract=5
+holes-warnings: 0
+BATCH3 DONE 08:37:56

@@ -1,0 +1,20 @@
+
+bench — muse-glimmer-1.5-30b via http://host.docker.internal:18080
+prefill and decode rates come from llama's own timings block; each prompt carries a unique nonce
+
+  pp=256    prompt=272    prefill=   368.0 tok/s  decode= 135.8 tok/s  wall=  2.78s draft=193/362 (53% accepted)  CACHED (excluded)
+  pp=256    prompt=272    prefill=   419.8 tok/s  decode= 156.4 tok/s  wall=  2.82s draft=202/308 (66% accepted)  CACHED (excluded)
+  pp=512    prompt=528    prefill=   789.1 tok/s  decode= 137.3 tok/s  wall=  2.68s draft=194/363 (53% accepted)  CACHED (excluded)
+  pp=512    prompt=528    prefill=  1537.3 tok/s  decode= 208.4 tok/s  wall=  1.62s draft=216/228 (95% accepted)  CACHED (excluded)
+  pp=1024   prompt=1040   prefill=  1811.2 tok/s  decode= 142.4 tok/s  wall=  2.44s draft=198/336 (59% accepted)  CACHED (excluded)
+  pp=1024   prompt=1040   prefill=  1735.9 tok/s  decode= 117.9 tok/s  wall=  2.83s draft=185/420 (44% accepted)  CACHED (excluded)
+  pp=2048   prompt=2064   prefill=  2229.0 tok/s  decode= 107.1 tok/s  wall=  3.39s draft=181/441 (41% accepted)  CACHED (excluded)
+  pp=2048   prompt=2064   prefill=  2104.8 tok/s  decode= 112.1 tok/s  wall=  3.43s draft=185/414 (45% accepted)  CACHED (excluded)
+  pp=4096   prompt=4112   prefill=  2502.7 tok/s  decode= 115.3 tok/s  wall=  4.00s draft=186/411 (45% accepted)  CACHED (excluded)
+  pp=4096   prompt=4112   prefill=  2016.5 tok/s  decode=  97.3 tok/s  wall=  4.86s draft=179/455 (39% accepted)  CACHED (excluded)
+  pp=8192   prompt=8208   prefill=  2890.8 tok/s  decode=  94.4 tok/s  wall=  5.70s draft=178/449 (40% accepted)  CACHED (excluded)
+  pp=8192   prompt=8208   prefill=  2807.6 tok/s  decode=  94.5 tok/s  wall=  5.84s draft=175/477 (37% accepted)  CACHED (excluded)
+  pp=16384  prompt=16400  prefill=  2365.1 tok/s  decode= 100.5 tok/s  wall=  9.99s draft=180/443 (41% accepted)  CACHED (excluded)
+  pp=16384  prompt=16400  prefill=  2973.7 tok/s  decode= 103.2 tok/s  wall=  8.31s draft=185/413 (45% accepted)  CACHED (excluded)
+
+no usable rows — every run errored or hit the prompt cache

@@ -1,0 +1,563 @@
+ Container instantcoffee-llama Recreate 
+ Container instantcoffee-llama Recreated 
+ Container instantcoffee-llama Starting 
+ Container instantcoffee-llama Started 
+ Container instantcoffee-llama Waiting 
+ Container instantcoffee-llama Healthy 
+
+===== llama startup log (gsq-200k) =====
+instantcoffee-llama  | 2.44.283.619 D llama_graph_n_input_tensors: input tensor '                       rs_s_copy' [i32, ne = {     1,     1,     1,     1 }] is used by node 'node_5683' (GET_ROWS)
+instantcoffee-llama  | 2.44.283.620 D llama_graph_n_input_tensors: input tensor '                       rs_s_copy' [i32, ne = {     1,     1,     1,     1 }] is used by node 'node_5691' (GET_ROWS)
+instantcoffee-llama  | 2.44.283.621 D llama_graph_n_input_tensors: input tensor '                       rs_s_copy' [i32, ne = {     1,     1,     1,     1 }] is used by node 'node_5699' (GET_ROWS)
+instantcoffee-llama  | 2.44.283.622 D llama_graph_n_input_tensors: input tensor '                       rs_s_copy' [i32, ne = {     1,     1,     1,     1 }] is used by node 'node_5800' (GET_ROWS)
+instantcoffee-llama  | 2.44.283.623 D llama_graph_n_input_tensors: input tensor '                       rs_s_copy' [i32, ne = {     1,     1,     1,     1 }] is used by node 'node_5808' (GET_ROWS)
+instantcoffee-llama  | 2.44.283.624 D llama_graph_n_input_tensors: input tensor '                       rs_s_copy' [i32, ne = {     1,     1,     1,     1 }] is used by node 'node_5816' (GET_ROWS)
+instantcoffee-llama  | 2.44.283.625 D llama_graph_n_input_tensors: input tensor '                       rs_s_copy' [i32, ne = {     1,     1,     1,     1 }] is used by node 'node_5917' (GET_ROWS)
+instantcoffee-llama  | 2.44.283.626 D llama_graph_n_input_tensors: input tensor '                       rs_s_copy' [i32, ne = {     1,     1,     1,     1 }] is used by node 'node_5925' (GET_ROWS)
+instantcoffee-llama  | 2.44.283.627 D llama_graph_n_input_tensors: input tensor '                       rs_s_copy' [i32, ne = {     1,     1,     1,     1 }] is used by node 'node_5933' (GET_ROWS)
+instantcoffee-llama  | 2.44.283.628 D llama_graph_n_input_tensors: input tensor '                       rs_s_copy' [i32, ne = {     1,     1,     1,     1 }] is used by node 'node_6086' (GET_ROWS)
+instantcoffee-llama  | 2.44.283.629 D llama_graph_n_input_tensors: input tensor '                       rs_s_copy' [i32, ne = {     1,     1,     1,     1 }] is used by node 'node_6094' (GET_ROWS)
+instantcoffee-llama  | 2.44.283.631 D llama_graph_n_input_tensors: input tensor '                       rs_s_copy' [i32, ne = {     1,     1,     1,     1 }] is used by node 'node_6102' (GET_ROWS)
+instantcoffee-llama  | 2.44.283.632 D llama_graph_n_input_tensors: input tensor '                       rs_s_copy' [i32, ne = {     1,     1,     1,     1 }] is used by node 'node_6203' (GET_ROWS)
+instantcoffee-llama  | 2.44.283.633 D llama_graph_n_input_tensors: input tensor '                       rs_s_copy' [i32, ne = {     1,     1,     1,     1 }] is used by node 'node_6211' (GET_ROWS)
+instantcoffee-llama  | 2.44.283.634 D llama_graph_n_input_tensors: input tensor '                       rs_s_copy' [i32, ne = {     1,     1,     1,     1 }] is used by node 'node_6219' (GET_ROWS)
+instantcoffee-llama  | 2.44.283.635 D llama_graph_n_input_tensors: input tensor '                       rs_s_copy' [i32, ne = {     1,     1,     1,     1 }] is used by node 'node_6320' (GET_ROWS)
+instantcoffee-llama  | 2.44.283.636 D llama_graph_n_input_tensors: input tensor '                       rs_s_copy' [i32, ne = {     1,     1,     1,     1 }] is used by node 'node_6328' (GET_ROWS)
+instantcoffee-llama  | 2.44.283.637 D llama_graph_n_input_tensors: input tensor '                       rs_s_copy' [i32, ne = {     1,     1,     1,     1 }] is used by node 'node_6336' (GET_ROWS)
+instantcoffee-llama  | 2.44.283.639 D llama_graph_n_input_tensors: input tensor '                attn_inp_kq_mask' [f16, ne = { 204800,   512,     1,     1 }] is used by node 'node_389' (FLASH_ATTN_EXT)
+instantcoffee-llama  | 2.44.283.640 D llama_graph_n_input_tensors: input tensor '                attn_inp_kq_mask' [f16, ne = { 204800,   512,     1,     1 }] is used by node 'node_792' (FLASH_ATTN_EXT)
+instantcoffee-llama  | 2.44.283.641 D llama_graph_n_input_tensors: input tensor '                attn_inp_kq_mask' [f16, ne = { 204800,   512,     1,     1 }] is used by node 'node_1195' (FLASH_ATTN_EXT)
+instantcoffee-llama  | 2.44.283.642 D llama_graph_n_input_tensors: input tensor '                attn_inp_kq_mask' [f16, ne = { 204800,   512,     1,     1 }] is used by node 'node_1598' (FLASH_ATTN_EXT)
+instantcoffee-llama  | 2.44.283.643 D llama_graph_n_input_tensors: input tensor '                attn_inp_kq_mask' [f16, ne = { 204800,   512,     1,     1 }] is used by node 'node_2001' (FLASH_ATTN_EXT)
+instantcoffee-llama  | 2.44.283.644 D llama_graph_n_input_tensors: input tensor '                attn_inp_kq_mask' [f16, ne = { 204800,   512,     1,     1 }] is used by node 'node_2404' (FLASH_ATTN_EXT)
+instantcoffee-llama  | 2.44.283.645 D llama_graph_n_input_tensors: input tensor '                attn_inp_kq_mask' [f16, ne = { 204800,   512,     1,     1 }] is used by node 'node_2807' (FLASH_ATTN_EXT)
+instantcoffee-llama  | 2.44.283.647 D llama_graph_n_input_tensors: input tensor '                attn_inp_kq_mask' [f16, ne = { 204800,   512,     1,     1 }] is used by node 'node_3210' (FLASH_ATTN_EXT)
+instantcoffee-llama  | 2.44.283.648 D llama_graph_n_input_tensors: input tensor '                attn_inp_kq_mask' [f16, ne = { 204800,   512,     1,     1 }] is used by node 'node_3613' (FLASH_ATTN_EXT)
+instantcoffee-llama  | 2.44.283.649 D llama_graph_n_input_tensors: input tensor '                attn_inp_kq_mask' [f16, ne = { 204800,   512,     1,     1 }] is used by node 'node_4016' (FLASH_ATTN_EXT)
+instantcoffee-llama  | 2.44.283.650 D llama_graph_n_input_tensors: input tensor '                attn_inp_kq_mask' [f16, ne = { 204800,   512,     1,     1 }] is used by node 'node_4419' (FLASH_ATTN_EXT)
+instantcoffee-llama  | 2.44.283.651 D llama_graph_n_input_tensors: input tensor '                attn_inp_kq_mask' [f16, ne = { 204800,   512,     1,     1 }] is used by node 'node_4822' (FLASH_ATTN_EXT)
+instantcoffee-llama  | 2.44.283.652 D llama_graph_n_input_tensors: input tensor '                attn_inp_kq_mask' [f16, ne = { 204800,   512,     1,     1 }] is used by node 'node_5225' (FLASH_ATTN_EXT)
+instantcoffee-llama  | 2.44.283.653 D llama_graph_n_input_tensors: input tensor '                attn_inp_kq_mask' [f16, ne = { 204800,   512,     1,     1 }] is used by node 'node_5628' (FLASH_ATTN_EXT)
+instantcoffee-llama  | 2.44.283.654 D llama_graph_n_input_tensors: input tensor '                attn_inp_kq_mask' [f16, ne = { 204800,   512,     1,     1 }] is used by node 'node_6031' (FLASH_ATTN_EXT)
+instantcoffee-llama  | 2.44.283.655 D llama_graph_n_input_tensors: input tensor '                attn_inp_kq_mask' [f16, ne = { 204800,   512,     1,     1 }] is used by node 'node_6434' (FLASH_ATTN_EXT)
+instantcoffee-llama  | 2.44.283.656 D llama_graph_n_input_tensors: input tensor '                 inp_mixed_slots' [i64, ne = {   512,     1,     1,     1 }] is used by node ' (view)' (SET_ROWS)
+instantcoffee-llama  | 2.44.283.658 D llama_graph_n_input_tensors: input tensor '                         inp_pos' [i32, ne = {  2048,     1,     1,     1 }] is used by node 'Qcur-3' (ROPE)
+instantcoffee-llama  | 2.44.283.659 D llama_graph_n_input_tensors: input tensor '                         inp_pos' [i32, ne = {  2048,     1,     1,     1 }] is used by node 'Kcur-3' (ROPE)
+instantcoffee-llama  | 2.44.283.661 D llama_graph_n_input_tensors: input tensor '                         inp_pos' [i32, ne = {  2048,     1,     1,     1 }] is used by node 'Qcur-7' (ROPE)
+instantcoffee-llama  | 2.44.283.662 D llama_graph_n_input_tensors: input tensor '                         inp_pos' [i32, ne = {  2048,     1,     1,     1 }] is used by node 'Kcur-7' (ROPE)
+instantcoffee-llama  | 2.44.283.663 D llama_graph_n_input_tensors: input tensor '                         inp_pos' [i32, ne = {  2048,     1,     1,     1 }] is used by node 'Qcur-11' (ROPE)
+instantcoffee-llama  | 2.44.283.664 D llama_graph_n_input_tensors: input tensor '                         inp_pos' [i32, ne = {  2048,     1,     1,     1 }] is used by node 'Kcur-11' (ROPE)
+instantcoffee-llama  | 2.44.283.665 D llama_graph_n_input_tensors: input tensor '                         inp_pos' [i32, ne = {  2048,     1,     1,     1 }] is used by node 'Qcur-15' (ROPE)
+instantcoffee-llama  | 2.44.283.666 D llama_graph_n_input_tensors: input tensor '                         inp_pos' [i32, ne = {  2048,     1,     1,     1 }] is used by node 'Kcur-15' (ROPE)
+instantcoffee-llama  | 2.44.283.667 D llama_graph_n_input_tensors: input tensor '                         inp_pos' [i32, ne = {  2048,     1,     1,     1 }] is used by node 'Qcur-19' (ROPE)
+instantcoffee-llama  | 2.44.283.669 D llama_graph_n_input_tensors: input tensor '                         inp_pos' [i32, ne = {  2048,     1,     1,     1 }] is used by node 'Kcur-19' (ROPE)
+instantcoffee-llama  | 2.44.283.670 D llama_graph_n_input_tensors: input tensor '                         inp_pos' [i32, ne = {  2048,     1,     1,     1 }] is used by node 'Qcur-23' (ROPE)
+instantcoffee-llama  | 2.44.283.671 D llama_graph_n_input_tensors: input tensor '                         inp_pos' [i32, ne = {  2048,     1,     1,     1 }] is used by node 'Kcur-23' (ROPE)
+instantcoffee-llama  | 2.44.283.673 D llama_graph_n_input_tensors: input tensor '                         inp_pos' [i32, ne = {  2048,     1,     1,     1 }] is used by node 'Qcur-27' (ROPE)
+instantcoffee-llama  | 2.44.283.674 D llama_graph_n_input_tensors: input tensor '                         inp_pos' [i32, ne = {  2048,     1,     1,     1 }] is used by node 'Kcur-27' (ROPE)
+instantcoffee-llama  | 2.44.283.676 D llama_graph_n_input_tensors: input tensor '                         inp_pos' [i32, ne = {  2048,     1,     1,     1 }] is used by node 'Qcur-31' (ROPE)
+instantcoffee-llama  | 2.44.283.677 D llama_graph_n_input_tensors: input tensor '                         inp_pos' [i32, ne = {  2048,     1,     1,     1 }] is used by node 'Kcur-31' (ROPE)
+instantcoffee-llama  | 2.44.283.678 D llama_graph_n_input_tensors: input tensor '                         inp_pos' [i32, ne = {  2048,     1,     1,     1 }] is used by node 'Qcur-35' (ROPE)
+instantcoffee-llama  | 2.44.283.680 D llama_graph_n_input_tensors: input tensor '                         inp_pos' [i32, ne = {  2048,     1,     1,     1 }] is used by node 'Kcur-35' (ROPE)
+instantcoffee-llama  | 2.44.283.681 D llama_graph_n_input_tensors: input tensor '                         inp_pos' [i32, ne = {  2048,     1,     1,     1 }] is used by node 'Qcur-39' (ROPE)
+instantcoffee-llama  | 2.44.283.682 D llama_graph_n_input_tensors: input tensor '                         inp_pos' [i32, ne = {  2048,     1,     1,     1 }] is used by node 'Kcur-39' (ROPE)
+instantcoffee-llama  | 2.44.283.683 D llama_graph_n_input_tensors: input tensor '                         inp_pos' [i32, ne = {  2048,     1,     1,     1 }] is used by node 'Qcur-43' (ROPE)
+instantcoffee-llama  | 2.44.283.684 D llama_graph_n_input_tensors: input tensor '                         inp_pos' [i32, ne = {  2048,     1,     1,     1 }] is used by node 'Kcur-43' (ROPE)
+instantcoffee-llama  | 2.44.283.685 D llama_graph_n_input_tensors: input tensor '                         inp_pos' [i32, ne = {  2048,     1,     1,     1 }] is used by node 'Qcur-47' (ROPE)
+instantcoffee-llama  | 2.44.283.686 D llama_graph_n_input_tensors: input tensor '                         inp_pos' [i32, ne = {  2048,     1,     1,     1 }] is used by node 'Kcur-47' (ROPE)
+instantcoffee-llama  | 2.44.283.687 D llama_graph_n_input_tensors: input tensor '                         inp_pos' [i32, ne = {  2048,     1,     1,     1 }] is used by node 'Qcur-51' (ROPE)
+instantcoffee-llama  | 2.44.283.688 D llama_graph_n_input_tensors: input tensor '                         inp_pos' [i32, ne = {  2048,     1,     1,     1 }] is used by node 'Kcur-51' (ROPE)
+instantcoffee-llama  | 2.44.283.689 D llama_graph_n_input_tensors: input tensor '                         inp_pos' [i32, ne = {  2048,     1,     1,     1 }] is used by node 'Qcur-55' (ROPE)
+instantcoffee-llama  | 2.44.283.690 D llama_graph_n_input_tensors: input tensor '                         inp_pos' [i32, ne = {  2048,     1,     1,     1 }] is used by node 'Kcur-55' (ROPE)
+instantcoffee-llama  | 2.44.283.691 D llama_graph_n_input_tensors: input tensor '                         inp_pos' [i32, ne = {  2048,     1,     1,     1 }] is used by node 'Qcur-59' (ROPE)
+instantcoffee-llama  | 2.44.283.692 D llama_graph_n_input_tensors: input tensor '                         inp_pos' [i32, ne = {  2048,     1,     1,     1 }] is used by node 'Kcur-59' (ROPE)
+instantcoffee-llama  | 2.44.283.693 D llama_graph_n_input_tensors: input tensor '                         inp_pos' [i32, ne = {  2048,     1,     1,     1 }] is used by node 'Qcur-63' (ROPE)
+instantcoffee-llama  | 2.44.283.694 D llama_graph_n_input_tensors: input tensor '                         inp_pos' [i32, ne = {  2048,     1,     1,     1 }] is used by node 'Kcur-63' (ROPE)
+instantcoffee-llama  | 2.44.283.696 D llama_graph_n_input_tensors: input tensor '                  inp_mixed_embd' [f32, ne = {  5120,   512,     1,     1 }] is used by node 'node_2' (DUP)
+instantcoffee-llama  | 2.44.283.697 D llama_graph_n_input_tensors: input tensor '                 attn_inp_k_idxs' [i64, ne = {   512,     1,     1,     1 }] is used by node 'cache_k_l3 (view)' (SET_ROWS)
+instantcoffee-llama  | 2.44.283.698 D llama_graph_n_input_tensors: input tensor '                 attn_inp_k_idxs' [i64, ne = {   512,     1,     1,     1 }] is used by node 'cache_k_l7 (view)' (SET_ROWS)
+instantcoffee-llama  | 2.44.283.699 D llama_graph_n_input_tensors: input tensor '                 attn_inp_k_idxs' [i64, ne = {   512,     1,     1,     1 }] is used by node 'cache_k_l11 (view)' (SET_ROWS)
+instantcoffee-llama  | 2.44.283.700 D llama_graph_n_input_tensors: input tensor '                 attn_inp_k_idxs' [i64, ne = {   512,     1,     1,     1 }] is used by node 'cache_k_l15 (view)' (SET_ROWS)
+instantcoffee-llama  | 2.44.283.701 D llama_graph_n_input_tensors: input tensor '                 attn_inp_k_idxs' [i64, ne = {   512,     1,     1,     1 }] is used by node 'cache_k_l19 (view)' (SET_ROWS)
+instantcoffee-llama  | 2.44.283.702 D llama_graph_n_input_tensors: input tensor '                 attn_inp_k_idxs' [i64, ne = {   512,     1,     1,     1 }] is used by node 'cache_k_l23 (view)' (SET_ROWS)
+instantcoffee-llama  | 2.44.283.704 D llama_graph_n_input_tensors: input tensor '                 attn_inp_k_idxs' [i64, ne = {   512,     1,     1,     1 }] is used by node 'cache_k_l27 (view)' (SET_ROWS)
+instantcoffee-llama  | 2.44.283.705 D llama_graph_n_input_tensors: input tensor '                 attn_inp_k_idxs' [i64, ne = {   512,     1,     1,     1 }] is used by node 'cache_k_l31 (view)' (SET_ROWS)
+instantcoffee-llama  | 2.44.283.706 D llama_graph_n_input_tensors: input tensor '                 attn_inp_k_idxs' [i64, ne = {   512,     1,     1,     1 }] is used by node 'cache_k_l35 (view)' (SET_ROWS)
+instantcoffee-llama  | 2.44.283.707 D llama_graph_n_input_tensors: input tensor '                 attn_inp_k_idxs' [i64, ne = {   512,     1,     1,     1 }] is used by node 'cache_k_l39 (view)' (SET_ROWS)
+instantcoffee-llama  | 2.44.283.708 D llama_graph_n_input_tensors: input tensor '                 attn_inp_k_idxs' [i64, ne = {   512,     1,     1,     1 }] is used by node 'cache_k_l43 (view)' (SET_ROWS)
+instantcoffee-llama  | 2.44.283.709 D llama_graph_n_input_tensors: input tensor '                 attn_inp_k_idxs' [i64, ne = {   512,     1,     1,     1 }] is used by node 'cache_k_l47 (view)' (SET_ROWS)
+instantcoffee-llama  | 2.44.283.710 D llama_graph_n_input_tensors: input tensor '                 attn_inp_k_idxs' [i64, ne = {   512,     1,     1,     1 }] is used by node 'cache_k_l51 (view)' (SET_ROWS)
+instantcoffee-llama  | 2.44.283.711 D llama_graph_n_input_tensors: input tensor '                 attn_inp_k_idxs' [i64, ne = {   512,     1,     1,     1 }] is used by node 'cache_k_l55 (view)' (SET_ROWS)
+instantcoffee-llama  | 2.44.283.712 D llama_graph_n_input_tensors: input tensor '                 attn_inp_k_idxs' [i64, ne = {   512,     1,     1,     1 }] is used by node 'cache_k_l59 (view)' (SET_ROWS)
+instantcoffee-llama  | 2.44.283.713 D llama_graph_n_input_tensors: input tensor '                 attn_inp_k_idxs' [i64, ne = {   512,     1,     1,     1 }] is used by node 'cache_k_l63 (view)' (SET_ROWS)
+instantcoffee-llama  | 2.44.283.715 D llama_graph_n_input_tensors: input tensor '                inp_mixed_tokens' [i32, ne = {   512,     1,     1,     1 }] is used by node 'node_1' (GET_ROWS)
+instantcoffee-llama  | 2.44.283.716 D llama_graph_n_input_tensors: input tensor '                     rs_rep_cols' [i32, ne = {     3,     1,     1,     1 }] is used by node 'node_19' (GET_ROWS)
+instantcoffee-llama  | 2.44.283.717 D llama_graph_n_input_tensors: input tensor '                     rs_rep_cols' [i32, ne = {     3,     1,     1,     1 }] is used by node 'node_136' (GET_ROWS)
+instantcoffee-llama  | 2.44.283.718 D llama_graph_n_input_tensors: input tensor '                     rs_rep_cols' [i32, ne = {     3,     1,     1,     1 }] is used by node 'node_253' (GET_ROWS)
+instantcoffee-llama  | 2.44.283.719 D llama_graph_n_input_tensors: input tensor '                     rs_rep_cols' [i32, ne = {     3,     1,     1,     1 }] is used by node 'node_422' (GET_ROWS)
+instantcoffee-llama  | 2.44.283.720 D llama_graph_n_input_tensors: input tensor '                     rs_rep_cols' [i32, ne = {     3,     1,     1,     1 }] is used by node 'node_539' (GET_ROWS)
+instantcoffee-llama  | 2.44.283.722 D llama_graph_n_input_tensors: input tensor '                     rs_rep_cols' [i32, ne = {     3,     1,     1,     1 }] is used by node 'node_656' (GET_ROWS)
+instantcoffee-llama  | 2.44.283.723 D llama_graph_n_input_tensors: input tensor '                     rs_rep_cols' [i32, ne = {     3,     1,     1,     1 }] is used by node 'node_825' (GET_ROWS)
+instantcoffee-llama  | 2.44.283.724 D llama_graph_n_input_tensors: input tensor '                     rs_rep_cols' [i32, ne = {     3,     1,     1,     1 }] is used by node 'node_942' (GET_ROWS)
+instantcoffee-llama  | 2.44.283.725 D llama_graph_n_input_tensors: input tensor '                     rs_rep_cols' [i32, ne = {     3,     1,     1,     1 }] is used by node 'node_1059' (GET_ROWS)
+instantcoffee-llama  | 2.44.283.726 D llama_graph_n_input_tensors: input tensor '                     rs_rep_cols' [i32, ne = {     3,     1,     1,     1 }] is used by node 'node_1228' (GET_ROWS)
+instantcoffee-llama  | 2.44.283.728 D llama_graph_n_input_tensors: input tensor '                     rs_rep_cols' [i32, ne = {     3,     1,     1,     1 }] is used by node 'node_1345' (GET_ROWS)
+instantcoffee-llama  | 2.44.283.729 D llama_graph_n_input_tensors: input tensor '                     rs_rep_cols' [i32, ne = {     3,     1,     1,     1 }] is used by node 'node_1462' (GET_ROWS)
+instantcoffee-llama  | 2.44.283.731 D llama_graph_n_input_tensors: input tensor '                     rs_rep_cols' [i32, ne = {     3,     1,     1,     1 }] is used by node 'node_1631' (GET_ROWS)
+instantcoffee-llama  | 2.44.283.732 D llama_graph_n_input_tensors: input tensor '                     rs_rep_cols' [i32, ne = {     3,     1,     1,     1 }] is used by node 'node_1748' (GET_ROWS)
+instantcoffee-llama  | 2.44.283.733 D llama_graph_n_input_tensors: input tensor '                     rs_rep_cols' [i32, ne = {     3,     1,     1,     1 }] is used by node 'node_1865' (GET_ROWS)
+instantcoffee-llama  | 2.44.283.734 D llama_graph_n_input_tensors: input tensor '                     rs_rep_cols' [i32, ne = {     3,     1,     1,     1 }] is used by node 'node_2034' (GET_ROWS)
+instantcoffee-llama  | 2.44.283.736 D llama_graph_n_input_tensors: input tensor '                     rs_rep_cols' [i32, ne = {     3,     1,     1,     1 }] is used by node 'node_2151' (GET_ROWS)
+instantcoffee-llama  | 2.44.283.737 D llama_graph_n_input_tensors: input tensor '                     rs_rep_cols' [i32, ne = {     3,     1,     1,     1 }] is used by node 'node_2268' (GET_ROWS)
+instantcoffee-llama  | 2.44.283.738 D llama_graph_n_input_tensors: input tensor '                     rs_rep_cols' [i32, ne = {     3,     1,     1,     1 }] is used by node 'node_2437' (GET_ROWS)
+instantcoffee-llama  | 2.44.283.739 D llama_graph_n_input_tensors: input tensor '                     rs_rep_cols' [i32, ne = {     3,     1,     1,     1 }] is used by node 'node_2554' (GET_ROWS)
+instantcoffee-llama  | 2.44.283.740 D llama_graph_n_input_tensors: input tensor '                     rs_rep_cols' [i32, ne = {     3,     1,     1,     1 }] is used by node 'node_2671' (GET_ROWS)
+instantcoffee-llama  | 2.44.283.741 D llama_graph_n_input_tensors: input tensor '                     rs_rep_cols' [i32, ne = {     3,     1,     1,     1 }] is used by node 'node_2840' (GET_ROWS)
+instantcoffee-llama  | 2.44.283.742 D llama_graph_n_input_tensors: input tensor '                     rs_rep_cols' [i32, ne = {     3,     1,     1,     1 }] is used by node 'node_2957' (GET_ROWS)
+instantcoffee-llama  | 2.44.283.743 D llama_graph_n_input_tensors: input tensor '                     rs_rep_cols' [i32, ne = {     3,     1,     1,     1 }] is used by node 'node_3074' (GET_ROWS)
+instantcoffee-llama  | 2.44.283.744 D llama_graph_n_input_tensors: input tensor '                     rs_rep_cols' [i32, ne = {     3,     1,     1,     1 }] is used by node 'node_3243' (GET_ROWS)
+instantcoffee-llama  | 2.44.283.745 D llama_graph_n_input_tensors: input tensor '                     rs_rep_cols' [i32, ne = {     3,     1,     1,     1 }] is used by node 'node_3360' (GET_ROWS)
+instantcoffee-llama  | 2.44.283.746 D llama_graph_n_input_tensors: input tensor '                     rs_rep_cols' [i32, ne = {     3,     1,     1,     1 }] is used by node 'node_3477' (GET_ROWS)
+instantcoffee-llama  | 2.44.283.747 D llama_graph_n_input_tensors: input tensor '                     rs_rep_cols' [i32, ne = {     3,     1,     1,     1 }] is used by node 'node_3646' (GET_ROWS)
+instantcoffee-llama  | 2.44.283.749 D llama_graph_n_input_tensors: input tensor '                     rs_rep_cols' [i32, ne = {     3,     1,     1,     1 }] is used by node 'node_3763' (GET_ROWS)
+instantcoffee-llama  | 2.44.283.750 D llama_graph_n_input_tensors: input tensor '                     rs_rep_cols' [i32, ne = {     3,     1,     1,     1 }] is used by node 'node_3880' (GET_ROWS)
+instantcoffee-llama  | 2.44.283.751 D llama_graph_n_input_tensors: input tensor '                     rs_rep_cols' [i32, ne = {     3,     1,     1,     1 }] is used by node 'node_4049' (GET_ROWS)
+instantcoffee-llama  | 2.44.283.752 D llama_graph_n_input_tensors: input tensor '                     rs_rep_cols' [i32, ne = {     3,     1,     1,     1 }] is used by node 'node_4166' (GET_ROWS)
+instantcoffee-llama  | 2.44.283.753 D llama_graph_n_input_tensors: input tensor '                     rs_rep_cols' [i32, ne = {     3,     1,     1,     1 }] is used by node 'node_4283' (GET_ROWS)
+instantcoffee-llama  | 2.44.283.754 D llama_graph_n_input_tensors: input tensor '                     rs_rep_cols' [i32, ne = {     3,     1,     1,     1 }] is used by node 'node_4452' (GET_ROWS)
+instantcoffee-llama  | 2.44.283.755 D llama_graph_n_input_tensors: input tensor '                     rs_rep_cols' [i32, ne = {     3,     1,     1,     1 }] is used by node 'node_4569' (GET_ROWS)
+instantcoffee-llama  | 2.44.283.756 D llama_graph_n_input_tensors: input tensor '                     rs_rep_cols' [i32, ne = {     3,     1,     1,     1 }] is used by node 'node_4686' (GET_ROWS)
+instantcoffee-llama  | 2.44.283.757 D llama_graph_n_input_tensors: input tensor '                     rs_rep_cols' [i32, ne = {     3,     1,     1,     1 }] is used by node 'node_4855' (GET_ROWS)
+instantcoffee-llama  | 2.44.283.758 D llama_graph_n_input_tensors: input tensor '                     rs_rep_cols' [i32, ne = {     3,     1,     1,     1 }] is used by node 'node_4972' (GET_ROWS)
+instantcoffee-llama  | 2.44.283.759 D llama_graph_n_input_tensors: input tensor '                     rs_rep_cols' [i32, ne = {     3,     1,     1,     1 }] is used by node 'node_5089' (GET_ROWS)
+instantcoffee-llama  | 2.44.283.760 D llama_graph_n_input_tensors: input tensor '                     rs_rep_cols' [i32, ne = {     3,     1,     1,     1 }] is used by node 'node_5258' (GET_ROWS)
+instantcoffee-llama  | 2.44.283.761 D llama_graph_n_input_tensors: input tensor '                     rs_rep_cols' [i32, ne = {     3,     1,     1,     1 }] is used by node 'node_5375' (GET_ROWS)
+instantcoffee-llama  | 2.44.283.763 D llama_graph_n_input_tensors: input tensor '                     rs_rep_cols' [i32, ne = {     3,     1,     1,     1 }] is used by node 'node_5492' (GET_ROWS)
+instantcoffee-llama  | 2.44.283.764 D llama_graph_n_input_tensors: input tensor '                     rs_rep_cols' [i32, ne = {     3,     1,     1,     1 }] is used by node 'node_5661' (GET_ROWS)
+instantcoffee-llama  | 2.44.283.765 D llama_graph_n_input_tensors: input tensor '                     rs_rep_cols' [i32, ne = {     3,     1,     1,     1 }] is used by node 'node_5778' (GET_ROWS)
+instantcoffee-llama  | 2.44.283.766 D llama_graph_n_input_tensors: input tensor '                     rs_rep_cols' [i32, ne = {     3,     1,     1,     1 }] is used by node 'node_5895' (GET_ROWS)
+instantcoffee-llama  | 2.44.283.767 D llama_graph_n_input_tensors: input tensor '                     rs_rep_cols' [i32, ne = {     3,     1,     1,     1 }] is used by node 'node_6064' (GET_ROWS)
+instantcoffee-llama  | 2.44.283.768 D llama_graph_n_input_tensors: input tensor '                     rs_rep_cols' [i32, ne = {     3,     1,     1,     1 }] is used by node 'node_6181' (GET_ROWS)
+instantcoffee-llama  | 2.44.283.769 D llama_graph_n_input_tensors: input tensor '                     rs_rep_cols' [i32, ne = {     3,     1,     1,     1 }] is used by node 'node_6298' (GET_ROWS)
+instantcoffee-llama  | 2.44.283.770 D llama_graph_n_input_tensors: input tensor '                      inp_tokens' [i32, ne = {   512,     1,     1,     1 }] is used by node 'model.input_embed' (GET_ROWS)
+instantcoffee-llama  | 2.44.288.476 I sched_reserve:      CUDA0 compute buffer size =  1090.80 MiB
+instantcoffee-llama  | 2.44.288.479 I sched_reserve:  CUDA_Host compute buffer size =   250.81 MiB
+instantcoffee-llama  | 2.44.288.483 I sched_reserve: graph: nodes = 6458, splits = 2, input objects = 4, input tensors = 12
+instantcoffee-llama  | 2.44.288.485 I sched_reserve: reserve took 544.19 ms, sched copies = 1
+instantcoffee-llama  | 2.44.289.190 I cmn          init: llama threadpool init, n_threads = 8
+instantcoffee-llama  | 2.44.289.308 D attach_threadpool: call
+instantcoffee-llama  | 2.44.289.866 D set_adapters_lora: adapters = (nil)
+instantcoffee-llama  | 2.44.289.884 D adapters_lora_are_same: adapters = (nil)
+instantcoffee-llama  | 2.44.289.885 I cmn  common_init_: warming up the model with an empty run - please wait ... (--no-warmup to disable)
+instantcoffee-llama  | 2.44.777.241 D srv        notify: notifying SSE clients about event 'status_change' for model 'qwen3.8-27b': {"model":"qwen3.8-27b","event":"status_change","data":{"progress":{"stages":["text_model","spec_model"],"current":"spec_model","value":0.0},"status":"loading"}}
+instantcoffee-llama  | 2.44.777.506 I common_speculative_init_result: creating MTP draft context against the target model '/models/Qwen3.8-27B-GSQ-RCO-IQ3_S-mtp.gguf'
+instantcoffee-llama  | 2.44.777.578 I llama_context: constructing llama_context
+instantcoffee-llama  | 2.44.777.591 I llama_context: n_seq_max             = 1
+instantcoffee-llama  | 2.44.777.591 I llama_context: n_ctx                 = 204800
+instantcoffee-llama  | 2.44.777.592 I llama_context: n_ctx_seq             = 204800
+instantcoffee-llama  | 2.44.777.592 I llama_context: n_batch               = 2048
+instantcoffee-llama  | 2.44.777.593 I llama_context: n_ubatch              = 512
+instantcoffee-llama  | 2.44.777.593 I llama_context: causal_attn           = 1
+instantcoffee-llama  | 2.44.777.595 I llama_context: flash_attn            = enabled
+instantcoffee-llama  | 2.44.777.595 I llama_context: kv_unified            = true
+instantcoffee-llama  | 2.44.777.600 I llama_context: freq_base             = 10000000.0
+instantcoffee-llama  | 2.44.777.600 I llama_context: freq_scale            = 1
+instantcoffee-llama  | 2.44.777.601 I llama_context: n_rs_seq              = 0
+instantcoffee-llama  | 2.44.777.602 I llama_context: rs_replay             = false
+instantcoffee-llama  | 2.44.777.602 I llama_context: n_outputs_max         = 1
+instantcoffee-llama  | 2.44.777.602 I llama_context: n_outputs_max_per_seq = 1
+instantcoffee-llama  | 2.44.777.603 I llama_context: n_ctx_seq (204800) < n_ctx_train (262144) -- the full capacity of the model will not be utilized
+instantcoffee-llama  | 2.44.777.686 D set_abort_callback: call
+instantcoffee-llama  | 2.44.777.843 I llama_context:  CUDA_Host  output buffer size =     0.95 MiB
+instantcoffee-llama  | 2.44.816.888 D llama_kv_cache: layer   0: filtered
+instantcoffee-llama  | 2.44.816.905 D llama_kv_cache: layer   1: filtered
+instantcoffee-llama  | 2.44.816.905 D llama_kv_cache: layer   2: filtered
+instantcoffee-llama  | 2.44.816.905 D llama_kv_cache: layer   3: filtered
+instantcoffee-llama  | 2.44.816.906 D llama_kv_cache: layer   4: filtered
+instantcoffee-llama  | 2.44.816.906 D llama_kv_cache: layer   5: filtered
+instantcoffee-llama  | 2.44.816.906 D llama_kv_cache: layer   6: filtered
+instantcoffee-llama  | 2.44.816.907 D llama_kv_cache: layer   7: filtered
+instantcoffee-llama  | 2.44.816.907 D llama_kv_cache: layer   8: filtered
+instantcoffee-llama  | 2.44.816.907 D llama_kv_cache: layer   9: filtered
+instantcoffee-llama  | 2.44.816.908 D llama_kv_cache: layer  10: filtered
+instantcoffee-llama  | 2.44.816.908 D llama_kv_cache: layer  11: filtered
+instantcoffee-llama  | 2.44.816.909 D llama_kv_cache: layer  12: filtered
+instantcoffee-llama  | 2.44.816.909 D llama_kv_cache: layer  13: filtered
+instantcoffee-llama  | 2.44.816.910 D llama_kv_cache: layer  14: filtered
+instantcoffee-llama  | 2.44.816.911 D llama_kv_cache: layer  15: filtered
+instantcoffee-llama  | 2.44.816.911 D llama_kv_cache: layer  16: filtered
+instantcoffee-llama  | 2.44.816.911 D llama_kv_cache: layer  17: filtered
+instantcoffee-llama  | 2.44.816.912 D llama_kv_cache: layer  18: filtered
+instantcoffee-llama  | 2.44.816.912 D llama_kv_cache: layer  19: filtered
+instantcoffee-llama  | 2.44.816.912 D llama_kv_cache: layer  20: filtered
+instantcoffee-llama  | 2.44.816.913 D llama_kv_cache: layer  21: filtered
+instantcoffee-llama  | 2.44.816.913 D llama_kv_cache: layer  22: filtered
+instantcoffee-llama  | 2.44.816.914 D llama_kv_cache: layer  23: filtered
+instantcoffee-llama  | 2.44.816.914 D llama_kv_cache: layer  24: filtered
+instantcoffee-llama  | 2.44.816.914 D llama_kv_cache: layer  25: filtered
+instantcoffee-llama  | 2.44.816.915 D llama_kv_cache: layer  26: filtered
+instantcoffee-llama  | 2.44.816.915 D llama_kv_cache: layer  27: filtered
+instantcoffee-llama  | 2.44.816.915 D llama_kv_cache: layer  28: filtered
+instantcoffee-llama  | 2.44.816.916 D llama_kv_cache: layer  29: filtered
+instantcoffee-llama  | 2.44.816.916 D llama_kv_cache: layer  30: filtered
+instantcoffee-llama  | 2.44.816.916 D llama_kv_cache: layer  31: filtered
+instantcoffee-llama  | 2.44.816.917 D llama_kv_cache: layer  32: filtered
+instantcoffee-llama  | 2.44.816.918 D llama_kv_cache: layer  33: filtered
+instantcoffee-llama  | 2.44.816.918 D llama_kv_cache: layer  34: filtered
+instantcoffee-llama  | 2.44.816.919 D llama_kv_cache: layer  35: filtered
+instantcoffee-llama  | 2.44.816.919 D llama_kv_cache: layer  36: filtered
+instantcoffee-llama  | 2.44.816.919 D llama_kv_cache: layer  37: filtered
+instantcoffee-llama  | 2.44.816.920 D llama_kv_cache: layer  38: filtered
+instantcoffee-llama  | 2.44.816.920 D llama_kv_cache: layer  39: filtered
+instantcoffee-llama  | 2.44.816.921 D llama_kv_cache: layer  40: filtered
+instantcoffee-llama  | 2.44.816.921 D llama_kv_cache: layer  41: filtered
+instantcoffee-llama  | 2.44.816.921 D llama_kv_cache: layer  42: filtered
+instantcoffee-llama  | 2.44.816.922 D llama_kv_cache: layer  43: filtered
+instantcoffee-llama  | 2.44.816.922 D llama_kv_cache: layer  44: filtered
+instantcoffee-llama  | 2.44.816.922 D llama_kv_cache: layer  45: filtered
+instantcoffee-llama  | 2.44.816.923 D llama_kv_cache: layer  46: filtered
+instantcoffee-llama  | 2.44.816.923 D llama_kv_cache: layer  47: filtered
+instantcoffee-llama  | 2.44.816.923 D llama_kv_cache: layer  48: filtered
+instantcoffee-llama  | 2.44.816.924 D llama_kv_cache: layer  49: filtered
+instantcoffee-llama  | 2.44.816.924 D llama_kv_cache: layer  50: filtered
+instantcoffee-llama  | 2.44.816.925 D llama_kv_cache: layer  51: filtered
+instantcoffee-llama  | 2.44.816.925 D llama_kv_cache: layer  52: filtered
+instantcoffee-llama  | 2.44.816.926 D llama_kv_cache: layer  53: filtered
+instantcoffee-llama  | 2.44.816.926 D llama_kv_cache: layer  54: filtered
+instantcoffee-llama  | 2.44.816.927 D llama_kv_cache: layer  55: filtered
+instantcoffee-llama  | 2.44.816.927 D llama_kv_cache: layer  56: filtered
+instantcoffee-llama  | 2.44.816.927 D llama_kv_cache: layer  57: filtered
+instantcoffee-llama  | 2.44.816.928 D llama_kv_cache: layer  58: filtered
+instantcoffee-llama  | 2.44.816.928 D llama_kv_cache: layer  59: filtered
+instantcoffee-llama  | 2.44.816.928 D llama_kv_cache: layer  60: filtered
+instantcoffee-llama  | 2.44.816.929 D llama_kv_cache: layer  61: filtered
+instantcoffee-llama  | 2.44.816.929 D llama_kv_cache: layer  62: filtered
+instantcoffee-llama  | 2.44.816.929 D llama_kv_cache: layer  63: filtered
+instantcoffee-llama  | 2.44.816.939 D llama_kv_cache: layer  64: dev = CUDA0
+instantcoffee-llama  | 2.44.855.064 I llama_kv_cache:      CUDA0 KV buffer size =   800.00 MiB
+instantcoffee-llama  | 2.44.855.097 I llama_kv_cache: size =  800.00 MiB (204800 cells,   1 layers,  1/1 seqs), K (f16):  400.00 MiB, V (f16):  400.00 MiB
+instantcoffee-llama  | 2.44.855.100 I llama_kv_cache: n_rot_k = 0, n_embd_head_k_all = 256
+instantcoffee-llama  | 2.44.855.101 I llama_kv_cache: n_rot_v = 0, n_embd_head_k_all = 256
+instantcoffee-llama  | 2.44.855.105 D llama_context: enumerating backends
+instantcoffee-llama  | 2.44.855.115 D llama_context: backend_ptrs.size() = 2
+instantcoffee-llama  | 2.44.855.121 I sched_reserve: reserving ...
+instantcoffee-llama  | 2.44.855.123 D sched_reserve: max_nodes = 27712
+instantcoffee-llama  | 2.45.084.532 I sched_new: sharing the compute buffers of the parent context
+instantcoffee-llama  | 2.45.084.579 D sched_reserve: reserving full memory module
+instantcoffee-llama  | 2.45.084.585 D sched_reserve: worst-case: n_tokens = 512, n_seqs = 1, n_outputs = 1
+instantcoffee-llama  | 2.45.084.587 D graph_reserve: reserving a graph for ubatch with n_tokens =    1, n_seqs =  1, n_outputs =    1
+instantcoffee-llama  | 2.45.087.627 D llama_graph_n_input_tensors: input tensor '                         out_ids' [i32, ne = {     1,     1,     1,     1 }] is used by node 'mtp_shared_head_norm' (GET_ROWS)
+instantcoffee-llama  | 2.45.087.653 D llama_graph_n_input_tensors: input tensor '                attn_inp_kq_mask' [f16, ne = { 204800,     1,     1,     1 }] is used by node 'node_31' (FLASH_ATTN_EXT)
+instantcoffee-llama  | 2.45.087.654 D llama_graph_n_input_tensors: input tensor '                 attn_inp_v_idxs' [i64, ne = {     1,     1,     1,     1 }] is used by node 'cache_v_l64 (view)' (SET_ROWS)
+instantcoffee-llama  | 2.45.087.655 D llama_graph_n_input_tensors: input tensor '                 attn_inp_k_idxs' [i64, ne = {     1,     1,     1,     1 }] is used by node 'cache_k_l64 (view)' (SET_ROWS)
+instantcoffee-llama  | 2.45.087.656 D llama_graph_n_input_tensors: input tensor '                         inp_pos' [i32, ne = {     4,     1,     1,     1 }] is used by node 'node_13' (ROPE)
+instantcoffee-llama  | 2.45.087.657 D llama_graph_n_input_tensors: input tensor '                         inp_pos' [i32, ne = {     4,     1,     1,     1 }] is used by node 'node_20' (ROPE)
+instantcoffee-llama  | 2.45.087.658 D llama_graph_n_input_tensors: input tensor '                     mtp_h_input' [f32, ne = {  5120,     1,     1,     1 }] is used by node 'norm-64' (RMS_NORM)
+instantcoffee-llama  | 2.45.087.658 D llama_graph_n_input_tensors: input tensor '                          leaf_3' [i32, ne = {     1,     1,     1,     1 }] is used by node 'mtp_tok_embd-64' (GET_ROWS)
+instantcoffee-llama  | 2.45.088.821 I resolve_fused_ops: Flash Attention over K/V rows enabled
+instantcoffee-llama  | 2.45.088.850 I resolve_fused_ops: resolving fused DeepSeek V4 HC support:
+instantcoffee-llama  | 2.45.088.851 D graph_reserve: reserving a graph for ubatch with n_tokens =    1, n_seqs =  1, n_outputs =    1
+instantcoffee-llama  | 2.45.088.986 D llama_graph_n_input_tensors: input tensor '                         out_ids' [i32, ne = {     1,     1,     1,     1 }] is used by node 'mtp_shared_head_norm' (GET_ROWS)
+instantcoffee-llama  | 2.45.089.013 D llama_graph_n_input_tensors: input tensor '                attn_inp_kq_mask' [f16, ne = { 204800,     1,     1,     1 }] is used by node 'node_31' (FLASH_ATTN_EXT)
+instantcoffee-llama  | 2.45.089.014 D llama_graph_n_input_tensors: input tensor '                 attn_inp_v_idxs' [i64, ne = {     1,     1,     1,     1 }] is used by node 'cache_v_l64 (view)' (SET_ROWS)
+instantcoffee-llama  | 2.45.089.015 D llama_graph_n_input_tensors: input tensor '                 attn_inp_k_idxs' [i64, ne = {     1,     1,     1,     1 }] is used by node 'cache_k_l64 (view)' (SET_ROWS)
+instantcoffee-llama  | 2.45.089.016 D llama_graph_n_input_tensors: input tensor '                         inp_pos' [i32, ne = {     4,     1,     1,     1 }] is used by node 'node_13' (ROPE)
+instantcoffee-llama  | 2.45.089.017 D llama_graph_n_input_tensors: input tensor '                         inp_pos' [i32, ne = {     4,     1,     1,     1 }] is used by node 'node_20' (ROPE)
+instantcoffee-llama  | 2.45.089.018 D llama_graph_n_input_tensors: input tensor '                     mtp_h_input' [f32, ne = {  5120,     1,     1,     1 }] is used by node 'norm-64' (RMS_NORM)
+instantcoffee-llama  | 2.45.089.018 D llama_graph_n_input_tensors: input tensor '                          leaf_3' [i32, ne = {     1,     1,     1,     1 }] is used by node 'mtp_tok_embd-64' (GET_ROWS)
+instantcoffee-llama  | 2.45.089.049 I resolve_fused_ops: fused DeepSeek V4 HC pre enabled
+instantcoffee-llama  | 2.45.089.050 D graph_reserve: reserving a graph for ubatch with n_tokens =    1, n_seqs =  1, n_outputs =    1
+instantcoffee-llama  | 2.45.089.115 D llama_graph_n_input_tensors: input tensor '                         out_ids' [i32, ne = {     1,     1,     1,     1 }] is used by node 'mtp_shared_head_norm' (GET_ROWS)
+instantcoffee-llama  | 2.45.089.117 D llama_graph_n_input_tensors: input tensor '                attn_inp_kq_mask' [f16, ne = { 204800,     1,     1,     1 }] is used by node 'node_31' (FLASH_ATTN_EXT)
+instantcoffee-llama  | 2.45.089.118 D llama_graph_n_input_tensors: input tensor '                 attn_inp_v_idxs' [i64, ne = {     1,     1,     1,     1 }] is used by node 'cache_v_l64 (view)' (SET_ROWS)
+instantcoffee-llama  | 2.45.089.119 D llama_graph_n_input_tensors: input tensor '                 attn_inp_k_idxs' [i64, ne = {     1,     1,     1,     1 }] is used by node 'cache_k_l64 (view)' (SET_ROWS)
+instantcoffee-llama  | 2.45.089.121 D llama_graph_n_input_tensors: input tensor '                         inp_pos' [i32, ne = {     4,     1,     1,     1 }] is used by node 'node_13' (ROPE)
+instantcoffee-llama  | 2.45.089.122 D llama_graph_n_input_tensors: input tensor '                         inp_pos' [i32, ne = {     4,     1,     1,     1 }] is used by node 'node_20' (ROPE)
+instantcoffee-llama  | 2.45.089.123 D llama_graph_n_input_tensors: input tensor '                     mtp_h_input' [f32, ne = {  5120,     1,     1,     1 }] is used by node 'norm-64' (RMS_NORM)
+instantcoffee-llama  | 2.45.089.124 D llama_graph_n_input_tensors: input tensor '                          leaf_3' [i32, ne = {     1,     1,     1,     1 }] is used by node 'mtp_tok_embd-64' (GET_ROWS)
+instantcoffee-llama  | 2.45.089.152 I resolve_fused_ops: fused DeepSeek V4 HC comb enabled
+instantcoffee-llama  | 2.45.089.153 D graph_reserve: reserving a graph for ubatch with n_tokens =    1, n_seqs =  1, n_outputs =    1
+instantcoffee-llama  | 2.45.089.219 D llama_graph_n_input_tensors: input tensor '                         out_ids' [i32, ne = {     1,     1,     1,     1 }] is used by node 'mtp_shared_head_norm' (GET_ROWS)
+instantcoffee-llama  | 2.45.089.221 D llama_graph_n_input_tensors: input tensor '                attn_inp_kq_mask' [f16, ne = { 204800,     1,     1,     1 }] is used by node 'node_31' (FLASH_ATTN_EXT)
+instantcoffee-llama  | 2.45.089.222 D llama_graph_n_input_tensors: input tensor '                 attn_inp_v_idxs' [i64, ne = {     1,     1,     1,     1 }] is used by node 'cache_v_l64 (view)' (SET_ROWS)
+instantcoffee-llama  | 2.45.089.223 D llama_graph_n_input_tensors: input tensor '                 attn_inp_k_idxs' [i64, ne = {     1,     1,     1,     1 }] is used by node 'cache_k_l64 (view)' (SET_ROWS)
+instantcoffee-llama  | 2.45.089.224 D llama_graph_n_input_tensors: input tensor '                         inp_pos' [i32, ne = {     4,     1,     1,     1 }] is used by node 'node_13' (ROPE)
+instantcoffee-llama  | 2.45.089.225 D llama_graph_n_input_tensors: input tensor '                         inp_pos' [i32, ne = {     4,     1,     1,     1 }] is used by node 'node_20' (ROPE)
+instantcoffee-llama  | 2.45.089.227 D llama_graph_n_input_tensors: input tensor '                     mtp_h_input' [f32, ne = {  5120,     1,     1,     1 }] is used by node 'norm-64' (RMS_NORM)
+instantcoffee-llama  | 2.45.089.228 D llama_graph_n_input_tensors: input tensor '                          leaf_3' [i32, ne = {     1,     1,     1,     1 }] is used by node 'mtp_tok_embd-64' (GET_ROWS)
+instantcoffee-llama  | 2.45.089.263 I resolve_fused_ops: fused DeepSeek V4 HC post enabled
+instantcoffee-llama  | 2.45.089.268 D graph_reserve: reserving a graph for ubatch with n_tokens =  512, n_seqs =  1, n_outputs =    1
+instantcoffee-llama  | 2.45.089.485 D llama_graph_n_input_tensors: input tensor '                         out_ids' [i32, ne = {     1,     1,     1,     1 }] is used by node 'mtp_shared_head_norm' (GET_ROWS)
+instantcoffee-llama  | 2.45.089.512 D llama_graph_n_input_tensors: input tensor '                attn_inp_kq_mask' [f16, ne = { 204800,   512,     1,     1 }] is used by node 'node_31' (FLASH_ATTN_EXT)
+instantcoffee-llama  | 2.45.089.513 D llama_graph_n_input_tensors: input tensor '                 attn_inp_v_idxs' [i64, ne = {   512,     1,     1,     1 }] is used by node 'cache_v_l64 (view)' (SET_ROWS)
+instantcoffee-llama  | 2.45.089.514 D llama_graph_n_input_tensors: input tensor '                 attn_inp_k_idxs' [i64, ne = {   512,     1,     1,     1 }] is used by node 'cache_k_l64 (view)' (SET_ROWS)
+instantcoffee-llama  | 2.45.089.515 D llama_graph_n_input_tensors: input tensor '                         inp_pos' [i32, ne = {  2048,     1,     1,     1 }] is used by node 'node_13' (ROPE)
+instantcoffee-llama  | 2.45.089.516 D llama_graph_n_input_tensors: input tensor '                         inp_pos' [i32, ne = {  2048,     1,     1,     1 }] is used by node 'node_20' (ROPE)
+instantcoffee-llama  | 2.45.089.517 D llama_graph_n_input_tensors: input tensor '                     mtp_h_input' [f32, ne = {  5120,   512,     1,     1 }] is used by node 'norm-64' (RMS_NORM)
+instantcoffee-llama  | 2.45.089.518 D llama_graph_n_input_tensors: input tensor '                          leaf_3' [i32, ne = {   512,     1,     1,     1 }] is used by node 'mtp_tok_embd-64' (GET_ROWS)
+instantcoffee-llama  | 2.45.089.854 D graph_reserve: reserving a graph for ubatch with n_tokens =    1, n_seqs =  1, n_outputs =    1
+instantcoffee-llama  | 2.45.090.051 D llama_graph_n_input_tensors: input tensor '                         out_ids' [i32, ne = {     1,     1,     1,     1 }] is used by node 'mtp_shared_head_norm' (GET_ROWS)
+instantcoffee-llama  | 2.45.090.088 D llama_graph_n_input_tensors: input tensor '                attn_inp_kq_mask' [f16, ne = { 204800,     1,     1,     1 }] is used by node 'node_31' (FLASH_ATTN_EXT)
+instantcoffee-llama  | 2.45.090.090 D llama_graph_n_input_tensors: input tensor '                 attn_inp_v_idxs' [i64, ne = {     1,     1,     1,     1 }] is used by node 'cache_v_l64 (view)' (SET_ROWS)
+instantcoffee-llama  | 2.45.090.091 D llama_graph_n_input_tensors: input tensor '                 attn_inp_k_idxs' [i64, ne = {     1,     1,     1,     1 }] is used by node 'cache_k_l64 (view)' (SET_ROWS)
+instantcoffee-llama  | 2.45.090.092 D llama_graph_n_input_tensors: input tensor '                         inp_pos' [i32, ne = {     4,     1,     1,     1 }] is used by node 'node_13' (ROPE)
+instantcoffee-llama  | 2.45.090.093 D llama_graph_n_input_tensors: input tensor '                         inp_pos' [i32, ne = {     4,     1,     1,     1 }] is used by node 'node_20' (ROPE)
+instantcoffee-llama  | 2.45.090.094 D llama_graph_n_input_tensors: input tensor '                     mtp_h_input' [f32, ne = {  5120,     1,     1,     1 }] is used by node 'norm-64' (RMS_NORM)
+instantcoffee-llama  | 2.45.090.095 D llama_graph_n_input_tensors: input tensor '                          leaf_3' [i32, ne = {     1,     1,     1,     1 }] is used by node 'mtp_tok_embd-64' (GET_ROWS)
+instantcoffee-llama  | 2.45.090.199 D graph_reserve: reserving a graph for ubatch with n_tokens =  512, n_seqs =  1, n_outputs =    1
+instantcoffee-llama  | 2.45.090.314 D llama_graph_n_input_tensors: input tensor '                         out_ids' [i32, ne = {     1,     1,     1,     1 }] is used by node 'mtp_shared_head_norm' (GET_ROWS)
+instantcoffee-llama  | 2.45.090.343 D llama_graph_n_input_tensors: input tensor '                attn_inp_kq_mask' [f16, ne = { 204800,   512,     1,     1 }] is used by node 'node_31' (FLASH_ATTN_EXT)
+instantcoffee-llama  | 2.45.090.344 D llama_graph_n_input_tensors: input tensor '                 attn_inp_v_idxs' [i64, ne = {   512,     1,     1,     1 }] is used by node 'cache_v_l64 (view)' (SET_ROWS)
+instantcoffee-llama  | 2.45.090.346 D llama_graph_n_input_tensors: input tensor '                 attn_inp_k_idxs' [i64, ne = {   512,     1,     1,     1 }] is used by node 'cache_k_l64 (view)' (SET_ROWS)
+instantcoffee-llama  | 2.45.090.347 D llama_graph_n_input_tensors: input tensor '                         inp_pos' [i32, ne = {  2048,     1,     1,     1 }] is used by node 'node_13' (ROPE)
+instantcoffee-llama  | 2.45.090.348 D llama_graph_n_input_tensors: input tensor '                         inp_pos' [i32, ne = {  2048,     1,     1,     1 }] is used by node 'node_20' (ROPE)
+instantcoffee-llama  | 2.45.090.349 D llama_graph_n_input_tensors: input tensor '                     mtp_h_input' [f32, ne = {  5120,   512,     1,     1 }] is used by node 'norm-64' (RMS_NORM)
+instantcoffee-llama  | 2.45.090.350 D llama_graph_n_input_tensors: input tensor '                          leaf_3' [i32, ne = {   512,     1,     1,     1 }] is used by node 'mtp_tok_embd-64' (GET_ROWS)
+instantcoffee-llama  | 2.45.090.435 I sched_reserve:      CUDA0 compute buffer size =  1090.80 MiB
+instantcoffee-llama  | 2.45.090.469 I sched_reserve:  CUDA_Host compute buffer size =   250.81 MiB
+instantcoffee-llama  | 2.45.090.472 I sched_reserve: graph: nodes = 51, splits = 2, input objects = 4, input tensors = 7
+instantcoffee-llama  | 2.45.090.475 I sched_reserve: reserve took 235.35 ms, sched copies = 1
+instantcoffee-llama  | 2.45.103.563 D srv        notify: notifying SSE clients about event 'status_change' for model 'qwen3.8-27b': {"model":"qwen3.8-27b","event":"status_change","data":{"progress":{"stages":["text_model","spec_model"],"current":"spec_model","value":1.0},"status":"loading"}}
+instantcoffee-llama  | 2.45.103.645 W srv    load_model: cache_reuse is not supported by this context, it will be disabled
+instantcoffee-llama  | 2.45.103.671 I cmn  common_conte: the context supports bounded partial sequence removal
+instantcoffee-llama  | 2.45.103.678 I srv    load_model: initializing, n_slots = 1, n_ctx_slot = 204800, kv_unified = 'true'
+instantcoffee-llama  | 2.45.129.823 I spec common_specu: adding speculative implementation 'ngram-map-k'
+instantcoffee-llama  | 2.45.129.842 I spec common_specu: - size_key=12, size_value=96, key_only=1, min_hits=1
+instantcoffee-llama  | 2.45.129.884 I spec common_specu: adding speculative implementation 'draft-mtp'
+instantcoffee-llama  | 2.45.129.916 I spec common_specu: - n_max=4, n_min=0, p_min=0.00, n_embd=5120, backend_sampling=1
+instantcoffee-llama  | 2.45.129.926 I spec common_specu: - gpu_layers=-1, cache_k=f16, cache_v=f16, ctx_tgt=yes, ctx_dft=yes, devices=[default]
+instantcoffee-llama  | 2.45.129.969 D set_sampler: seq_id = 0, sampler = 0x59eb1a07cb70
+instantcoffee-llama  | 2.45.130.052 D set_embeddings_nextn: value = 1, masked = 0
+instantcoffee-llama  | 2.45.130.061 D set_embeddings_nextn: value = 1, masked = 1
+instantcoffee-llama  | 2.45.130.077 D set_embeddings_nextn_dev: value = 1
+instantcoffee-llama  | 2.45.130.778 I h_nextn_dev_alloc:      CUDA0 h_nextn buffer size =    40.02 MiB
+instantcoffee-llama  | 2.45.130.799 I spec common_specu: - target h rows on the device: yes
+instantcoffee-llama  | 2.45.133.257 I sched_reserve: reserving ...
+instantcoffee-llama  | 2.45.133.281 D sched_reserve: max_nodes = 27717
+instantcoffee-llama  | 2.45.134.278 D sched_new: reusing scheduler: max_nodes = 27717 (current max_nodes = 27712)
+instantcoffee-llama  | 2.45.134.292 D sched_reserve: reserving full memory module
+instantcoffee-llama  | 2.45.134.297 D sched_reserve: worst-case: n_tokens = 512, n_seqs = 1, n_outputs = 1
+instantcoffee-llama  | 2.45.134.299 D graph_reserve: reserving a graph for ubatch with n_tokens =  512, n_seqs =  1, n_outputs =    1
+instantcoffee-llama  | 2.45.135.385 D llama_graph_n_input_tensors: input tensor '                         out_ids' [i32, ne = {     1,     1,     1,     1 }] is used by node 'mtp_shared_head_norm' (GET_ROWS)
+instantcoffee-llama  | 2.45.135.397 D llama_graph_n_input_tensors: input tensor '                attn_inp_kq_mask' [f16, ne = { 204800,   512,     1,     1 }] is used by node 'node_31' (FLASH_ATTN_EXT)
+instantcoffee-llama  | 2.45.135.398 D llama_graph_n_input_tensors: input tensor '                 attn_inp_v_idxs' [i64, ne = {   512,     1,     1,     1 }] is used by node 'cache_v_l64 (view)' (SET_ROWS)
+instantcoffee-llama  | 2.45.135.399 D llama_graph_n_input_tensors: input tensor '                 attn_inp_k_idxs' [i64, ne = {   512,     1,     1,     1 }] is used by node 'cache_k_l64 (view)' (SET_ROWS)
+instantcoffee-llama  | 2.45.135.400 D llama_graph_n_input_tensors: input tensor '                         inp_pos' [i32, ne = {  2048,     1,     1,     1 }] is used by node 'node_13' (ROPE)
+instantcoffee-llama  | 2.45.135.401 D llama_graph_n_input_tensors: input tensor '                         inp_pos' [i32, ne = {  2048,     1,     1,     1 }] is used by node 'node_20' (ROPE)
+instantcoffee-llama  | 2.45.135.402 D llama_graph_n_input_tensors: input tensor '                     mtp_h_input' [f32, ne = {  5120,   512,     1,     1 }] is used by node 'norm-64' (RMS_NORM)
+instantcoffee-llama  | 2.45.135.403 D llama_graph_n_input_tensors: input tensor '                          leaf_3' [i32, ne = {   512,     1,     1,     1 }] is used by node 'mtp_tok_embd-64' (GET_ROWS)
+instantcoffee-llama  | 2.45.135.600 D graph_reserve: reserving a graph for ubatch with n_tokens =    1, n_seqs =  1, n_outputs =    1
+instantcoffee-llama  | 2.45.135.670 D llama_graph_n_input_tensors: input tensor '                         out_ids' [i32, ne = {     1,     1,     1,     1 }] is used by node 'mtp_shared_head_norm' (GET_ROWS)
+instantcoffee-llama  | 2.45.135.684 D llama_graph_n_input_tensors: input tensor '                attn_inp_kq_mask' [f16, ne = { 204800,     1,     1,     1 }] is used by node 'node_31' (FLASH_ATTN_EXT)
+instantcoffee-llama  | 2.45.135.685 D llama_graph_n_input_tensors: input tensor '                 attn_inp_v_idxs' [i64, ne = {     1,     1,     1,     1 }] is used by node 'cache_v_l64 (view)' (SET_ROWS)
+instantcoffee-llama  | 2.45.135.686 D llama_graph_n_input_tensors: input tensor '                 attn_inp_k_idxs' [i64, ne = {     1,     1,     1,     1 }] is used by node 'cache_k_l64 (view)' (SET_ROWS)
+instantcoffee-llama  | 2.45.135.688 D llama_graph_n_input_tensors: input tensor '                         inp_pos' [i32, ne = {     4,     1,     1,     1 }] is used by node 'node_13' (ROPE)
+instantcoffee-llama  | 2.45.135.689 D llama_graph_n_input_tensors: input tensor '                         inp_pos' [i32, ne = {     4,     1,     1,     1 }] is used by node 'node_20' (ROPE)
+instantcoffee-llama  | 2.45.135.690 D llama_graph_n_input_tensors: input tensor '                     mtp_h_input' [f32, ne = {  5120,     1,     1,     1 }] is used by node 'norm-64' (RMS_NORM)
+instantcoffee-llama  | 2.45.135.693 D llama_graph_n_input_tensors: input tensor '                          leaf_3' [i32, ne = {     1,     1,     1,     1 }] is used by node 'mtp_tok_embd-64' (GET_ROWS)
+instantcoffee-llama  | 2.45.136.053 D graph_reserve: reserving a graph for ubatch with n_tokens =  512, n_seqs =  1, n_outputs =    1
+instantcoffee-llama  | 2.45.136.122 D llama_graph_n_input_tensors: input tensor '                         out_ids' [i32, ne = {     1,     1,     1,     1 }] is used by node 'mtp_shared_head_norm' (GET_ROWS)
+instantcoffee-llama  | 2.45.136.130 D llama_graph_n_input_tensors: input tensor '                attn_inp_kq_mask' [f16, ne = { 204800,   512,     1,     1 }] is used by node 'node_31' (FLASH_ATTN_EXT)
+instantcoffee-llama  | 2.45.136.131 D llama_graph_n_input_tensors: input tensor '                 attn_inp_v_idxs' [i64, ne = {   512,     1,     1,     1 }] is used by node 'cache_v_l64 (view)' (SET_ROWS)
+instantcoffee-llama  | 2.45.136.132 D llama_graph_n_input_tensors: input tensor '                 attn_inp_k_idxs' [i64, ne = {   512,     1,     1,     1 }] is used by node 'cache_k_l64 (view)' (SET_ROWS)
+instantcoffee-llama  | 2.45.136.133 D llama_graph_n_input_tensors: input tensor '                         inp_pos' [i32, ne = {  2048,     1,     1,     1 }] is used by node 'node_13' (ROPE)
+instantcoffee-llama  | 2.45.136.134 D llama_graph_n_input_tensors: input tensor '                         inp_pos' [i32, ne = {  2048,     1,     1,     1 }] is used by node 'node_20' (ROPE)
+instantcoffee-llama  | 2.45.136.135 D llama_graph_n_input_tensors: input tensor '                     mtp_h_input' [f32, ne = {  5120,   512,     1,     1 }] is used by node 'norm-64' (RMS_NORM)
+instantcoffee-llama  | 2.45.136.136 D llama_graph_n_input_tensors: input tensor '                          leaf_3' [i32, ne = {   512,     1,     1,     1 }] is used by node 'mtp_tok_embd-64' (GET_ROWS)
+instantcoffee-llama  | 2.45.136.203 I sched_reserve:      CUDA0 compute buffer size =  1090.80 MiB
+instantcoffee-llama  | 2.45.136.210 I sched_reserve:  CUDA_Host compute buffer size =   250.81 MiB
+instantcoffee-llama  | 2.45.136.212 I sched_reserve: graph: nodes = 57, splits = 2, input objects = 5, input tensors = 7
+instantcoffee-llama  | 2.45.136.213 I sched_reserve: reserve took 2.94 ms, sched copies = 1
+instantcoffee-llama  | 2.45.175.193 I srv    load_model: speculative decoding context initialized
+instantcoffee-llama  | 2.45.175.219 I srv    load_model: prompt sharing between slots is disabled: single slot
+instantcoffee-llama  | 2.45.175.230 I slot   load_model: id  0 | task -1 | new slot, n_ctx = 204800
+instantcoffee-llama  | 2.45.175.233 D slot        reset: id  0 | task -1 | 
+instantcoffee-llama  | 2.45.175.361 I srv    load_model: prompt cache is enabled, size limit: 4096 MiB
+instantcoffee-llama  | 2.45.175.384 I srv    load_model: use `--cache-ram 0` to disable the prompt cache
+instantcoffee-llama  | 2.45.175.384 I srv    load_model: for more info see https://github.com/ggml-org/llama.cpp/pull/16391
+instantcoffee-llama  | 2.45.175.385 I srv    load_model: context checkpoints enabled, max = 4, min spacing = 256
+instantcoffee-llama  | 2.45.175.560 I srv          init: idle slots will be saved to prompt cache and cleared upon starting a new task
+instantcoffee-llama  | 2.45.175.583 D srv          init: __TEST_TAG_CACHE_IDLE_SLOTS_ENABLED__
+instantcoffee-llama  | 2.45.189.702 D Using specialized template: Qwen3-Coder
+instantcoffee-llama  | 2.45.191.201 I srv          init: init: chat template, example_format: '<|im_start|>system
+instantcoffee-llama  | You are a helpful assistant<|im_end|>
+instantcoffee-llama  | <|im_start|>user
+instantcoffee-llama  | Hello<|im_end|>
+instantcoffee-llama  | <|im_start|>assistant
+instantcoffee-llama  | <think>
+instantcoffee-llama  | 
+instantcoffee-llama  | </think>
+instantcoffee-llama  | 
+instantcoffee-llama  | Hi there<|im_end|>
+instantcoffee-llama  | <|im_start|>user
+instantcoffee-llama  | How are you?<|im_end|>
+instantcoffee-llama  | <|im_start|>assistant
+instantcoffee-llama  | <think>
+instantcoffee-llama  | '
+instantcoffee-llama  | 2.45.191.807 I srv          init: init: chat template, thinking = 1
+instantcoffee-llama  | 2.45.191.897 I srv          init: preserve_reasoning kwarg: true
+instantcoffee-llama  | 2.45.191.922 W srv          init: chat template supports preserving reasoning, it is enabled by default (may use more tokens, disable via --no-reasoning-preserve)
+instantcoffee-llama  | 2.45.192.094 I srv  server_run_i: model loaded
+instantcoffee-llama  | 2.45.192.498 D srv        notify: notifying SSE clients about event 'status_change' for model 'qwen3.8-27b': {"model":"qwen3.8-27b","event":"status_change","data":{"info":{"id":"qwen3.8-27b","aliases":["qwen3.8-27b"],"tags":[],"object":"model","architecture":{"input_modalities":["text"],"output_modalities":["text"]},"created":1797888208,"owned_by":"llamacpp","meta":{"vocab_type":2,"n_vocab":248320,"n_ctx":204800,"n_ctx_train":262144,"n_embd":5120,"n_params":27320697856,"size":12109021184,"ftype":"IQ3_S - 3.4375 bpw"}},"memory":{"n_ctx":204800,"devices":[{"kind":"device","name":"CUDA0","model":11701782528,"context":7309453312,"compute":1143784448,"total":25756565504,"free":2546077696},{"kind":"host","name":"Host","model":407244800,"context":0,"compute":262988288}]},"status":"loaded"}}
+instantcoffee-llama  | 2.45.193.308 I srv  server_on_li: listening on http://0.0.0.0:8080
+instantcoffee-llama  | 2.45.193.722 D que    start_loop: processing new tasks
+instantcoffee-llama  | 2.45.193.748 D que    start_loop: update slots
+instantcoffee-llama  | 2.45.193.754 I srv  update_slots: all slots are idle
+instantcoffee-llama  | 2.45.193.754 D que    start_loop: waiting for new tasks
+instantcoffee-llama  | 2.46.962.771 D srv          stop: all tasks already finished, no need to cancel
+instantcoffee-llama  | 2.48.656.887 D srv          stop: all tasks already finished, no need to cancel
+ Image instantcoffee/proxy:0.11.1 Building 
+#1 [internal] load local bake definitions
+#1 reading from stdin 592B done
+#1 DONE 0.0s
+
+#2 [internal] load build definition from Dockerfile.forge
+#2 transferring dockerfile: 19.45kB 0.1s done
+#2 DONE 0.1s
+
+#3 [internal] load metadata for docker.io/library/python:3.13-slim
+#3 DONE 1.0s
+
+#4 [internal] load .dockerignore
+#4 transferring context: 2B 0.1s done
+#4 DONE 0.1s
+
+#5 [1/8] FROM docker.io/library/python:3.13-slim@sha256:608ead88b4be5e5f73e861b3fc7cc07076c9565a907051140a252e4d7be36534
+#5 resolve docker.io/library/python:3.13-slim@sha256:608ead88b4be5e5f73e861b3fc7cc07076c9565a907051140a252e4d7be36534 0.0s done
+#5 DONE 0.0s
+
+#6 [internal] load build context
+#6 transferring context: 1.90kB 0.5s done
+#6 DONE 0.5s
+
+#7 [6/8] COPY --chown=forge:forge scripts/download_model.py scripts/smoke_test.py      scripts/bench.py scripts/bench_repeat.py scripts/bench_tools.py      scripts/bench_quality.py      scripts/ctx_needle.py scripts/ab_think_lang.py scripts/bench_literal.py      scripts/probe_lib.py scripts/capture_proxy.py scripts/capture_sessions.py      scripts/spec_reuse_probe.py      scripts/template_probe.py scripts/empty_turn_ab.py      scripts/test_forge_patches.py /work/scripts/
+#7 CACHED
+
+#8 [4/8] COPY patches/forge_cached_tokens.py      patches/forge_reasoning_passthrough.py patches/forge_toolcall_content.py      patches/forge_merge_across_tools.py patches/forge_anthropic_reasoning.py      patches/forge_toolcall_passthrough.py patches/forge_empty_turn.py      patches/forge_text_sse_passthrough.py      patches/forge_llamafile_timeout.py patches/forge_sse_error_shape.py      patches/forge_backend_error_detail.py patches/forge_atem_rescue.py      /tmp/patches/
+#8 CACHED
+
+#9 [7/8] COPY --chown=forge:forge prompts/ /work/prompts/
+#9 CACHED
+
+#10 [2/8] RUN test -n "0.11.1" || (echo "FORGE_VERSION build-arg is required" >&2; exit 1)
+#10 CACHED
+
+#11 [3/8] RUN pip install --no-cache-dir         "forge-guardrails==0.11.1"         "huggingface_hub[hf_xet]>=0.27"     && useradd --create-home --uid 1000 forge     && mkdir -p /work     && chown -R forge:forge /work
+#11 CACHED
+
+#12 [5/8] RUN SITE="$(python -c 'import site; print(site.getsitepackages()[0])')"     && python /tmp/patches/forge_cached_tokens.py "$SITE"     && python /tmp/patches/forge_reasoning_passthrough.py "$SITE"     && python /tmp/patches/forge_toolcall_content.py "$SITE"     && python /tmp/patches/forge_merge_across_tools.py "$SITE"     && python /tmp/patches/forge_anthropic_reasoning.py "$SITE"     && python /tmp/patches/forge_toolcall_passthrough.py "$SITE"     && python /tmp/patches/forge_empty_turn.py "$SITE"     && python /tmp/patches/forge_text_sse_passthrough.py "$SITE"     && python /tmp/patches/forge_llamafile_timeout.py "$SITE"     && python /tmp/patches/forge_sse_error_shape.py "$SITE"     && python /tmp/patches/forge_backend_error_detail.py "$SITE"     && python /tmp/patches/forge_atem_rescue.py "$SITE"     && rm -rf /tmp/patches
+#12 CACHED
+
+#13 [8/8] WORKDIR /work
+#13 CACHED
+
+#14 exporting to image
+#14 exporting layers done
+#14 exporting manifest sha256:5dd3fea49f8b9985d2164590f6c5988b6fb5959e5a5f33b5540d096848dd3300 done
+#14 exporting config sha256:aa69d2ea90859e61162cda8f5961f68a2b49d5a79b2b97d89e4960da9a635cbe done
+#14 exporting attestation manifest sha256:8e07d8493ad9fcd8a51ab917812903d59686715e510f3e60e2ec6cc378e309c1 0.0s done
+#14 exporting manifest list sha256:de0299c49303aac3882237623b0cfec5fe6ad868ab448dba5d57639955ba8749 0.0s done
+#14 naming to docker.io/instantcoffee/proxy:0.11.1
+#14 naming to docker.io/instantcoffee/proxy:0.11.1 done
+#14 unpacking to docker.io/instantcoffee/proxy:0.11.1 done
+#14 DONE 0.2s
+
+#15 resolving provenance for metadata file
+#15 DONE 0.0s
+ Image instantcoffee/proxy:0.11.1 Built 
+ Container instantcoffee-bench-run-6fe80b302cc2 Creating 
+ Container instantcoffee-bench-run-6fe80b302cc2 Created 
+
+bench — qwen3.8-27b via http://llama:8080
+prefill and decode rates come from llama's own timings block; each prompt carries a unique nonce
+
+  pp=195000 prompt=195029 prefill=  1415.0 tok/s  decode=  36.1 tok/s  wall=145.63s draft=177/399 (44% accepted)
+  pp=195000 prompt=195029 prefill=  1392.6 tok/s  decode=  39.4 tok/s  wall=147.03s draft=181/381 (48% accepted)
+  pp=195000 prompt=195029 prefill=  1369.9 tok/s  decode=  45.7 tok/s  wall=148.45s draft=192/336 (57% accepted)
+
+best prefill: 1415.0 tok/s     best decode: 45.7 tok/s
+MTP draft acceptance: 550/1116 = 49.3% across 3 run(s)
+Sweep SPEC_DRAFT_N_MAX in .env and re-run: raise it while decode improves, stop when acceptance stops paying for the extra drafts.
+{
+  "model": "qwen3.8-27b",
+  "rows": [
+    {
+      "requested": 195000,
+      "status": 200,
+      "wall_s": 145.63,
+      "prompt_n": 195029,
+      "prompt_tps": 1414.9943122784757,
+      "predicted_n": 256,
+      "predicted_tps": 36.14748343346658,
+      "cache_n": 0,
+      "draft_n": 399,
+      "draft_accepted": 177,
+      "draft_acceptance": 0.444
+    },
+    {
+      "requested": 195000,
+      "status": 200,
+      "wall_s": 147.03,
+      "prompt_n": 195029,
+      "prompt_tps": 1392.6137950460711,
+      "predicted_n": 256,
+      "predicted_tps": 39.38502522649478,
+      "cache_n": 0,
+      "draft_n": 381,
+      "draft_accepted": 181,
+      "draft_acceptance": 0.475
+    },
+    {
+      "requested": 195000,
+      "status": 200,
+      "wall_s": 148.45,
+      "prompt_n": 195029,
+      "prompt_tps": 1369.906091728913,
+      "predicted_n": 256,
+      "predicted_tps": 45.71216323580449,
+      "cache_n": 0,
+      "draft_n": 336,
+      "draft_accepted": 192,
+      "draft_acceptance": 0.571
+    }
+  ]
+}
+
+===== engine memory breakdown (gsq-200k) =====
+instantcoffee-llama  | 0.04.223.368 I common_memory_breakdown_print: | memory breakdown [MiB] | total    free     self   model   context   compute    unaccounted |
+instantcoffee-llama  | 0.04.223.399 I common_memory_breakdown_print: |   - CUDA0 (RTX 4090)   | 24563 = 22992 + (19231 = 11159 +    6970 +    1100) +      -17659 |
+instantcoffee-llama  | 0.04.223.400 I common_memory_breakdown_print: |   - Host               |                    629 =   388 +       0 +     240                |
+instantcoffee-llama  | 0.04.322.503 I operator(): getting device memory data for the extra model at a context size of 204800:
+instantcoffee-llama  | 0.05.063.395 I llama_model_loader: loaded meta data with 53 key-value pairs and 866 tensors from /models/Qwen3.8-27B-GSQ-RCO-IQ3_S-mtp.gguf (version GGUF V3 (latest))
+instantcoffee-llama  | 0.05.063.513 I llama_model_loader: Dumping metadata keys/values. Note: KV overrides do not apply in this output.
+instantcoffee-llama  | 0.05.063.520 I llama_model_loader: - kv   0:                       general.architecture str              = qwen35
+instantcoffee-llama  | 0.05.063.522 I llama_model_loader: - kv   1:                               general.name str              = Qwen3.8-27B GSQ-RCO
+instantcoffee-llama  | 0.05.063.525 I llama_model_loader: - kv   2:                           general.basename str              = Qwen3.8-27B
+instantcoffee-llama  | 0.05.063.527 I llama_model_loader: - kv   3:                       general.quantized_by str              = ISTA DASLab
+instantcoffee-llama  | 0.05.063.528 I llama_model_loader: - kv   4:                           general.repo_url str              = https://huggingface.co/ISTA-DASLab
+instantcoffee-llama  | 0.05.063.529 I llama_model_loader: - kv   5:                            general.license str              = apache-2.0
+instantcoffee-llama  | 0.05.063.532 I llama_model_loader: - kv   6:                               general.tags arr[str,2]       = ["gsq-rco", "ista-daslab"]
+--
+instantcoffee-llama  | 0.05.396.801 I common_memory_breakdown_print: | memory breakdown [MiB] | total    free     self   model   context   compute    unaccounted |
+instantcoffee-llama  | 0.05.396.824 I common_memory_breakdown_print: |   - CUDA0 (RTX 4090)   | 24563 = 22992 + (12238 = 11159 +     800 +     278) +      -10667 |
+instantcoffee-llama  | 0.05.396.825 I common_memory_breakdown_print: |   - Host               |                    609 =   388 +       0 +     220                |
+instantcoffee-llama  | 0.05.495.296 I common_params_fit_impl: projected to use 20031 MiB of device memory vs. 22992 MiB of free device memory
+instantcoffee-llama  | 0.05.495.324 I common_params_fit_impl: will leave 2960 >= 1024 MiB of free device memory, no changes needed
+instantcoffee-llama  | 0.05.495.327 I common_fit_params: successfully fit params to free device memory
+instantcoffee-llama  | 0.05.495.334 I common_fit_params: fitting params to free memory took 3.00 seconds
+instantcoffee-llama  | 0.06.221.285 I llama_model_loader: loaded meta data with 53 key-value pairs and 866 tensors from /models/Qwen3.8-27B-GSQ-RCO-IQ3_S-mtp.gguf (version GGUF V3 (latest))
+instantcoffee-llama  | 0.06.221.343 I llama_model_loader: Dumping metadata keys/values. Note: KV overrides do not apply in this output.
+instantcoffee-llama  | 0.06.221.347 I llama_model_loader: - kv   0:                       general.architecture str              = qwen35
+instantcoffee-llama  | 0.06.221.348 I llama_model_loader: - kv   1:                               general.name str              = Qwen3.8-27B GSQ-RCO
+instantcoffee-llama  | 0.06.221.349 I llama_model_loader: - kv   2:                           general.basename str              = Qwen3.8-27B
+instantcoffee-llama  | 0.06.221.349 I llama_model_loader: - kv   3:                       general.quantized_by str              = ISTA DASLab
+--
+instantcoffee-llama  | 10.16.411.947 I common_memory_breakdown_print: | memory breakdown [MiB] | total   free     self   model   context   compute    unaccounted |
+instantcoffee-llama  | 10.16.411.956 I common_memory_breakdown_print: |   - CUDA0 (RTX 4090)   | 24563 = 2315 + (19221 = 11159 +    6970 +    1090) +        3026 |
+instantcoffee-llama  | 10.16.411.956 I common_memory_breakdown_print: |   - Host               |                   639 =   388 +       0 +     250                |
+instantcoffee-llama  | 10.16.412.629 D set_embeddings_nextn_dev: value = 0
+instantcoffee-llama  | 10.16.413.429 D set_sampler: seq_id = 0, sampler = (nil)
+instantcoffee-llama  | 10.16.413.499 D ~llama_context:      CUDA0 compute buffer size is 1090.8018 MiB, shared with the parent or child contexts, expectation 1090.7979 MiB
+instantcoffee-llama  | 10.16.413.503 D ~llama_context:  CUDA_Host compute buffer size is 250.8091 MiB, shared with the parent or child contexts, expectation 250.8052 MiB
+instantcoffee-llama  | 10.16.450.226 D ~llama_context:      CUDA0 compute buffer size is 1090.8018 MiB, matches expectation of 1090.8018 MiB
+instantcoffee-llama  | 10.16.450.236 D ~llama_context:  CUDA_Host compute buffer size is 250.8091 MiB, matches expectation of 250.8091 MiB

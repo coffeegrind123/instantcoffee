@@ -1,0 +1,101 @@
+=== nospec-r1 06:38:29
+healthy after 65s (attempt 1)
+dedicated 18,567 MiB
+
+
+t07 s0 prompt   2645 cache  25310 pp  2397.7 tg   45.2 n   363 stop
+t07 s1 prompt   2666 cache  23305 pp  2412.5 tg   45.3 n  1024 length
+
+nospec-r1: decode first half 47.2 tok/s, second half 45.5 tok/s (-3.5%), 16 turns, deepest prompt 2852 tokens
+holes-warnings: 0
+=== dflash-n9-r1 06:47:00
+healthy after 50s (attempt 1)
+dedicated 20,833 MiB
+
+
+t07 s0 prompt   2646 cache  25498 pp  2121.5 tg  171.0 n   378 draft 314/567 stop
+t07 s1 prompt   2666 cache  23142 pp  2324.3 tg   84.7 n  1024 draft 682/3065 length
+
+dflash-n9-r1: decode first half 128.6 tok/s, second half 134.9 tok/s (+4.9%), 16 turns, deepest prompt 2852 tokens
+holes-warnings: 0
+=== dflash2-n9-r1 06:52:12
+healthy after 40s (attempt 1)
+dedicated 21,280 MiB
+
+
+t07 s0 prompt   2646 cache  25498 pp  2202.3 tg  165.0 n   378 draft 314/567 stop
+t07 s1 prompt   2666 cache  23142 pp  1954.2 tg   85.7 n  1024 draft 682/3065 length
+
+dflash2-n9-r1: decode first half 123.6 tok/s, second half 134.0 tok/s (+8.4%), 16 turns, deepest prompt 2852 tokens
+holes-warnings: 0
+=== dflash-n11-r1 06:57:08
+healthy after 35s (attempt 1)
+dedicated 21,375 MiB
+
+
+t07 s0 prompt   2645 cache  24618 pp  2129.1 tg  222.9 n   362 draft 324/407 stop
+t07 s1 prompt   2666 cache  23078 pp  1903.0 tg   87.5 n  1024 draft 700/3543 length
+
+dflash-n11-r1: decode first half 129.0 tok/s, second half 154.0 tok/s (+19.4%), 16 turns, deepest prompt 2852 tokens
+holes-warnings: 0
+=== dflash-n9prob-r1 07:01:19
+healthy after 30s (attempt 1)
+dedicated 21,273 MiB
+
+
+t07 s0 prompt   2645 cache  25718 pp  1947.5 tg  157.4 n   395 draft 332/567 stop
+t07 s1 prompt   2666 cache  23087 pp  2044.5 tg  102.0 n  1024 draft 746/2490 length
+
+dflash-n9prob-r1: decode first half 128.2 tok/s, second half 140.7 tok/s (+9.7%), 16 turns, deepest prompt 2852 tokens
+holes-warnings: 0
+=== dflash-n9prob-r2 07:05:30
+healthy after 25s (attempt 1)
+dedicated 21,275 MiB
+
+
+t07 s0 prompt   2645 cache  25718 pp  1880.4 tg  164.4 n   395 draft 332/567 stop
+t07 s1 prompt   2666 cache  23087 pp  2076.3 tg  103.7 n  1024 draft 746/2490 length
+
+dflash-n9prob-r2: decode first half 126.5 tok/s, second half 133.8 tok/s (+5.8%), 16 turns, deepest prompt 2852 tokens
+holes-warnings: 0
+=== dflash-n11-r2 07:09:55
+healthy after 30s (attempt 1)
+dedicated 21,260 MiB
+
+
+t07 s0 prompt   2645 cache  24618 pp  2297.6 tg  265.5 n   362 draft 324/407 stop
+t07 s1 prompt   2666 cache  23078 pp  2155.8 tg   94.0 n  1024 draft 700/3543 length
+
+dflash-n11-r2: decode first half 139.5 tok/s, second half 164.9 tok/s (+18.2%), 16 turns, deepest prompt 2852 tokens
+holes-warnings: 0
+=== dflash2-n9-r2 07:13:46
+healthy after 30s (attempt 1)
+dedicated 21,287 MiB
+
+
+t07 s0 prompt   2646 cache  25498 pp  2072.9 tg  159.1 n   378 draft 314/567 stop
+t07 s1 prompt   2666 cache  23142 pp  2006.6 tg   80.7 n  1024 draft 682/3065 length
+
+dflash2-n9-r2: decode first half 121.6 tok/s, second half 127.5 tok/s (+4.9%), 16 turns, deepest prompt 2852 tokens
+holes-warnings: 0
+=== dflash-n9-r2 07:18:49
+healthy after 35s (attempt 1)
+dedicated 21,760 MiB
+
+
+t07 s0 prompt   2646 cache  25498 pp  1707.1 tg  141.7 n   378 draft 314/567 stop
+t07 s1 prompt   2666 cache  23142 pp  1728.0 tg   72.0 n  1024 draft 682/3065 length
+
+dflash-n9-r2: decode first half 105.7 tok/s, second half 111.3 tok/s (+5.3%), 16 turns, deepest prompt 2852 tokens
+holes-warnings: 0
+=== nospec-r2 07:24:30
+healthy after 35s (attempt 1)
+dedicated 19,693 MiB
+
+
+t07 s0 prompt   2645 cache  25310 pp  2095.7 tg   40.6 n   363 stop
+t07 s1 prompt   2666 cache  23305 pp  2086.6 tg   40.2 n  1024 length
+
+nospec-r2: decode first half 41.3 tok/s, second half 40.7 tok/s (-1.4%), 16 turns, deepest prompt 2852 tokens
+holes-warnings: 0
+BATCH2 DONE 07:34:45

@@ -1,0 +1,127 @@
+
+bench-quality — qwen3.8-27b via http://host.docker.internal:18080
+pass rate is executed, not judged; LOC is the over-engineering proxy
+
+control — reference implementations through the real assertions
+  merge_intervals   5/5
+  word_wrap         5/5
+  roman_to_int      5/5
+  flatten_dict      5/5
+  eval_expr         5/5
+  overlap_minutes   5/5
+  parse_csv_line    5/5
+  next_permutation  5/5
+  control PASSED
+
+running 4 level(s) x 8 task(s) x 2 repeat(s) — NOT the full grid, do not table this against one
+
+  none    merge_intervals   #1 5/5  loc= 14  wall=  5.2s
+  none    merge_intervals   #2 5/5  loc= 13  wall=  4.9s
+  none    word_wrap         #1 5/5  loc= 36  wall=  4.5s
+  none    word_wrap         #2 5/5  loc= 27  wall=  4.4s
+  none    roman_to_int      #1 5/5  loc= 49  wall= 10.6s
+  none    roman_to_int      #2 5/5  loc= 62  wall=  8.2s
+  none    flatten_dict      #1 5/5  loc= 11  wall=  1.4s
+  none    flatten_dict      #2 5/5  loc= 12  wall=  1.6s
+  none    eval_expr         #1 5/5  loc=101  wall=  8.8s
+  none    eval_expr         #2 5/5  loc=116  wall=  9.3s
+  none    overlap_minutes   #1 5/5  loc= 37  wall=  4.5s
+  none    overlap_minutes   #2 5/5  loc= 48  wall=  5.5s
+  none    parse_csv_line    #1 5/5  loc= 36  wall=  2.6s
+  none    parse_csv_line    #2 5/5  loc= 34  wall=  2.6s
+  none    next_permutation  #1 5/5  loc= 20  wall=  2.6s
+  none    next_permutation  #2 5/5  loc= 29  wall=  3.4s
+  low     merge_intervals   #1 5/5  loc= 11  wall=  7.8s
+  low     merge_intervals   #2 5/5  loc= 12  wall=  4.9s
+  low     word_wrap         #1 5/5  loc= 19  wall= 17.5s
+  low     word_wrap         #2 5/5  loc= 16  wall= 16.2s
+  low     roman_to_int      #1 5/5  loc= 15  wall= 16.6s
+  low     roman_to_int      #2 5/5  loc= 15  wall= 19.8s
+  low     flatten_dict      #1 5/5  loc= 10  wall=  6.3s
+  low     flatten_dict      #2 5/5  loc= 10  wall=  6.5s
+  low     eval_expr         #1 5/5  loc= 87  wall= 21.7s
+  low     eval_expr         #2 5/5  loc= 75  wall= 32.5s
+  low     overlap_minutes   #1 5/5  loc= 21  wall= 13.4s
+  low     overlap_minutes   #2 5/5  loc= 23  wall= 11.5s
+  low     parse_csv_line    #1 5/5  loc= 36  wall= 10.5s
+  low     parse_csv_line    #2 5/5  loc= 33  wall= 17.4s
+  low     next_permutation  #1 5/5  loc= 16  wall=  7.5s
+  low     next_permutation  #2 5/5  loc= 15  wall=  8.4s
+  medium  merge_intervals   #1 5/5  loc= 11  wall=  4.8s
+  medium  merge_intervals   #2 5/5  loc= 11  wall=  6.5s
+  medium  word_wrap         #1 5/5  loc= 15  wall= 33.1s
+  medium  word_wrap         #2 5/5  loc= 24  wall= 22.8s
+  medium  roman_to_int      #1 5/5  loc= 44  wall= 27.8s
+  medium  roman_to_int      #2 5/5  loc= 15  wall= 54.4s
+  medium  flatten_dict      #1 5/5  loc= 12  wall= 11.2s
+  medium  flatten_dict      #2 5/5  loc= 10  wall=  9.5s
+  medium  eval_expr         #1 5/5  loc= 70  wall= 40.1s
+  medium  eval_expr         #2 5/5  loc=142  wall= 78.2s
+  medium  overlap_minutes   #1 5/5  loc= 24  wall= 16.0s
+  medium  overlap_minutes   #2 5/5  loc= 22  wall= 15.8s
+  medium  parse_csv_line    #1 5/5  loc= 30  wall= 21.8s
+  medium  parse_csv_line    #2 5/5  loc= 34  wall= 27.5s
+  medium  next_permutation  #1 5/5  loc= 15  wall=  5.8s
+  medium  next_permutation  #2 5/5  loc= 15  wall= 10.7s
+  xhigh   merge_intervals   #1 5/5  loc= 17  wall= 13.3s
+  xhigh   merge_intervals   #2 5/5  loc= 10  wall=  7.0s
+  xhigh   word_wrap         #1 5/5  loc= 22  wall= 67.9s
+  xhigh   word_wrap         #2 5/5  loc= 17  wall= 64.3s
+  xhigh   roman_to_int      #1 5/5  loc= 34  wall= 65.0s
+  xhigh   roman_to_int      #2 5/5  loc= 35  wall= 70.7s
+  xhigh   flatten_dict      #1 5/5  loc= 13  wall= 22.9s
+  xhigh   flatten_dict      #2 5/5  loc= 13  wall= 20.7s
+  xhigh   eval_expr         #1 5/5  loc= 74  wall= 71.0s
+  xhigh   eval_expr         #2 0/5  loc= 74  wall= 68.0s
+  xhigh   overlap_minutes   #1 5/5  loc= 24  wall= 64.0s
+  xhigh   overlap_minutes   #2 5/5  loc= 28  wall= 50.8s
+  xhigh   parse_csv_line    #1 5/5  loc= 39  wall= 71.4s
+  xhigh   parse_csv_line    #2 5/5  loc= 34  wall= 75.1s
+  xhigh   next_permutation  #1 5/5  loc= 15  wall= 12.2s
+  xhigh   next_permutation  #2 5/5  loc= 16  wall= 14.6s
+
+=== REPRODUCIBILITY (per-run scores) ===
+  none    merge_intervals   [5, 5]   2/2 runs at 5/5
+  none    word_wrap         [5, 5]   2/2 runs at 5/5
+  none    roman_to_int      [5, 5]   2/2 runs at 5/5
+  none    flatten_dict      [5, 5]   2/2 runs at 5/5
+  none    eval_expr         [5, 5]   2/2 runs at 5/5
+  none    overlap_minutes   [5, 5]   2/2 runs at 5/5
+  none    parse_csv_line    [5, 5]   2/2 runs at 5/5
+  none    next_permutation  [5, 5]   2/2 runs at 5/5
+  low     merge_intervals   [5, 5]   2/2 runs at 5/5
+  low     word_wrap         [5, 5]   2/2 runs at 5/5
+  low     roman_to_int      [5, 5]   2/2 runs at 5/5
+  low     flatten_dict      [5, 5]   2/2 runs at 5/5
+  low     eval_expr         [5, 5]   2/2 runs at 5/5
+  low     overlap_minutes   [5, 5]   2/2 runs at 5/5
+  low     parse_csv_line    [5, 5]   2/2 runs at 5/5
+  low     next_permutation  [5, 5]   2/2 runs at 5/5
+  medium  merge_intervals   [5, 5]   2/2 runs at 5/5
+  medium  word_wrap         [5, 5]   2/2 runs at 5/5
+  medium  roman_to_int      [5, 5]   2/2 runs at 5/5
+  medium  flatten_dict      [5, 5]   2/2 runs at 5/5
+  medium  eval_expr         [5, 5]   2/2 runs at 5/5
+  medium  overlap_minutes   [5, 5]   2/2 runs at 5/5
+  medium  parse_csv_line    [5, 5]   2/2 runs at 5/5
+  medium  next_permutation  [5, 5]   2/2 runs at 5/5
+  xhigh   merge_intervals   [5, 5]   2/2 runs at 5/5
+  xhigh   word_wrap         [5, 5]   2/2 runs at 5/5
+  xhigh   roman_to_int      [5, 5]   2/2 runs at 5/5
+  xhigh   flatten_dict      [5, 5]   2/2 runs at 5/5
+  xhigh   eval_expr         [5, 0]   1/2 runs at 5/5
+  xhigh   overlap_minutes   [5, 5]   2/2 runs at 5/5
+  xhigh   parse_csv_line    [5, 5]   2/2 runs at 5/5
+  xhigh   next_permutation  [5, 5]   2/2 runs at 5/5
+
+=== EFFORT vs QUALITY ===
+effort     tests passed   pass%    LOC  reason_ch   total s  empty
+none              80/80  100.0%    645          0     80.2s      0
+low               80/80  100.0%    414      54091    218.4s      0
+medium            80/80  100.0%    494      91066    386.0s      0
+xhigh             75/80   93.8%    465     174160    759.0s      0
+
+Read LOC as over-engineering, not effort: a level that ties on pass rate
+while writing more code is producing a worse answer, which is the whole
+complaint about the xhigh default. `empty` counts turns that returned no
+content at all — xhigh can spend a whole budget thinking and answer nothing.

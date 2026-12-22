@@ -1,0 +1,26 @@
+t00 s0 prompt   5419 cache      0 pp  2814.1 tg  107.2 n  1024 draft 722/1800 length
+t00 s1 prompt   5204 cache    193 pp  2732.4 tg  107.7 n  1024 draft 720/1808 length
+t01 s0 prompt   5218 cache   6442 pp  2608.3 tg  111.9 n  1024 draft 727/1775 length
+t01 s1 prompt   5217 cache   6420 pp  2698.9 tg   97.3 n  1024 draft 700/1920 length
+t02 s0 prompt   5219 cache  12683 pp  2611.9 tg  102.5 n  1024 draft 713/1855 length
+t02 s1 prompt   5193 cache  12660 pp  2534.9 tg  118.1 n   777 draft 570/1242 stop
+t03 s0 prompt   5244 cache  18925 pp  2607.4 tg  122.5 n   893 draft 663/1380 stop
+t03 s1 prompt   5262 cache  18630 pp  2496.4 tg  150.0 n   614 draft 486/768 stop
+t04 s0 prompt   5198 cache  25062 pp  2438.1 tg  103.7 n  1024 draft 710/1870 length
+t04 s1 prompt   5194 cache  24506 pp  2620.9 tg  105.9 n  1024 draft 717/1826 length
+t05 s0 prompt   5187 cache  31283 pp  2492.1 tg  160.8 n   531 draft 428/612 stop
+t05 s1 prompt   5192 cache  30723 pp  2556.0 tg  182.2 n   373 draft 310/378 stop
+t06 s0 prompt   5229 cache  37000 pp  2339.2 tg  118.5 n   776 draft 572/1218 stop
+t06 s1 prompt   5182 cache  36288 pp  2497.3 tg  118.6 n   941 draft 689/1512 stop
+t07 s0 prompt   5223 cache  43004 pp  2245.0 tg  173.0 n   357 draft 295/372 stop
+t07 s1 prompt   5185 cache  42411 pp  2491.4 tg  190.8 n   351 draft 296/336 stop
+t08 s0 prompt   5194 cache  48584 pp  2244.1 tg  186.5 n   353 draft 297/336 stop
+t08 s1 prompt   5194 cache  47947 pp  2398.3 tg  167.3 n   387 draft 319/402 stop
+t09 s0 prompt   5184 cache  54131 pp  2331.4 tg  159.4 n   363 draft 294/408 stop
+t09 s1 prompt   5192 cache  53527 pp  2367.1 tg  176.0 n   340 draft 284/330 stop
+t10 s0 prompt   5232 cache  59677 pp  2262.9 tg  176.4 n   360 draft 300/360 stop
+t10 s1 prompt   5237 cache  59058 pp  2317.7 tg  196.9 n   339 draft 290/300 stop
+t11 s0 prompt   5225 cache  65269 pp  2305.2 tg  125.8 n   546 draft 415/786 stop
+t11 s1 prompt   5248 cache  64634 pp  2306.9 tg  188.4 n   307 draft 259/282 stop
+
+muse-deep: decode first half 122.5 tok/s, second half 164.8 tok/s (+34.6%), 24 turns, deepest prompt 5419 tokens

@@ -1,0 +1,5 @@
+size~300: first: cache_n 0 prompt_n 490 (246 ms) | repeat: cache_n 485 prompt_n 5 (138 ms) | next-turn: cache_n 485 prompt_n 133 (191 ms)
+size~1000: first: cache_n 0 prompt_n 1362 (543 ms) | repeat: cache_n 1357 prompt_n 5 (188 ms) | next-turn: cache_n 1357 prompt_n 110 (263 ms)
+size~1800: first: cache_n 0 prompt_n 2331 (1091 ms) | repeat: cache_n 2330 prompt_n 1 (629 ms) | next-turn: cache_n 2440 prompt_n 11 (455 ms)
+size~2600: first: cache_n 0 prompt_n 3342 (1238 ms) | repeat: cache_n 3341 prompt_n 1 (105 ms) | next-turn: cache_n 3484 prompt_n 11 (236 ms)
+size~6000: first: cache_n 0 prompt_n 7716 (3089 ms) | repeat: cache_n 7715 prompt_n 1 (550 ms) | next-turn: cache_n 7843 prompt_n 11 (665 ms)

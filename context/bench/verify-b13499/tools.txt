@@ -1,0 +1,216 @@
+tool-count bench — http://127.0.0.1:18082, model qwen3.8-27b
+  counts=[0, 5, 15, 40, 100] repeat=3 max_tokens=512 warmup=1
+  warmup 1/1 (discarded) ...
+
+tools=0
+  tools=0     status=200  ERROR no `timings` block in the response — talking to forge instead of llama, or an engine that does not report it
+  tools=0     status=200  ERROR no `timings` block in the response — talking to forge instead of llama, or an engine that does not report it
+  tools=0     status=200  ERROR no `timings` block in the response — talking to forge instead of llama, or an engine that does not report it
+
+tools=5
+  tools=5     status=200  ERROR no `timings` block in the response — talking to forge instead of llama, or an engine that does not report it
+  tools=5     status=200  ERROR no `timings` block in the response — talking to forge instead of llama, or an engine that does not report it
+  tools=5     status=200  ERROR no `timings` block in the response — talking to forge instead of llama, or an engine that does not report it
+
+tools=15
+  tools=15    status=200  ERROR no `timings` block in the response — talking to forge instead of llama, or an engine that does not report it
+  tools=15    status=200  ERROR no `timings` block in the response — talking to forge instead of llama, or an engine that does not report it
+  tools=15    status=200  ERROR no `timings` block in the response — talking to forge instead of llama, or an engine that does not report it
+
+tools=40
+  tools=40    status=200  ERROR no `timings` block in the response — talking to forge instead of llama, or an engine that does not report it
+  tools=40    status=200  ERROR no `timings` block in the response — talking to forge instead of llama, or an engine that does not report it
+  tools=40    status=200  ERROR no `timings` block in the response — talking to forge instead of llama, or an engine that does not report it
+
+tools=100
+  tools=100   status=200  ERROR no `timings` block in the response — talking to forge instead of llama, or an engine that does not report it
+  tools=100   status=200  ERROR no `timings` block in the response — talking to forge instead of llama, or an engine that does not report it
+  tools=100   status=200  ERROR no `timings` block in the response — talking to forge instead of llama, or an engine that does not report it
+
+[warn] no usable zero-tool arm, so no ballast arms can be sized — skipping the depth control.
+
+summary — decode tok/s by tool count
+  tools=0    no usable runs (0 tool-called, 3 errored)
+  tools=5    no usable runs (0 tool-called, 3 errored)
+  tools=15   no usable runs (0 tool-called, 3 errored)
+  tools=40   no usable runs (0 tool-called, 3 errored)
+  tools=100  no usable runs (0 tool-called, 3 errored)
+
+[warn] the zero-tool control produced no usable run, so the rows above are not interpretable as a tool-grammar cost.
+
+grammar cost, depth-matched — tools=N against no-tools padded to the same depth
+  no comparable pairs — nothing can be attributed to the grammar from this run.
+
+{
+  "workload": "tools",
+  "rows": [
+    {
+      "n_tools": 0,
+      "status": 200,
+      "wall_s": 6.49,
+      "arm": "control",
+      "error": "no `timings` block in the response \u2014 talking to forge instead of llama, or an engine that does not report it"
+    },
+    {
+      "n_tools": 0,
+      "status": 200,
+      "wall_s": 6.34,
+      "arm": "control",
+      "error": "no `timings` block in the response \u2014 talking to forge instead of llama, or an engine that does not report it"
+    },
+    {
+      "n_tools": 0,
+      "status": 200,
+      "wall_s": 6.3,
+      "arm": "control",
+      "error": "no `timings` block in the response \u2014 talking to forge instead of llama, or an engine that does not report it"
+    },
+    {
+      "n_tools": 5,
+      "status": 200,
+      "wall_s": 7.52,
+      "arm": "tools",
+      "error": "no `timings` block in the response \u2014 talking to forge instead of llama, or an engine that does not report it"
+    },
+    {
+      "n_tools": 5,
+      "status": 200,
+      "wall_s": 7.51,
+      "arm": "tools",
+      "error": "no `timings` block in the response \u2014 talking to forge instead of llama, or an engine that does not report it"
+    },
+    {
+      "n_tools": 5,
+      "status": 200,
+      "wall_s": 7.75,
+      "arm": "tools",
+      "error": "no `timings` block in the response \u2014 talking to forge instead of llama, or an engine that does not report it"
+    },
+    {
+      "n_tools": 15,
+      "status": 200,
+      "wall_s": 9.29,
+      "arm": "tools",
+      "error": "no `timings` block in the response \u2014 talking to forge instead of llama, or an engine that does not report it"
+    },
+    {
+      "n_tools": 15,
+      "status": 200,
+      "wall_s": 9.61,
+      "arm": "tools",
+      "error": "no `timings` block in the response \u2014 talking to forge instead of llama, or an engine that does not report it"
+    },
+    {
+      "n_tools": 15,
+      "status": 200,
+      "wall_s": 8.54,
+      "arm": "tools",
+      "error": "no `timings` block in the response \u2014 talking to forge instead of llama, or an engine that does not report it"
+    },
+    {
+      "n_tools": 40,
+      "status": 200,
+      "wall_s": 9.77,
+      "arm": "tools",
+      "error": "no `timings` block in the response \u2014 talking to forge instead of llama, or an engine that does not report it"
+    },
+    {
+      "n_tools": 40,
+      "status": 200,
+      "wall_s": 9.67,
+      "arm": "tools",
+      "error": "no `timings` block in the response \u2014 talking to forge instead of llama, or an engine that does not report it"
+    },
+    {
+      "n_tools": 40,
+      "status": 200,
+      "wall_s": 10.26,
+      "arm": "tools",
+      "error": "no `timings` block in the response \u2014 talking to forge instead of llama, or an engine that does not report it"
+    },
+    {
+      "n_tools": 100,
+      "status": 200,
+      "wall_s": 12.98,
+      "arm": "tools",
+      "error": "no `timings` block in the response \u2014 talking to forge instead of llama, or an engine that does not report it"
+    },
+    {
+      "n_tools": 100,
+      "status": 200,
+      "wall_s": 11.61,
+      "arm": "tools",
+      "error": "no `timings` block in the response \u2014 talking to forge instead of llama, or an engine that does not report it"
+    },
+    {
+      "n_tools": 100,
+      "status": 200,
+      "wall_s": 13.13,
+      "arm": "tools",
+      "error": "no `timings` block in the response \u2014 talking to forge instead of llama, or an engine that does not report it"
+    }
+  ],
+  "summary": {
+    "0": {
+      "runs": 3,
+      "usable": 0,
+      "excluded_tool_called": 0,
+      "excluded_error": 3,
+      "decode_mean": null,
+      "decode_median": null,
+      "decode_min": null,
+      "decode_max": null
+    },
+    "5": {
+      "runs": 3,
+      "usable": 0,
+      "excluded_tool_called": 0,
+      "excluded_error": 3,
+      "decode_mean": null,
+      "decode_median": null,
+      "decode_min": null,
+      "decode_max": null
+    },
+    "15": {
+      "runs": 3,
+      "usable": 0,
+      "excluded_tool_called": 0,
+      "excluded_error": 3,
+      "decode_mean": null,
+      "decode_median": null,
+      "decode_min": null,
+      "decode_max": null
+    },
+    "40": {
+      "runs": 3,
+      "usable": 0,
+      "excluded_tool_called": 0,
+      "excluded_error": 3,
+      "decode_mean": null,
+      "decode_median": null,
+      "decode_min": null,
+      "decode_max": null
+    },
+    "100": {
+      "runs": 3,
+      "usable": 0,
+      "excluded_tool_called": 0,
+      "excluded_error": 3,
+      "decode_mean": null,
+      "decode_median": null,
+      "decode_min": null,
+      "decode_max": null
+    }
+  },
+  "grammar_cost": {},
+  "counts": [
+    0,
+    5,
+    15,
+    40,
+    100
+  ],
+  "repeat": 3,
+  "max_tokens": 512,
+  "warmup": 1
+}

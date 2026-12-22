@@ -1,0 +1,156 @@
+bake wait over 20:09:09, load 22.37 16.76 10.96 21/1819 785587
+=== ud-128k 20:09:23 load 25.19 avail 14808 MiB
+==> measuring the idle GPU floor — this STOPS llama, which every probe would anyway
+warn idle-floor read returned nothing from ghcr.io/ggml-org/llama.cpp:server-cuda-b13499 (image missing, or no GPU)
+warn   could not read an idle floor; VRAM deltas will be absolute only
+==> ud-128k — CTX_SIZE=131072
+    DRY_PENALTY_LAST_N set to 131072 with it (b10573 rejects the old -1 sentinel)
+==>   recreating llama (cold load is ~15 min on this box) ...
+  ok   llama healthy
+==>   benching [prefill] ...
+==>   stopping llama to collect its own memory breakdown (it prints at exit) ...
+  ok   ud-128k — n_ctx=131072  VRAM 23765/24564 MiB (idle floor ?)
+==> .env restored to its pre-probe state (which differed from HEAD)
+==> restoring the pre-probe server so the stack is left as it was found
+
+==> capacity probes
+LABEL              LOADED    N_CTX  VRAM-MiB  FREE-MiB  DEC-MEAN   SPREAD  SPREAD%  DRAFT/CYC  SETTINGS
+--------------------------------------------------------------------------------------------------------------
+ud-128k               yes   131072     23765       799      36.2     17.9    49.3%       4.99  CTX_SIZE=131072
+
+LOADED=NO is a result: the config does not fit. VRAM is whole-device,
+so read it against the idle floor recorded in each JSON, not as zero.
+DEC-MEAN is the mean of the bench runs, and only comparable within one
+workload — see --bench in the header.
+
+READ SPREAD% BEFORE READING DEC-MEAN. Above ~15% the runs disagree with
+each other more than any config effect this probe can resolve, and the
+mean is an artefact of whichever run got starved. Re-run on a quiet box
+rather than quoting it. DRAFT/CYC survives contention when decode does
+not, so when the two disagree, believe DRAFT/CYC.
+
+==> provenance
+  [current stack] 1 result(s)
+    llama=server-cuda-b13499  digest=be3d4d956db6  gguf=Qwen3.8-27B-UD-Q4_K_XL.gguf 17559178144b mtime 1797713512
+  ok   all results came off the stack this box is configured for
+  ok probe complete
+=== ud-128k exit 0 20:24:10
+=== ud-160k 20:24:15 load 10.00 avail 12125 MiB
+==> measuring the idle GPU floor — this STOPS llama, which every probe would anyway
+  idle floor: 1803/24564 MiB
+==> ud-160k — CTX_SIZE=163840
+    DRY_PENALTY_LAST_N set to 163840 with it (b10573 rejects the old -1 sentinel)
+==>   recreating llama (cold load is ~15 min on this box) ...
+  ok   llama healthy
+==>   benching [prefill] ...
+==>   stopping llama to collect its own memory breakdown (it prints at exit) ...
+  ok   ud-160k — n_ctx=163840  VRAM 23647/24564 MiB (idle floor 1803)
+==> .env restored to its pre-probe state (which differed from HEAD)
+==> restoring the pre-probe server so the stack is left as it was found
+
+==> capacity probes
+LABEL              LOADED    N_CTX  VRAM-MiB  FREE-MiB  DEC-MEAN   SPREAD  SPREAD%  DRAFT/CYC  SETTINGS
+--------------------------------------------------------------------------------------------------------------
+ud-128k               yes   131072     23765       799      36.2     17.9    49.3%       4.99  CTX_SIZE=131072
+ud-160k               yes   163840     23647       917      20.0      8.4    42.1%       4.98  CTX_SIZE=163840
+
+LOADED=NO is a result: the config does not fit. VRAM is whole-device,
+so read it against the idle floor recorded in each JSON, not as zero.
+DEC-MEAN is the mean of the bench runs, and only comparable within one
+workload — see --bench in the header.
+
+READ SPREAD% BEFORE READING DEC-MEAN. Above ~15% the runs disagree with
+each other more than any config effect this probe can resolve, and the
+mean is an artefact of whichever run got starved. Re-run on a quiet box
+rather than quoting it. DRAFT/CYC survives contention when decode does
+not, so when the two disagree, believe DRAFT/CYC.
+
+==> provenance
+  [current stack] 2 result(s)
+    llama=server-cuda-b13499  digest=be3d4d956db6  gguf=Qwen3.8-27B-UD-Q4_K_XL.gguf 17559178144b mtime 1797713512
+  ok   all results came off the stack this box is configured for
+  ok probe complete
+=== ud-160k exit 0 20:46:44
+=== ud-200k 20:46:52 load 22.52 avail 14338 MiB
+==> measuring the idle GPU floor — this STOPS llama, which every probe would anyway
+  idle floor: 804/24564 MiB
+==> ud-200k — CTX_SIZE=204800
+    DRY_PENALTY_LAST_N set to 204800 with it (b10573 rejects the old -1 sentinel)
+==>   recreating llama (cold load is ~15 min on this box) ...
+  ok   llama healthy
+==>   benching [prefill] ...
+warn   bench failed; see context/bench/capacity-b13499/ud-200k.log
+==>   stopping llama to collect its own memory breakdown (it prints at exit) ...
+  ok   ud-200k — n_ctx=204800  VRAM 24025/24564 MiB (idle floor 804)
+==> .env restored to its pre-probe state (which differed from HEAD)
+==> restoring the pre-probe server so the stack is left as it was found
+
+==> capacity probes
+LABEL              LOADED    N_CTX  VRAM-MiB  FREE-MiB  DEC-MEAN   SPREAD  SPREAD%  DRAFT/CYC  SETTINGS
+--------------------------------------------------------------------------------------------------------------
+ud-128k               yes   131072     23765       799      36.2     17.9    49.3%       4.99  CTX_SIZE=131072
+ud-160k               yes   163840     23647       917      20.0      8.4    42.1%       4.98  CTX_SIZE=163840
+ud-200k               yes   204800     24025       539         -        -        -          -  CTX_SIZE=204800
+
+LOADED=NO is a result: the config does not fit. VRAM is whole-device,
+so read it against the idle floor recorded in each JSON, not as zero.
+DEC-MEAN is the mean of the bench runs, and only comparable within one
+workload — see --bench in the header.
+
+READ SPREAD% BEFORE READING DEC-MEAN. Above ~15% the runs disagree with
+each other more than any config effect this probe can resolve, and the
+mean is an artefact of whichever run got starved. Re-run on a quiet box
+rather than quoting it. DRAFT/CYC survives contention when decode does
+not, so when the two disagree, believe DRAFT/CYC.
+
+==> provenance
+  [current stack] 3 result(s)
+    llama=server-cuda-b13499  digest=be3d4d956db6  gguf=Qwen3.8-27B-UD-Q4_K_XL.gguf 17559178144b mtime 1797713512
+  ok   all results came off the stack this box is configured for
+  ok probe complete
+=== ud-200k exit 0 21:20:24
+=== gsq-200k 21:20:30 load 5.32 avail 16843 MiB
+==> measuring the idle GPU floor — this STOPS llama, which every probe would anyway
+  idle floor: 935/24564 MiB
+==> gsq-200k — CTX_SIZE=204800
+    DRY_PENALTY_LAST_N set to 204800 with it (b10573 rejects the old -1 sentinel)
+==>   recreating llama (cold load is ~15 min on this box) ...
+  ok   llama healthy
+==>   benching [prefill] ...
+==>   stopping llama to collect its own memory breakdown (it prints at exit) ...
+  ok   gsq-200k — n_ctx=204800  VRAM 21431/24564 MiB (idle floor 935)
+==> .env restored to its pre-probe state (which differed from HEAD)
+==> restoring the pre-probe server so the stack is left as it was found
+
+==> capacity probes
+LABEL              LOADED    N_CTX  VRAM-MiB  FREE-MiB  DEC-MEAN   SPREAD  SPREAD%  DRAFT/CYC  SETTINGS
+--------------------------------------------------------------------------------------------------------------
+ud-128k               yes   131072     23765       799      36.2     17.9    49.3%       4.99  CTX_SIZE=131072
+ud-160k               yes   163840     23647       917      20.0      8.4    42.1%       4.98  CTX_SIZE=163840
+ud-200k               yes   204800     24025       539         -        -        -          -  CTX_SIZE=204800
+gsq-200k              yes   204800     21431      3133      40.4      9.6    23.7%       5.12  CTX_SIZE=204800
+
+LOADED=NO is a result: the config does not fit. VRAM is whole-device,
+so read it against the idle floor recorded in each JSON, not as zero.
+DEC-MEAN is the mean of the bench runs, and only comparable within one
+workload — see --bench in the header.
+
+READ SPREAD% BEFORE READING DEC-MEAN. Above ~15% the runs disagree with
+each other more than any config effect this probe can resolve, and the
+mean is an artefact of whichever run got starved. Re-run on a quiet box
+rather than quoting it. DRAFT/CYC survives contention when decode does
+not, so when the two disagree, believe DRAFT/CYC.
+
+==> provenance
+warn THIS TABLE MIXES 2 DIFFERENT STACKS. The rows above are NOT comparable.
+  [current stack] 1 result(s)
+    llama=server-cuda-b13499  digest=be3d4d956db6  gguf=Qwen3.8-27B-GSQ-RCO-IQ3_S-mtp.gguf 12120016960b mtime 1791083931
+warn   [DIFFERENT STACK] 3 result(s): ud-128k, ud-160k, ud-200k
+warn     llama=server-cuda-b13499  digest=be3d4d956db6  gguf=Qwen3.8-27B-UD-Q4_K_XL.gguf 17559178144b mtime 1797713512
+      gguf_file: Qwen3.8-27B-UD-Q4_K_XL.gguf  ->  Qwen3.8-27B-GSQ-RCO-IQ3_S-mtp.gguf
+      gguf_mtime: 1797713512  ->  1791083931
+      gguf_size: 17559178144  ->  12120016960
+      model_repo: unsloth/Qwen3.8-27B-GGUF  ->  ISTA-DASLab/Qwen3.8-27B-GSQ-RCO-GGUF
+  ok probe complete
+=== gsq-200k exit 0 21:33:18
+CAPACITY DONE 21:33:19

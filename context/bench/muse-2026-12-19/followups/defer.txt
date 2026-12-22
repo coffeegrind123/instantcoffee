@@ -1,0 +1,4 @@
+eager: HTTP 200 ['{"name": "fetch", "description": "Fetch a URL", "parameters": {"type": "object", "properties": {"url": {"type": "string"}}, "required": ["url"], "additionalProperties": false}}']
+on function: HTTP 200 ['{"name": "fetch", "description": "Fetch a URL [deferred: use tool_search to load full schema]", "defer_loading": true}']
+next to type: HTTP 200 ['{"name": "fetch", "description": "Fetch a URL [deferred: use tool_search to load full schema]", "defer_loading": true}']
+namespace: HTTP 500 ['{"error":{"code":500,"message":"Failed to parse tools: Unsupported tool type: {\\"type\\":\\"namespace\\",\\"name\\":\\"web\\",\\"defer_loading\\":true,\\"tools\\":[{\\"name\\":\\"fetch\\",\\"description\\":\\"Fetch a U']
