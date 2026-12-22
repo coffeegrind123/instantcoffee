@@ -116,10 +116,9 @@ against; the format is as specified in the task, not measured from a live model.
 ## Findings outside the 13
 
 - **0.11 refuses non-text content blocks at ingress.** `core/codecs.py:59-67`
-  raises on any block that is not `text`, so an `image_url` part is a 400 now
-  (0.10.0 forwarded it). `.env` has `MMPROJ_FILE=` empty, so nothing on this
-  stack sends one today; turning on a vision projector would break on forge, not
-  on llama. Pinned as upstream behaviour in test_forge_patches.py.
+  raises on any block that is not `text`, so an `image_url` part was a 400
+  (0.10.0 forwarded it). Fixed 2026-12-22 by `patches/forge_image_ingress.py`:
+  images pass in place on both wires, unknown block kinds are still refused.
 - On the passthrough branch, a rejected tool call reaches the client as the
   text `[('bash', '{"command": ...')]` (`core/inference.py:132-138`). Unchanged
   from 0.10; now at least carries reasoning, usage and `length`.

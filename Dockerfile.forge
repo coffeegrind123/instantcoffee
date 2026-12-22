@@ -213,6 +213,11 @@ RUN pip install --no-cache-dir \
 # unknown tools, and teaches the malformed-tool-call 500 gate the same markup.
 # See patches/forge_atem_rescue.py.
 #
+# PATCH 16 (image_ingress) forwards image blocks. 0.11's typed message model
+# refuses any content block that is not text, so with a vision projector loaded
+# an image request was still a 400 here. Unknown block kinds stay refused.
+# See patches/forge_image_ingress.py.
+#
 # ORDER MATTERS and is enforced by the patches themselves: reasoning_passthrough
 # before anthropic_reasoning, toolcall_passthrough and text_sse_passthrough;
 # toolcall_passthrough before empty_turn; sse_error_shape before
@@ -224,6 +229,7 @@ COPY patches/forge_cached_tokens.py \
      patches/forge_text_sse_passthrough.py \
      patches/forge_llamafile_timeout.py patches/forge_sse_error_shape.py \
      patches/forge_backend_error_detail.py patches/forge_atem_rescue.py \
+     patches/forge_image_ingress.py \
      /tmp/patches/
 RUN SITE="$(python -c 'import site; print(site.getsitepackages()[0])')" \
     && python /tmp/patches/forge_cached_tokens.py "$SITE" \
@@ -238,6 +244,7 @@ RUN SITE="$(python -c 'import site; print(site.getsitepackages()[0])')" \
     && python /tmp/patches/forge_sse_error_shape.py "$SITE" \
     && python /tmp/patches/forge_backend_error_detail.py "$SITE" \
     && python /tmp/patches/forge_atem_rescue.py "$SITE" \
+    && python /tmp/patches/forge_image_ingress.py "$SITE" \
     && rm -rf /tmp/patches
 
 # Recorded in the image so `docker inspect` can answer "what is actually running"

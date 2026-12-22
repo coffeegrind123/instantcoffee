@@ -208,6 +208,9 @@ patches/
                         (<atem:function_calls><atem:invoke name=...>) written as
                         plain text, typed by the tool's own schema; and the
                         malformed-tool-call 500 gate learns the same markup
+  forge_image_ingress.py  image blocks, OpenAI's and Anthropic's, reach llama
+                        in place instead of being refused with a 400; unknown
+                        block kinds are still refused
 .pi/extensions/
   stack.ts              /stack command + stack_status tool inside pi
   browser-mcp.ts        registers the browser server with pi's built-in MCP

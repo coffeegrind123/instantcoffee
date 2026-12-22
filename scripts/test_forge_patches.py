@@ -28,6 +28,8 @@ WHAT IT PINS
 
   merge_consecutive     (dropped at 0.11: fixed upstream in 0.10.1) list content
                         on adjacent same-role messages merges instead of raising
+  image_ingress         image blocks reach the backend in place, on both wires,
+                        and unknown block kinds are still refused
   cached_tokens         prompt_tokens_details survives the usage rebuild
   reasoning_passthrough a reasoning-only turn is not destroyed, finish_reason is
                         the backend's rather than "stop", and the finish_reason
@@ -249,19 +251,58 @@ def main() -> int:
         eq("the retyped-question request reaches the backend as ONE user turn", len(sent), 1)
         check("...carrying both texts", "first try" in json.dumps(sent) and "retyped" in json.dumps(sent))
 
-    # Upstream behaviour pinned, not fixed: 0.11 ingress refuses non-text blocks
-    # (core/codecs.py text_parts). This stack runs MMPROJ_FILE empty; if that
-    # ever changes, this is the check that says images are refused, not lost.
-    with guarded("non-text ingress"):
+    # ── image_ingress ─────────────────────────────────────────────────────────
+    print("\npatches/forge_image_ingress.py")
+    PNG = "data:image/png;base64,iVBORw0KGgo="
+    image = {"type": "image_url", "image_url": {"url": PNG, "detail": "high"}}
+    text = lambda t: {"type": "text", "text": t}  # noqa: E731
+    with guarded("image in a user turn"):
+        _, bodies = proxy({"messages": [{"role": "user", "content": [
+            text("before"), image, text("after")]}]}, [llama("x")])
+        eq("an image reaches the backend verbatim, in its place between the texts",
+           bodies[0]["messages"][0]["content"], [text("before"), image, text("after")])
+    with guarded("image with tools"):
+        _, bodies = proxy({"messages": [
+            {"role": "user", "content": "look"},
+            {"role": "assistant", "content": None, "tool_calls": [call("bash", '{"command": "ls"}')]},
+            {"role": "tool", "tool_call_id": "c1", "content": [text("shot"), image]},
+            {"role": "user", "content": [image]},
+            {"role": "user", "content": "what is it?"}], "tools": [BASH_TOOL]}, [llama("x")])
+        sent = bodies[0]["messages"]
+        eq("an image in a tool result survives", sent[2]["content"], [text("shot"), image])
+        check("an image-only turn merged with the next keeps both",
+              len(sent) == 4 and image in sent[3]["content"] and text("what is it?") in sent[3]["content"],
+              repr(sent[3:]))
+    with guarded("anthropic images"):
+        b64 = {"type": "image", "source": {"type": "base64", "media_type": "image/png",
+                                           "data": "iVBORw0KGgo="}}
+        url = {"type": "image", "source": {"type": "url", "url": "https://example.com/a.png"}}
+        want = {"type": "image_url", "image_url": {"url": PNG}}
+        _, bodies = proxy({"max_tokens": 16, "messages": [
+            {"role": "user", "content": [text("a"), b64, url]},
+            {"role": "assistant", "content": [
+                {"type": "tool_use", "id": "t1", "name": "shot", "input": {}}]},
+            {"role": "user", "content": [
+                {"type": "tool_result", "tool_use_id": "t1", "content": [b64]}]}]},
+            [llama("x")], protocol="anthropic")
+        sent = bodies[0]["messages"]
+        eq("Anthropic image blocks become image_url for llama", sent[0]["content"],
+           [text("a"), want, {"type": "image_url", "image_url": {"url": "https://example.com/a.png"}}])
+        eq("...inside a tool_result too", sent[2]["content"], [want])
+    with guarded("anthropic renderer"):
+        from forge.core.codecs import anthropic_state, render_anthropic
+        _, out = render_anthropic(anthropic_state([{"role": "user", "content": [text("a"), b64, url]}]).messages)
+        eq("an Anthropic backend gets its own image shape back", out[0]["content"], [text("a"), b64, url])
+    with guarded("malformed and unknown blocks"):
         from forge.proxy.handler import _RequestInputError
-        try:
-            proxy({"messages": [{"role": "user", "content": [
-                {"type": "image_url", "image_url": {"url": "data:,"}}]}]}, [llama("x")])
-            refused = False
-        except _RequestInputError:
-            refused = True
-        check("an image block is REFUSED at ingress (0.11 upstream), not silently dropped",
-              refused)
+        for label, block in (("an unknown block kind", {"type": "input_file", "file": {}}),
+                             ("an image_url with no url", {"type": "image_url", "image_url": {}})):
+            try:
+                proxy({"messages": [{"role": "user", "content": [block]}]}, [llama("x")])
+                refused = False
+            except _RequestInputError:
+                refused = True
+            check(f"control: {label} is still REFUSED, not dropped", refused)
 
     # ── cached_tokens ─────────────────────────────────────────────────────────
     print("\npatches/forge_cached_tokens.py")
