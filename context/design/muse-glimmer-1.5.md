@@ -228,35 +228,8 @@ Full detail, links and verdicts for the 2026-12-21 rounds: `context/research/com
 
 ## Sources (for the next round of research)
 
-Where the community data above came from, and how to get at it from this
-container. Re-run the searches with a later date range; new threads appear daily.
-
-**Access notes (2026-12-20; 2026-12-21 re-run).** 2026-12-21: Reddit showed a
-  reCAPTCHA, then a 403 "blocked by network security"; opening a thread URL
-  first passed a JS challenge and search worked after; ~45 s between bursts of
-  2-3 threads held. xitter.gq: `bypass_cloudflare` timed out but the
-  Turnstile showed Success and Continue worked; narrow queries 503 "No cached
-  or community results". HN: Algolia `search_by_date` with
-  `--data-urlencode "numericFilters=created_at_i>EPOCH"` and
-  `tags=comment,story_<id>` for new comments on a thread.
-- Reddit: curl/API are blocked. The browser MCP can open `www.reddit.com`
-  subreddit search and thread pages (a reCAPTCHA page appeared once, then
-  search worked). `old.reddit.com` now requires login. The `/best/` listing
-  does not infinite-scroll without login: use search instead. Rate limit
-  ~10 threads per burst. Read a thread with `get_text_content(selector="main")`.
-- X: no direct access; use the Nitter-style mirror `xitter.gq`. It shows a
-  Cloudflare Turnstile: `bypass_cloudflare`, then click **Continue** (pass
-  lasts 5 minutes). Free searches return only cached "community" posts, and
-  narrow queries (`glimmer dflash`) often return nothing: the operator pasted
-  the useful posts by hand.
-- Hacker News: the Algolia API works with curl:
-  `curl -s 'https://hn.algolia.com/api/v1/search_by_date?query=muse%20glimmer&tags=story&hitsPerPage=20'`,
-  and a thread's whole comment tree: `curl -s https://hn.algolia.com/api/v1/items/<id>`.
-  The big thread (239 comments) is too long for one web fetch; use the items API.
-- GitHub: `gh` only (`gh search repos "muse glimmer" --sort updated`,
-  `gh search issues "glimmer 1.5" --repo ggml-org/llama.cpp --sort updated`,
-  `gh api -H "Accept: application/vnd.github.raw" repos/<o>/<r>/readme`).
-  `gh search code` is capped at 10/min and found no Glimmer 1.5 launch lines.
+The links behind the community data above. How to search each site, and the rules
+for a round, are in `context/research/PROTOCOL.md`.
 
 **Reddit (r/LocalLLaMA).** Searches:
 - https://www.reddit.com/r/LocalLLaMA/search/?q=glimmer&sort=top&t=week

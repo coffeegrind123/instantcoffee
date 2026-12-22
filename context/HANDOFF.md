@@ -4215,6 +4215,8 @@ Ranked. **OPEN-WORK §00 and §00b carry the full versions.**
 
 ## 9. Tooling note: how to actually read Reddit from this box
 
+> Superseded by `context/research/PROTOCOL.md` (2026-12-22). Kept as history.
+
 Both sweeps needed this and the first one did not write it down. Recorded so a
 third does not re-derive it.
 
