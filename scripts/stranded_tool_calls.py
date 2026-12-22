@@ -103,13 +103,21 @@ def call_name(wrapper_inner):
     return m.group(1) if m else None
 
 
-def scan_reasoning(rc, declared):
-    """Every <tool_call> opener in the reasoning text, classified.
+# Muse Glimmer 1.5's ATEM markup: one <atem:invoke name="..."> per call inside
+# an <atem:function_calls> block. The name is an attribute, so each invoke is
+# its own hit and no JSON parse is involved.
+ATEM_INVOKE_RE = re.compile(r'<atem:invoke\s+name="([^"]*)"')
 
-    Returns a list of dicts: {name, fenced, declared}. The opener position is
-    what the fence test keys on; a wrapper opened inside a fence is quoted.
+
+def scan_reasoning(rc, declared):
+    """Every tool-call opener in the reasoning text, classified.
+
+    Both markups count: Qwen's <tool_call> wrapper and Muse's <atem:invoke>.
+    Returns a list of dicts: {name, fenced, declared}, in text order. The
+    opener position is what the fence test keys on; a call opened inside a
+    fence is quoted.
     """
-    hits = []
+    found = []
     spans = code_spans(rc)
     start = 0
     while True:
@@ -118,14 +126,19 @@ def scan_reasoning(rc, declared):
             break
         c = rc.find(CLOSE, o + len(OPEN))
         inner = rc[o + len(OPEN): (c if c != -1 else len(rc))]
-        name = call_name(inner)
-        hits.append({
-            "name": name,
-            "fenced": in_any_span(o, spans),
-            "declared": name in declared if name else False,
-        })
+        found.append((o, call_name(inner)))
         start = (c + len(CLOSE)) if c != -1 else (o + len(OPEN))
-    return hits
+    for m in ATEM_INVOKE_RE.finditer(rc):
+        found.append((m.start(), m.group(1) or None))
+    found.sort(key=lambda hit: hit[0])
+    return [
+        {
+            "name": name,
+            "fenced": in_any_span(pos, spans),
+            "declared": name in declared if name else False,
+        }
+        for pos, name in found
+    ]
 
 
 def classify(record):
@@ -222,7 +235,7 @@ def main(argv=None):
 
     print(f"completions        {totals['completions']}")
     print(f"  with reasoning   {totals['with_reasoning']}")
-    print(f"  with <tool_call> {totals['with_markup']}")
+    print(f"  with tool markup {totals['with_markup']}")
     print(f"STRANDED (recoverable, lost): {totals['stranded']}")
     print(f"  undeclared name (stays text, logged): {totals['undeclared']}")
     print(f"  fenced/quoted (correctly text):       {totals['fenced']}")

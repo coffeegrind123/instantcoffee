@@ -149,6 +149,20 @@ def probe(repo, name, nbytes=48 << 20):
         "thinking": "thinking" in tmpl,
         "nextn_tensors": len(nextn),
         "nextn_sample": nextn[:4],
+        # Window and attention shape. A GGUF's context_length is what
+        # llama-server caps -c at, so a file that declares less than the
+        # card's window is found here rather than at load.
+        "context_length": kv.get(f"{arch}.context_length"),
+        "sliding_window": kv.get(f"{arch}.attention.sliding_window"),
+        "head_count_kv": kv.get(f"{arch}.attention.head_count_kv"),
+        # Muse Glimmer's template: ATEM tool calls, and two values it writes
+        # into the system prompt (a change in either one is a full re-prefill).
+        "atem": "<atem:function_calls>" in tmpl,
+        "preserve_thinking": "preserve_thinking" in tmpl,
+        "current_date": "current_date" in tmpl,
+        # Speculative drafters and vision projectors carry their own arch.
+        "dflash_block_size": kv.get("dflash.block_size"),
+        "projector_type": kv.get("clip.vision.projector_type"),
     }
 
 
@@ -186,3 +200,11 @@ if __name__ == "__main__":
               f"reasoning_effort={'T' if r['reasoning_effort'] else 'F'} "
               f"thinking={'T' if r['thinking'] else 'F'}")
         print(f"    MTP tensors     {r['nextn_tensors']}  {r['nextn_sample']}")
+        print(f"    window          context_length={r['context_length']}  "
+              f"sliding_window={r['sliding_window']}  head_count_kv={r['head_count_kv']}")
+        print(f"    template keys   atem={'T' if r['atem'] else 'F'} "
+              f"preserve_thinking={'T' if r['preserve_thinking'] else 'F'} "
+              f"current_date={'T' if r['current_date'] else 'F'}")
+        if r["dflash_block_size"] is not None or r["projector_type"] is not None:
+            print(f"    companion       dflash.block_size={r['dflash_block_size']}  "
+                  f"projector_type={r['projector_type']}")

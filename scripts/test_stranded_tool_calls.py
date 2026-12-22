@@ -97,5 +97,47 @@ class CodeSpans(unittest.TestCase):
         self.assertEqual(len(spans), 1)
 
 
+
+# Muse Glimmer 1.5 writes tool calls as ATEM XML, on a message addressed to the
+# tool. Its reasoning is the to=self channel, which llama.cpp returns as
+# reasoning_content exactly as it does Qwen's <think>, so the same failure can
+# happen there with the other markup.
+ATEM = ('<atem:function_calls>\n<atem:invoke name="net_configure">\n'
+        '<atem:parameter name="iface">eth0</atem:parameter>\n'
+        '</atem:invoke>\n</atem:function_calls>')
+
+
+class AtemMarkup(unittest.TestCase):
+    def test_atem_stranded(self):
+        c = s.classify(completion(reasoning=f"Call it.\n{ATEM}\n"))
+        self.assertEqual(c["stranded"], ["net_configure"])
+
+    def test_atem_undeclared(self):
+        c = s.classify(completion(reasoning=ATEM.replace("net_configure", "rm_rf")))
+        self.assertEqual(c["stranded"], [])
+        self.assertEqual(c["undeclared"], ["rm_rf"])
+
+    def test_atem_fenced(self):
+        c = s.classify(completion(reasoning=f"```\n{ATEM}\n```"))
+        self.assertEqual(c["stranded"], [])
+        self.assertEqual(c["fenced"], 1)
+
+    def test_atem_recovered(self):
+        c = s.classify(completion(reasoning=ATEM,
+                                  tool_calls=[{"name": "net_configure", "arguments": "{}"}],
+                                  finish="tool_calls"))
+        self.assertEqual(c["stranded"], [])
+
+    def test_atem_two_invokes_one_block(self):
+        two = ATEM.replace("</atem:invoke>\n</atem:function_calls>",
+                           '</atem:invoke>\n<atem:invoke name="net_configure">'
+                           '</atem:invoke>\n</atem:function_calls>')
+        c = s.classify(completion(reasoning=two))
+        self.assertEqual(c["stranded"], ["net_configure", "net_configure"])
+
+    def test_mixed_formats_both_counted(self):
+        c = s.classify(completion(reasoning=f"{CALL}\n{ATEM}"))
+        self.assertEqual(c["stranded"], ["net_configure", "net_configure"])
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

@@ -529,8 +529,24 @@ LEVELS = [
     ("none", {"reasoning_effort": "none"}),
     ("low", {"chat_template_kwargs": {"reasoning_effort": "low"}}),
     ("medium", {"chat_template_kwargs": {"reasoning_effort": "medium"}}),
+    ("high", {"chat_template_kwargs": {"reasoning_effort": "high"}}),
     ("xhigh", {"chat_template_kwargs": {"reasoning_effort": "xhigh"}}),
 ]
+
+# Which levels mean what they say depends on the model family (docs/reasoning.md):
+#   Qwen: `high` is rewritten to xhigh by `coding`'s template and refused by
+#         uc-coding/prose, so it is not in Qwen's grid.
+#   Muse: there is no off. `none` renders the template default, which is xhigh
+#         (measured 2026-12-19: "Reasoning strength: 512"), so a `none` row would
+#         be a second xhigh row under a false name. Refused, not skipped.
+FAMILY_LEVELS = {
+    "qwen": ["none", "low", "medium", "xhigh"],
+    "muse": ["low", "medium", "high", "xhigh"],
+}
+
+
+def family(model: str) -> str:
+    return "muse" if model.lower().startswith("muse") else "qwen"
 
 
 def extract_code(text: str) -> str:
@@ -629,7 +645,11 @@ def main() -> int:
     show_code = "--show-code" in sys.argv
 
     tasks = [t for t in TASKS if only is None or t[0] == only]
-    levels = [l for l in LEVELS if level is None or l[0] == level]
+    allowed = FAMILY_LEVELS[family(MODEL)]
+    if level is not None and level not in allowed:
+        print(f"level {level!r} is not meaningful on {MODEL}; have: {', '.join(allowed)}")
+        return 1
+    levels = [l for l in LEVELS if l[0] in allowed and (level is None or l[0] == level)]
     if not tasks:
         print(f"no task named {only!r}; have: {', '.join(t[0] for t in TASKS)}")
         return 1

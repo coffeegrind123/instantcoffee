@@ -44,7 +44,7 @@ jobs:
                    scripts/test_browser_cli.py scripts/capture_proxy.py \
                    scripts/capture_sessions.py scripts/test_capture_proxy.py \
                    scripts/test_forge_patches.py scripts/test_interrupt_exits.py \
-                   scripts/bench_tools.py \
+                   scripts/bench_tools.py scripts/spec_reuse_probe.py scripts/test_bench.py \
                    scripts/test_download_verify.py scripts/test_smoke_observe.py \
                    scripts/team-solve/team_solve.py scripts/team-solve/prompts.py \
                    scripts/team-solve/harness.py \
@@ -256,6 +256,12 @@ jobs:
       # a regression that loosened them would over-report a forge bug.
       - name: Stranded tool-call counter unit tests
         run: python scripts/test_stranded_tool_calls.py
+
+      # bench.py excludes runs that hit the prompt cache, but a template with a
+      # fixed preamble (Muse) reuses that preamble on every request; only reuse
+      # past it may count as cached, or every row is excluded.
+      - name: bench.py cache rule
+        run: python scripts/test_bench.py
 
       # Modes now differ in window (96K, 128K, 192K tiers) and model dir.
       # mode.sh only rewrites keys the target names, so a key one mode omits

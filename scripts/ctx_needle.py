@@ -37,6 +37,12 @@ from probe_lib import TokenCounter, build_document, nonce, post  # noqa: E402
 
 LLAMA_URL = os.environ.get("LLAMA_URL", "http://llama:8080")
 MODEL     = os.environ.get("MODEL_ALIAS", "qwen3.8-27b")
+# Qwen switches thinking off on "none". Muse Glimmer has no off: llama-server
+# drops the "none" and the template falls back to its own default, xhigh
+# (rendered "Reasoning strength: 512", measured 2026-12-19), so a Muse run sets
+# NEEDLE_REASONING_EFFORT=low and a token cap that leaves room for its trace.
+EFFORT     = os.environ.get("NEEDLE_REASONING_EFFORT", "none")
+MAX_TOKENS = int(os.environ.get("NEEDLE_MAX_TOKENS", "128"))
 
 # The filler generator, the tokenizer-calibrated document builder and the nonce
 # moved to probe_lib.py on 2026-08-23 so bench_literal.py could use the same
@@ -76,7 +82,7 @@ def main() -> int:
     status, body = post(LLAMA_URL, "/v1/chat/completions", {
         "model": MODEL,
         "messages": [{"role": "user", "content": prompt + question}],
-        "max_tokens": 128, "temperature": 0.0,
+        "max_tokens": MAX_TOKENS, "temperature": 0.0,
         # TOP-LEVEL, not inside chat_template_kwargs. The nested form is passed
         # to the Jinja template, and this model's template accepts only xhigh,
         # medium and low — "none" makes it raise_exception and the request comes
@@ -84,7 +90,7 @@ def main() -> int:
         # the form bench_quality.py:154 already uses. Thinking is switched off
         # here on purpose: this measures RETRIEVAL from the KV cache, and a
         # reasoning trace would just spend the token budget before the answer.
-        "reasoning_effort": "none",
+        "reasoning_effort": EFFORT,
     })
 
     if status != 200:
@@ -108,7 +114,7 @@ def main() -> int:
         c_status, c_body = post(LLAMA_URL, "/v1/chat/completions", {
             "model": MODEL,
             "messages": [{"role": "user", "content": build(control, nonce(), nonce()) + question}],
-            "max_tokens": 16, "temperature": 0.0, "reasoning_effort": "none",
+            "max_tokens": 16, "temperature": 0.0, "reasoning_effort": EFFORT,
         })
         blob = c_body if isinstance(c_body, str) else json.dumps(c_body)
         refused = c_status != 200 and ("context" in blob.lower() or "exceed" in blob.lower())

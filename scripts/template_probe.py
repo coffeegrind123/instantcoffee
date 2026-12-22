@@ -81,6 +81,34 @@ TOOLS = [
     }
 ]
 
+# A deferred tool is announced by name and its schema is loaded later through a
+# tool_search call. llama.cpp reads the flag on the function or next to "type".
+DEFERRED_FN = {
+    "type": "function",
+    "function": {
+        "name": "fetch",
+        "description": "Fetch a URL",
+        "defer_loading": True,
+        "parameters": {
+            "type": "object",
+            "properties": {"url": {"type": "string"}},
+            "required": ["url"],
+        },
+    },
+}
+DEFERRED_OUTER = {
+    "type": "function",
+    "defer_loading": True,
+    "function": {k: v for k, v in DEFERRED_FN["function"].items() if k != "defer_loading"},
+}
+NAMESPACE = {
+    "type": "namespace",
+    "name": "web",
+    "description": "Web tools",
+    "defer_loading": True,
+    "tools": [DEFERRED_FN, TOOLS[0]],
+}
+
 # (name, is_control, messages, extra request fields, what a failure means)
 CASES = [
     (
@@ -145,6 +173,32 @@ CASES = [
         {"reasoning_effort": "high"},
         "llama.cpp special-cases only 'none'; the rest reach the template",
     ),
+    # Added with the Muse mode (2026-12-19). Muse Glimmer 1.5's template takes
+    # low/medium/high/xhigh and raises on anything else; Qwen3.8's took a
+    # different set. "none" is the value a client sends to turn thinking off,
+    # which Muse cannot do (llama.cpp #35191), so its row says what such a
+    # client gets.
+    (
+        "reasoning_effort=xhigh (kwargs)",
+        False,
+        [{"role": "system", "content": "S"}, {"role": "user", "content": "hi"}],
+        {"chat_template_kwargs": {"reasoning_effort": "xhigh"}},
+        "the template's own default level is refused",
+    ),
+    (
+        "reasoning_effort=low (kwargs)",
+        False,
+        [{"role": "system", "content": "S"}, {"role": "user", "content": "hi"}],
+        {"chat_template_kwargs": {"reasoning_effort": "low"}},
+        "the cheapest level is refused",
+    ),
+    (
+        "reasoning_effort=none (top level)",
+        False,
+        [{"role": "system", "content": "S"}, {"role": "user", "content": "hi"}],
+        {"reasoning_effort": "none"},
+        "a client that turns thinking off is refused",
+    ),
     (
         "tool args as object",
         True,
@@ -193,6 +247,41 @@ CASES = [
         "before templating, so this passing is the expected result",
     ),
     (
+        "two tool calls in one turn",
+        False,
+        [
+            {"role": "system", "content": "S"},
+            {"role": "user", "content": "list both"},
+            {
+                "role": "assistant",
+                "content": "",
+                "tool_calls": [
+                    {"id": "c1", "type": "function",
+                     "function": {"name": "bash", "arguments": {"cmd": "ls a"}}},
+                    {"id": "c2", "type": "function",
+                     "function": {"name": "bash", "arguments": {"cmd": "ls b"}}},
+                ],
+            },
+            {"role": "tool", "tool_call_id": "c1", "content": "a.txt"},
+            {"role": "tool", "tool_call_id": "c2", "content": "b.txt"},
+            {"role": "user", "content": "thanks"},
+        ],
+        {"tools": TOOLS},
+        "a parallel tool call in history cannot be replayed; forge must split it",
+    ),
+    (
+        "reasoning_content replayed",
+        False,
+        [
+            {"role": "system", "content": "S"},
+            {"role": "user", "content": "hi"},
+            {"role": "assistant", "content": "hello", "reasoning_content": "greet back"},
+            {"role": "user", "content": "again"},
+        ],
+        {},
+        "FORGE_REASONING_REPLAY=full sends a shape this template refuses",
+    ),
+    (
         "ends on a tool result",
         False,
         [
@@ -213,6 +302,29 @@ CASES = [
         ],
         {"tools": TOOLS},
         "official's 'No user query found' guard would fire; measured, it does not",
+    ),
+    # Added 2026-12-21. Muse's template has a deferred-tool branch no other row runs.
+    (
+        "deferred tool (on the function)",
+        False,
+        [{"role": "system", "content": "S"}, {"role": "user", "content": "hi"}],
+        {"tools": TOOLS + [DEFERRED_FN]},
+        "a client that defers tool schemas cannot talk to this mode",
+    ),
+    (
+        "deferred tool (next to type)",
+        False,
+        [{"role": "system", "content": "S"}, {"role": "user", "content": "hi"}],
+        {"tools": TOOLS + [DEFERRED_OUTER]},
+        "a client that defers tool schemas cannot talk to this mode",
+    ),
+    (
+        "deferred namespace tool",
+        False,
+        [{"role": "system", "content": "S"}, {"role": "user", "content": "hi"}],
+        {"tools": [NAMESPACE]},
+        "llama.cpp b13499 rejects every tool type but function before templating, "
+        "so the template's namespace branch is unreachable",
     ),
 ]
 

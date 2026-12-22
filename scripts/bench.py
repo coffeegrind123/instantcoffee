@@ -19,7 +19,8 @@ already paid for learning it once (see context/design/decisions.md, 2026-08-12):
   2. A fixed prompt is served out of the prefix cache on the second run.
      `--cache-prompt` is on in this stack, so a repeated benchmark reports a
      prefill rate for work it never did. Every prompt here carries a unique
-     nonce, and any run whose `timings.cache_n` shows a reused prefix is marked
+     nonce, and any run whose `timings.cache_n` shows a reused prefix longer
+     than the chat template's own fixed text (template_prefix_tokens) is marked
      CACHED and excluded rather than reported as a fast run.
 
 The old version scored the same before and after a fix that made prefill ~65x
@@ -70,10 +71,38 @@ def build_prompt(approx_tokens: int, nonce: str) -> str:
     return f"Session {nonce}. Write a Python script that does the following: {body}"
 
 
-def post(payload: dict) -> tuple[int, dict, float]:
+_PREFIX_N: int | None = None
+
+
+def template_prefix_tokens() -> int:
+    """Tokens the chat template puts ahead of the user's text, measured once.
+
+    The nonce leads the user message, but a template can render fixed text
+    before it (Muse Glimmer's system preamble), and that text is reused on every
+    request. Reusing it is not a cached benchmark; reusing past it is. Rendered
+    with /apply-template and counted with /tokenize, so it follows the live
+    template. 0 when either endpoint fails, which keeps the strict old rule.
+    """
+    global _PREFIX_N
+    if _PREFIX_N is not None:
+        return _PREFIX_N
+    _PREFIX_N = 0
+    marker = "Session NONCE-PROBE."
+    status, body, _ = post({"messages": [{"role": "user", "content": marker}]},
+                           "/apply-template")
+    prompt = body.get("prompt") if status == 200 else None
+    if not prompt or marker not in prompt:
+        return _PREFIX_N
+    status, body, _ = post({"content": prompt[:prompt.index(marker)]}, "/tokenize")
+    if status == 200:
+        _PREFIX_N = len(body.get("tokens") or [])
+    return _PREFIX_N
+
+
+def post(payload: dict, path: str = "/v1/chat/completions") -> tuple[int, dict, float]:
     data = json.dumps(payload).encode()
     req = urllib.request.Request(
-        f"{LLAMA_URL}/v1/chat/completions",
+        f"{LLAMA_URL}{path}",
         data=data,
         headers={"Content-Type": "application/json"},
     )
@@ -118,7 +147,7 @@ def bench_one(approx_tokens: int, run_index: int) -> dict:
 
     cache_n = t.get("cache_n")
     row["cache_n"] = cache_n
-    if cache_n:
+    if cache_n and cache_n > template_prefix_tokens():
         row["cached"] = True
 
     draft_n = t.get("draft_n")
