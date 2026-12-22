@@ -1,0 +1,525 @@
+RAM ok 19322 MiB 06:41:14
+=== KLD prose start try 1 06:41:14
+Weights fidelity run (quant damage)   20261222T064115Z
+  image     ghcr.io/ggml-org/llama.cpp:server-cuda-b13597
+  corpus    /captures/corpus/kld-weights/prose.txt
+  depths    4096
+  base arm  /models2/Qwen3.8-27B-Q8_0.gguf  -ctk f16 -ctv f16  -ngl 50   (writes the logits)
+  test arm  /models2/Qwen3.8-27B-Q8_0.gguf  -ctk f16 -ctv f16  -ngl 50   NULL CONTROL — measures the instrument, not the arm
+  test arm  /models2/Qwen3.8-27B-UD-Q4_K_XL.gguf  -ctk f16 -ctv f16  -ngl 999   (reads the logits, reports KLD)
+  test arm  /models2/Qwen3.8-27B-Uncensored-Q4_K_M.gguf  -ctk f16 -ctv f16  -ngl 999   (reads the logits, reports KLD)
+  test arm  /models2/Qwen3.8-27B-GSQ-RCO-IQ3_S-mtp.gguf  -ctk f16 -ctv f16  -ngl 999   (reads the logits, reports KLD)
+  logs      <repo>/.kld-logs/20261222T064115Z
+
+==> preflight
+wd: 19299 MiB available, 52725 free blocks of order>=4 06:41:17
+    corpus        /captures/corpus/kld-weights/prose.txt  1290590 bytes
+    sidecar       ABSENT at /captures/corpus/kld-weights/prose.txt.meta.json — this corpus was not built by
+                  capture.sh export, so nothing pins it to the server's
+                  own token counter.
+
+    REFUSING: the corpus is not pinned (SUSPECT delta, declared gaps, or no
+    sidecar at all). Rebuild it with 'capture.sh export', or, if you
+    deliberately want prose-at-depth rather than tool fidelity, say so by
+    passing --unpinned.
+    --unpinned given; continuing anyway.
+    tokens        llama's /tokenize did not answer; the run will still work,
+                  but there is nothing to compare perplexity's count against.
+    base weights  /models2/Qwen3.8-27B-Q8_0.gguf  -ngl 50: host 7459 MiB, GPU 20231 MiB
+    test weights  /models2/Qwen3.8-27B-UD-Q4_K_XL.gguf  -ngl 999: host 682 MiB, GPU 16053 MiB
+    test weights  /models2/Qwen3.8-27B-Uncensored-Q4_K_M.gguf  -ngl 999: host 682 MiB, GPU 15339 MiB
+    test weights  /models2/Qwen3.8-27B-GSQ-RCO-IQ3_S-mtp.gguf  -ngl 999: host 388 MiB, GPU 11159 MiB
+    n_vocab       248320 (tokenizer.ggml.tokens, read from the GGUF)
+    host memory   19225 MiB available, 39589 MiB free swap
+    n_ctx 4096   ok: ~11339 MiB host RAM, 8192 tokens needed
+    logits volume instantcoffee-kld-logits: 556414 MiB free (the VM's own disk, not 9p)
+    free on tape  6641295 MiB
+    llama traffic 0 task lines in the last 10 minutes
+
+==> instantcoffee-llama is not running; nothing to stop, and it will not be started afterwards
+
+--- base  Qwen3.8-27B-Q8_0  kv=f16  -ngl 50  n_ctx=4096  ->  /captures/kld-prose-b13597/base-Qwen3.8-27B-Q8_0-f16-4096.log
+    docker run --rm --gpus all -v //c/llm-models:/models:ro -v //d/llm-models:/models2:ro -v //d/llm-captures:/captures -v instantcoffee-kld-logits:/logits --entrypoint /app/llama ghcr.io/ggml-org/llama.cpp:server-cuda-b13597 perplexity -m /models2/Qwen3.8-27B-Q8_0.gguf -f /captures/corpus/kld-weights/prose.txt -c 4096 -ngl 50 -fa on -ctk f16 -ctv f16 -kvu -np 1 -ub 512 --load-mode none --kl-divergence-base /logits/logits-Qwen3.8-27B-Q8_0-f16-4096.bin --chunks 12
+wd: 13586 MiB available, 41092 free blocks of order>=4 06:42:17
+wd: 11328 MiB available, 35489 free blocks of order>=4 06:43:17
+wd: 11307 MiB available, 35483 free blocks of order>=4 06:44:17
+wd: 11342 MiB available, 35486 free blocks of order>=4 06:45:17
+wd: 9206 MiB available, 35328 free blocks of order>=4 06:46:17
+wd: 5514 MiB available, 8380 free blocks of order>=4 06:47:18
+    exit 0
+    | 0.02.546.788 W model has unused tensor blk.64.attn_q.weight (size = 66846720 bytes) -- ignoring
+    | 0.02.546.809 W model has unused tensor blk.64.attn_k.weight (size = 5570560 bytes) -- ignoring
+    | 0.02.546.831 W model has unused tensor blk.64.attn_v.weight (size = 5570560 bytes) -- ignoring
+    | 0.02.546.861 W model has unused tensor blk.64.attn_output.weight (size = 33423360 bytes) -- ignoring
+    | 0.02.546.905 W model has unused tensor blk.64.attn_q_norm.weight (size = 1024 bytes) -- ignoring
+    | 0.02.546.909 W model has unused tensor blk.64.attn_k_norm.weight (size = 1024 bytes) -- ignoring
+    | 0.02.546.913 W model has unused tensor blk.64.ffn_gate.weight (size = 94699520 bytes) -- ignoring
+    | 0.02.546.934 W model has unused tensor blk.64.ffn_down.weight (size = 94699520 bytes) -- ignoring
+    | 0.02.546.978 W model has unused tensor blk.64.ffn_up.weight (size = 94699520 bytes) -- ignoring
+    | 0.02.547.000 W model has unused tensor blk.64.nextn.eh_proj.weight (size = 55705600 bytes) -- ignoring
+    | 0.02.547.024 W model has unused tensor blk.64.nextn.enorm.weight (size = 20480 bytes) -- ignoring
+    | 0.02.547.050 W model has unused tensor blk.64.nextn.hnorm.weight (size = 20480 bytes) -- ignoring
+    | 0.02.547.081 W model has unused tensor blk.64.nextn.shared_head_norm.weight (size = 20480 bytes) -- ignoring
+    | 4.05.436.419 I cmn          init: llama threadpool init, n_threads = 8
+    | 4.06.084.022 I 
+    | 4.06.084.273 I system_info: n_threads = 8 (n_threads_batch = 8) / 16 | CUDA : ARCHS = 500,610,700,750,800,860,890,900,1200 | USE_GRAPHS = 1 | FA_QUANTS = q4_0-q4_0,q8_0-q8_0,f16-f16,bf16-bf16,f8_e4m3-f8_e4m3 | NATIVE_FP8 = 1 | CPU : SSE3 = 1 | SSSE3 = 1 | AVX = 1 | AVX2 = 1 | F16C = 1 | FMA = 1 | BMI2 = 1 | LLAMAFILE = 1 | OPENMP = 1 | REPACK = 1 | 
+    | 4.06.084.808 I perplexity: saving all logits to /logits/logits-Qwen3.8-27B-Q8_0-f16-4096.bin
+    | 4.06.084.855 I perplexity: tokenizing the input ..
+    | 4.06.464.692 I perplexity: tokenization took 379.826 ms
+    | 4.06.464.981 I perplexity: calculating perplexity over 12 chunks, n_ctx=4096, batch_size=2048, n_seq=1
+    | 4.17.822.394 I perplexity: 9.20 seconds per pass - ETA 1.83 minutes
+    | [1]6.9063,[2]6.7048,[3]5.3346,[4]5.7840,[5]6.2887,[6]6.2810,[7]6.3930,[8]6.4787,[9]6.4713,[10]6.1571,[11]6.3330,5.17.717.293 I Final estimate: PPL = 6.3458 +/- 0.10135
+    | [12]6.3458,
+    | 
+    | 5.18.085.053 W ~llama_context:      CUDA0 compute buffer size of 515.0000 MiB, does not match expectation of 495.0879 MiB
+    logits file
+                  header    n_ctx=4096 n_vocab=248320 n_chunk=12 nv=248324
+                  per chunk 1,016,638,456 bytes of log-probs
+                  expected  12,199,858,100
+                  actual    12,199,858,100
+                  verdict   COMPLETE
+
+--- test  Qwen3.8-27B-Q8_0  kv=f16  -ngl 50  n_ctx=4096  ->  /captures/kld-prose-b13597/test-Qwen3.8-27B-Q8_0-vs-Qwen3.8-27B-Q8_0-f16-4096.log
+    docker run --rm --gpus all -v //c/llm-models:/models:ro -v //d/llm-models:/models2:ro -v //d/llm-captures:/captures -v instantcoffee-kld-logits:/logits --entrypoint /app/llama ghcr.io/ggml-org/llama.cpp:server-cuda-b13597 perplexity -m /models2/Qwen3.8-27B-Q8_0.gguf -f /captures/corpus/kld-weights/prose.txt -c 4096 -ngl 50 -fa on -ctk f16 -ctv f16 -kvu -np 1 -ub 512 --load-mode none --kl-divergence-base /logits/logits-Qwen3.8-27B-Q8_0-f16-4096.bin --kl-divergence
+wd: 11497 MiB available, 28949 free blocks of order>=4 06:48:18
+wd: 11510 MiB available, 28856 free blocks of order>=4 06:49:18
+wd: 11486 MiB available, 28849 free blocks of order>=4 06:50:18
+wd: 11452 MiB available, 28871 free blocks of order>=4 06:51:18
+wd: 6520 MiB available, 9714 free blocks of order>=4 06:52:18
+    exit 0
+    | 10.0%   KLD:  -0.000016
+    |  5.0%   KLD:  -0.000024
+    |  1.0%   KLD:  -0.000037
+    |  0.1%   KLD:  -0.000053
+    | Minimum KLD:  -0.000066
+    | 
+    | ====== Token probability statistics ======
+    | Mean    Δp:  0.000 ± 0.000 %
+    | Maximum Δp:  0.005%
+    | 99.9%   Δp:  0.004%
+    | 99.0%   Δp:  0.002%
+    | 95.0%   Δp:  0.001%
+    | 90.0%   Δp:  0.000%
+    | 75.0%   Δp:  0.000%
+    | Median  Δp:  0.000%
+    | 25.0%   Δp:  0.000%
+    | 10.0%   Δp: -0.000%
+    |  5.0%   Δp: -0.001%
+    |  1.0%   Δp: -0.002%
+    |  0.1%   Δp: -0.004%
+    | Minimum Δp: -0.006%
+    | RMS Δp    :  0.001 ± 0.000 %
+    | Same top p: 99.996 ± 0.004 %
+    | 
+    | 4.56.770.568 W ~llama_context:      CUDA0 compute buffer size of 515.0000 MiB, does not match expectation of 495.0879 MiB
+
+--- test  Qwen3.8-27B-UD-Q4_K_XL  kv=f16  -ngl 999  n_ctx=4096  ->  /captures/kld-prose-b13597/test-Qwen3.8-27B-UD-Q4_K_XL-vs-Qwen3.8-27B-Q8_0-f16-4096.log
+    docker run --rm --gpus all -v //c/llm-models:/models:ro -v //d/llm-models:/models2:ro -v //d/llm-captures:/captures -v instantcoffee-kld-logits:/logits --entrypoint /app/llama ghcr.io/ggml-org/llama.cpp:server-cuda-b13597 perplexity -m /models2/Qwen3.8-27B-UD-Q4_K_XL.gguf -f /captures/corpus/kld-weights/prose.txt -c 4096 -ngl 999 -fa on -ctk f16 -ctv f16 -kvu -np 1 -ub 512 --load-mode none --kl-divergence-base /logits/logits-Qwen3.8-27B-Q8_0-f16-4096.bin --kl-divergence
+wd: 18235 MiB available, 35523 free blocks of order>=4 06:53:19
+wd: 18258 MiB available, 35624 free blocks of order>=4 06:54:19
+wd: 13404 MiB available, 11388 free blocks of order>=4 06:55:19
+    exit 0
+    | Median  KLD:   0.002211
+    | 10.0%   KLD:   0.000026
+    |  5.0%   KLD:   0.000006
+    |  1.0%   KLD:   0.000000
+    |  0.1%   KLD:  -0.000002
+    | Minimum KLD:  -0.000033
+    | 
+    | ====== Token probability statistics ======
+    | Mean    Δp: -0.045 ± 0.019 %
+    | Maximum Δp: 99.215%
+    | 99.9%   Δp: 18.239%
+    | 99.0%   Δp:  6.599%
+    | 95.0%   Δp:  2.631%
+    | 90.0%   Δp:  1.482%
+    | 75.0%   Δp:  0.286%
+    | Median  Δp: -0.000%
+    | 25.0%   Δp: -0.358%
+    | 10.0%   Δp: -1.644%
+    |  5.0%   Δp: -2.793%
+    |  1.0%   Δp: -6.980%
+    |  0.1%   Δp: -20.534%
+    | Minimum Δp: -99.753%
+    | RMS Δp    :  2.972 ± 0.187 %
+    | Same top p: 96.641 ± 0.115 %
+    | 
+
+--- test  Qwen3.8-27B-Uncensored-Q4_K_M  kv=f16  -ngl 999  n_ctx=4096  ->  /captures/kld-prose-b13597/test-Qwen3.8-27B-Uncensored-Q4_K_M-vs-Qwen3.8-27B-Q8_0-f16-4096.log
+    docker run --rm --gpus all -v //c/llm-models:/models:ro -v //d/llm-models:/models2:ro -v //d/llm-captures:/captures -v instantcoffee-kld-logits:/logits --entrypoint /app/llama ghcr.io/ggml-org/llama.cpp:server-cuda-b13597 perplexity -m /models2/Qwen3.8-27B-Uncensored-Q4_K_M.gguf -f /captures/corpus/kld-weights/prose.txt -c 4096 -ngl 999 -fa on -ctk f16 -ctv f16 -kvu -np 1 -ub 512 --load-mode none --kl-divergence-base /logits/logits-Qwen3.8-27B-Q8_0-f16-4096.bin --kl-divergence
+wd: 18228 MiB available, 30329 free blocks of order>=4 06:56:19
+wd: 18254 MiB available, 30357 free blocks of order>=4 06:57:19
+wd: 13418 MiB available, 6086 free blocks of order>=4 06:58:19
+    exit 0
+    | Median  KLD:   0.010114
+    | 10.0%   KLD:   0.000124
+    |  5.0%   KLD:   0.000027
+    |  1.0%   KLD:   0.000003
+    |  0.1%   KLD:  -0.000000
+    | Minimum KLD:  -0.000007
+    | 
+    | ====== Token probability statistics ======
+    | Mean    Δp: -0.077 ± 0.034 %
+    | Maximum Δp: 99.998%
+    | 99.9%   Δp: 58.618%
+    | 99.0%   Δp: 13.163%
+    | 95.0%   Δp:  5.370%
+    | 90.0%   Δp:  3.020%
+    | 75.0%   Δp:  0.589%
+    | Median  Δp: -0.001%
+    | 25.0%   Δp: -0.797%
+    | 10.0%   Δp: -3.393%
+    |  5.0%   Δp: -5.843%
+    |  1.0%   Δp: -13.938%
+    |  0.1%   Δp: -39.044%
+    | Minimum Δp: -99.902%
+    | RMS Δp    :  5.373 ± 0.174 %
+    | Same top p: 93.104 ± 0.162 %
+    | 
+
+--- test  Qwen3.8-27B-GSQ-RCO-IQ3_S-mtp  kv=f16  -ngl 999  n_ctx=4096  ->  /captures/kld-prose-b13597/test-Qwen3.8-27B-GSQ-RCO-IQ3_S-mtp-vs-Qwen3.8-27B-Q8_0-f16-4096.log
+    docker run --rm --gpus all -v //c/llm-models:/models:ro -v //d/llm-models:/models2:ro -v //d/llm-captures:/captures -v instantcoffee-kld-logits:/logits --entrypoint /app/llama ghcr.io/ggml-org/llama.cpp:server-cuda-b13597 perplexity -m /models2/Qwen3.8-27B-GSQ-RCO-IQ3_S-mtp.gguf -f /captures/corpus/kld-weights/prose.txt -c 4096 -ngl 999 -fa on -ctk f16 -ctv f16 -kvu -np 1 -ub 512 --load-mode none --kl-divergence-base /logits/logits-Qwen3.8-27B-Q8_0-f16-4096.bin --kl-divergence
+wd: 18522 MiB available, 32490 free blocks of order>=4 06:59:19
+wd: 13441 MiB available, 4824 free blocks of order>=4 07:00:20
+    exit 0
+    | Median  KLD:   0.022483
+    | 10.0%   KLD:   0.000296
+    |  5.0%   KLD:   0.000068
+    |  1.0%   KLD:   0.000007
+    |  0.1%   KLD:   0.000000
+    | Minimum KLD:  -0.000015
+    | 
+    | ====== Token probability statistics ======
+    | Mean    Δp: -0.296 ± 0.046 %
+    | Maximum Δp: 99.849%
+    | 99.9%   Δp: 71.970%
+    | 99.0%   Δp: 19.521%
+    | 95.0%   Δp:  7.981%
+    | 90.0%   Δp:  4.372%
+    | 75.0%   Δp:  0.784%
+    | Median  Δp: -0.008%
+    | 25.0%   Δp: -1.439%
+    | 10.0%   Δp: -5.683%
+    |  5.0%   Δp: -9.408%
+    |  1.0%   Δp: -21.714%
+    |  0.1%   Δp: -51.506%
+    | Minimum Δp: -99.594%
+    | RMS Δp    :  7.257 ± 0.149 %
+    | Same top p: 89.745 ± 0.194 %
+    | 
+    removed /logits/logits-Qwen3.8-27B-Q8_0-f16-4096.bin (pass --keep-logits to keep it)
+
+
+==> tokenization, both counts
+    llama /tokenize (specials parsed)   unmeasured
+    perplexity: tokenizing the input ..
+==> logs in <repo>/.kld-logs/20261222T064115Z
+  4.17.822.394 I perplexity: 9.20 seconds per pass - ETA 1.83 minutes
+  [1]6.9063,[2]6.7048,[3]5.3346,[4]5.7840,[5]6.2887,[6]6.2810,[7]6.3930,[8]6.4787,[9]6.4713,[10]6.1571,[11]6.3330,5.17.717.293 I Final estimate: PPL = 6.3458 +/- 0.10135
+  1.40.531.646 I kl_divergence: computing over 12 chunks, n_ctx=4096, batch_size=2048, n_seq=1
+  chunk             PPL               ln(PPL(Q)/PPL(base))          KL Divergence              Δp RMS            Same top p
+  1.46.309.271 I kl_divergence: 5.78 seconds per pass - ETA    1       7.1354 ±    0.3766       0.03263 ±    0.00789       0.04902 ±    0.00231     5.928 ±  0.353 %    89.301 ±  0.683 %
+  Mean PPL(Q)                   :   6.130269 ±   0.093389
+  Mean PPL(base)                :   6.334556 ±   0.100713
+  Cor(ln(PPL(Q)), ln(PPL(base))):  97.14%
+  Mean ln(PPL(Q)/PPL(base))     :  -0.032781 ±   0.003778
+  Mean PPL(Q)/PPL(base)         :   0.967750 ±   0.003656
+  Mean PPL(Q)-PPL(base)         :  -0.204286 ±   0.024305
+  ====== KL divergence statistics ======
+  Maximum KLD:  25.019226
+  3.55.512.957 I kl_divergence: computing over 12 chunks, n_ctx=4096, batch_size=2048, n_seq=1
+  4.03.464.231 I kl_divergence: 7.95 seconds per pass - ETA 1.58 minutes
+  chunk             PPL               ln(PPL(Q)/PPL(base))          KL Divergence              Δp RMS            Same top p
+  Mean PPL(Q)                   :   6.345821 ±   0.101349
+  Mean PPL(base)                :   6.334556 ±   0.100713
+  Cor(ln(PPL(Q)), ln(PPL(base))):  99.96%
+  Mean ln(PPL(Q)/PPL(base))     :   0.001777 ±   0.000446
+  Mean PPL(Q)/PPL(base)         :   1.001778 ±   0.000447
+  Mean PPL(Q)-PPL(base)         :   0.011265 ±   0.002863
+  ====== KL divergence statistics ======
+  Maximum KLD:   0.000069
+  2.25.402.050 I kl_divergence: computing over 12 chunks, n_ctx=4096, batch_size=2048, n_seq=1
+  2.31.524.562 I kl_divergence: 6.12 seconds per pass - ETA 1.22 minutes
+  chunk             PPL               ln(PPL(Q)/PPL(base))          KL Divergence              Δp RMS            Same top p
+  Mean PPL(Q)                   :   6.305305 ±   0.100059
+  Mean PPL(base)                :   6.334556 ±   0.100713
+  Cor(ln(PPL(Q)), ln(PPL(base))):  99.44%
+  Mean ln(PPL(Q)/PPL(base))     :  -0.004628 ±   0.001686
+  Mean PPL(Q)/PPL(base)         :   0.995382 ±   0.001678
+  Mean PPL(Q)-PPL(base)         :  -0.029251 ±   0.010673
+  ====== KL divergence statistics ======
+  Maximum KLD:  23.758703
+  2.16.486.717 I kl_divergence: computing over 12 chunks, n_ctx=4096, batch_size=2048, n_seq=1
+  2.21.733.243 I kl_divergence: 5.25 seconds per pass - ETA 1.03 minutes
+  chunk             PPL               ln(PPL(Q)/PPL(base))          KL Divergence              Δp RMS            Same top p
+  Mean PPL(Q)                   :   6.224729 ±   0.097184
+  Mean PPL(base)                :   6.334556 ±   0.100713
+  Cor(ln(PPL(Q)), ln(PPL(base))):  98.58%
+  Mean ln(PPL(Q)/PPL(base))     :  -0.017490 ±   0.002667
+  Mean PPL(Q)/PPL(base)         :   0.982662 ±   0.002621
+  Mean PPL(Q)-PPL(base)         :  -0.109827 ±   0.017020
+  ====== KL divergence statistics ======
+  Maximum KLD:  29.255884
+=== KLD prose exit 0 07:00:40
+RAM ok 19410 MiB 07:00:41
+=== KLD code start try 1 07:00:41
+Weights fidelity run (quant damage)   20261222T070041Z
+  image     ghcr.io/ggml-org/llama.cpp:server-cuda-b13597
+  corpus    /captures/corpus/kld-weights/code.txt
+  depths    4096
+  base arm  /models2/Qwen3.8-27B-Q8_0.gguf  -ctk f16 -ctv f16  -ngl 50   (writes the logits)
+  test arm  /models2/Qwen3.8-27B-Q8_0.gguf  -ctk f16 -ctv f16  -ngl 50   NULL CONTROL — measures the instrument, not the arm
+  test arm  /models2/Qwen3.8-27B-UD-Q4_K_XL.gguf  -ctk f16 -ctv f16  -ngl 999   (reads the logits, reports KLD)
+  test arm  /models2/Qwen3.8-27B-Uncensored-Q4_K_M.gguf  -ctk f16 -ctv f16  -ngl 999   (reads the logits, reports KLD)
+  test arm  /models2/Qwen3.8-27B-GSQ-RCO-IQ3_S-mtp.gguf  -ctk f16 -ctv f16  -ngl 999   (reads the logits, reports KLD)
+  logs      <repo>/.kld-logs/20261222T070041Z
+
+==> preflight
+    corpus        /captures/corpus/kld-weights/code.txt  296737 bytes
+    sidecar       ABSENT at /captures/corpus/kld-weights/code.txt.meta.json — this corpus was not built by
+                  capture.sh export, so nothing pins it to the server's
+                  own token counter.
+
+    REFUSING: the corpus is not pinned (SUSPECT delta, declared gaps, or no
+    sidecar at all). Rebuild it with 'capture.sh export', or, if you
+    deliberately want prose-at-depth rather than tool fidelity, say so by
+    passing --unpinned.
+    --unpinned given; continuing anyway.
+    tokens        llama's /tokenize did not answer; the run will still work,
+                  but there is nothing to compare perplexity's count against.
+    base weights  /models2/Qwen3.8-27B-Q8_0.gguf  -ngl 50: host 7459 MiB, GPU 20231 MiB
+    test weights  /models2/Qwen3.8-27B-UD-Q4_K_XL.gguf  -ngl 999: host 682 MiB, GPU 16053 MiB
+    test weights  /models2/Qwen3.8-27B-Uncensored-Q4_K_M.gguf  -ngl 999: host 682 MiB, GPU 15339 MiB
+    test weights  /models2/Qwen3.8-27B-GSQ-RCO-IQ3_S-mtp.gguf  -ngl 999: host 388 MiB, GPU 11159 MiB
+    n_vocab       248320 (tokenizer.ggml.tokens, read from the GGUF)
+    host memory   19304 MiB available, 39588 MiB free swap
+    n_ctx 4096   ok: ~11339 MiB host RAM, 8192 tokens needed
+    logits volume instantcoffee-kld-logits: 556415 MiB free (the VM's own disk, not 9p)
+    free on tape  6641295 MiB
+    llama traffic 0 task lines in the last 10 minutes
+
+==> instantcoffee-llama is not running; nothing to stop, and it will not be started afterwards
+
+--- base  Qwen3.8-27B-Q8_0  kv=f16  -ngl 50  n_ctx=4096  ->  /captures/kld-code-b13597/base-Qwen3.8-27B-Q8_0-f16-4096.log
+    docker run --rm --gpus all -v //c/llm-models:/models:ro -v //d/llm-models:/models2:ro -v //d/llm-captures:/captures -v instantcoffee-kld-logits:/logits --entrypoint /app/llama ghcr.io/ggml-org/llama.cpp:server-cuda-b13597 perplexity -m /models2/Qwen3.8-27B-Q8_0.gguf -f /captures/corpus/kld-weights/code.txt -c 4096 -ngl 50 -fa on -ctk f16 -ctv f16 -kvu -np 1 -ub 512 --load-mode none --kl-divergence-base /logits/logits-Qwen3.8-27B-Q8_0-f16-4096.bin --chunks 12
+wd: 11459 MiB available, 31402 free blocks of order>=4 07:01:20
+wd: 11426 MiB available, 31325 free blocks of order>=4 07:02:20
+wd: 11404 MiB available, 31299 free blocks of order>=4 07:03:20
+wd: 11375 MiB available, 31334 free blocks of order>=4 07:04:20
+wd: 5490 MiB available, 5972 free blocks of order>=4 07:05:20
+    exit 0
+    | 0.02.530.256 W model has unused tensor blk.64.attn_q.weight (size = 66846720 bytes) -- ignoring
+    | 0.02.530.277 W model has unused tensor blk.64.attn_k.weight (size = 5570560 bytes) -- ignoring
+    | 0.02.530.298 W model has unused tensor blk.64.attn_v.weight (size = 5570560 bytes) -- ignoring
+    | 0.02.530.328 W model has unused tensor blk.64.attn_output.weight (size = 33423360 bytes) -- ignoring
+    | 0.02.530.373 W model has unused tensor blk.64.attn_q_norm.weight (size = 1024 bytes) -- ignoring
+    | 0.02.530.377 W model has unused tensor blk.64.attn_k_norm.weight (size = 1024 bytes) -- ignoring
+    | 0.02.530.381 W model has unused tensor blk.64.ffn_gate.weight (size = 94699520 bytes) -- ignoring
+    | 0.02.530.403 W model has unused tensor blk.64.ffn_down.weight (size = 94699520 bytes) -- ignoring
+    | 0.02.530.429 W model has unused tensor blk.64.ffn_up.weight (size = 94699520 bytes) -- ignoring
+    | 0.02.530.453 W model has unused tensor blk.64.nextn.eh_proj.weight (size = 55705600 bytes) -- ignoring
+    | 0.02.530.498 W model has unused tensor blk.64.nextn.enorm.weight (size = 20480 bytes) -- ignoring
+    | 0.02.530.502 W model has unused tensor blk.64.nextn.hnorm.weight (size = 20480 bytes) -- ignoring
+    | 0.02.530.533 W model has unused tensor blk.64.nextn.shared_head_norm.weight (size = 20480 bytes) -- ignoring
+    | 3.55.333.747 I cmn          init: llama threadpool init, n_threads = 8
+    | 3.56.100.049 I 
+    | 3.56.100.286 I system_info: n_threads = 8 (n_threads_batch = 8) / 16 | CUDA : ARCHS = 500,610,700,750,800,860,890,900,1200 | USE_GRAPHS = 1 | FA_QUANTS = q4_0-q4_0,q8_0-q8_0,f16-f16,bf16-bf16,f8_e4m3-f8_e4m3 | NATIVE_FP8 = 1 | CPU : SSE3 = 1 | SSSE3 = 1 | AVX = 1 | AVX2 = 1 | F16C = 1 | FMA = 1 | BMI2 = 1 | LLAMAFILE = 1 | OPENMP = 1 | REPACK = 1 | 
+    | 3.56.101.055 I perplexity: saving all logits to /logits/logits-Qwen3.8-27B-Q8_0-f16-4096.bin
+    | 3.56.101.091 I perplexity: tokenizing the input ..
+    | 3.56.189.389 I perplexity: tokenization took 88.288 ms
+    | 3.56.189.513 I perplexity: calculating perplexity over 12 chunks, n_ctx=4096, batch_size=2048, n_seq=1
+    | 4.07.861.428 I perplexity: 9.21 seconds per pass - ETA 1.83 minutes
+    | [1]2.0523,[2]1.9902,[3]1.7722,[4]1.8808,[5]1.8735,[6]1.8173,[7]1.7899,[8]1.7348,[9]1.7885,[10]1.7564,[11]1.7578,5.04.067.460 I Final estimate: PPL = 1.7456 +/- 0.01630
+    | [12]1.7456,
+    | 
+    | 5.04.489.762 W ~llama_context:      CUDA0 compute buffer size of 515.0000 MiB, does not match expectation of 495.0879 MiB
+    logits file
+                  header    n_ctx=4096 n_vocab=248320 n_chunk=12 nv=248324
+                  per chunk 1,016,638,456 bytes of log-probs
+                  expected  12,199,858,100
+                  actual    12,199,858,100
+                  verdict   COMPLETE
+
+--- test  Qwen3.8-27B-Q8_0  kv=f16  -ngl 50  n_ctx=4096  ->  /captures/kld-code-b13597/test-Qwen3.8-27B-Q8_0-vs-Qwen3.8-27B-Q8_0-f16-4096.log
+    docker run --rm --gpus all -v //c/llm-models:/models:ro -v //d/llm-models:/models2:ro -v //d/llm-captures:/captures -v instantcoffee-kld-logits:/logits --entrypoint /app/llama ghcr.io/ggml-org/llama.cpp:server-cuda-b13597 perplexity -m /models2/Qwen3.8-27B-Q8_0.gguf -f /captures/corpus/kld-weights/code.txt -c 4096 -ngl 50 -fa on -ctk f16 -ctv f16 -kvu -np 1 -ub 512 --load-mode none --kl-divergence-base /logits/logits-Qwen3.8-27B-Q8_0-f16-4096.bin --kl-divergence
+wd: 14890 MiB available, 30978 free blocks of order>=4 07:06:20
+wd: 11508 MiB available, 27834 free blocks of order>=4 07:07:21
+wd: 11505 MiB available, 27836 free blocks of order>=4 07:08:21
+wd: 11450 MiB available, 27831 free blocks of order>=4 07:09:21
+wd: 6409 MiB available, 7824 free blocks of order>=4 07:10:21
+    exit 0
+    | 10.0%   KLD:  -0.000006
+    |  5.0%   KLD:  -0.000013
+    |  1.0%   KLD:  -0.000033
+    |  0.1%   KLD:  -0.000050
+    | Minimum KLD:  -0.000061
+    | 
+    | ====== Token probability statistics ======
+    | Mean    Δp:  0.000 ± 0.000 %
+    | Maximum Δp:  0.005%
+    | 99.9%   Δp:  0.004%
+    | 99.0%   Δp:  0.002%
+    | 95.0%   Δp:  0.000%
+    | 90.0%   Δp:  0.000%
+    | 75.0%   Δp:  0.000%
+    | Median  Δp:  0.000%
+    | 25.0%   Δp:  0.000%
+    | 10.0%   Δp:  0.000%
+    |  5.0%   Δp: -0.000%
+    |  1.0%   Δp: -0.002%
+    |  0.1%   Δp: -0.004%
+    | Minimum Δp: -0.005%
+    | RMS Δp    :  0.000 ± 0.000 %
+    | Same top p: 100.000 ± 0.000 %
+    | 
+    | 5.00.084.782 W ~llama_context:      CUDA0 compute buffer size of 515.0000 MiB, does not match expectation of 495.0879 MiB
+
+--- test  Qwen3.8-27B-UD-Q4_K_XL  kv=f16  -ngl 999  n_ctx=4096  ->  /captures/kld-code-b13597/test-Qwen3.8-27B-UD-Q4_K_XL-vs-Qwen3.8-27B-Q8_0-f16-4096.log
+    docker run --rm --gpus all -v //c/llm-models:/models:ro -v //d/llm-models:/models2:ro -v //d/llm-captures:/captures -v instantcoffee-kld-logits:/logits --entrypoint /app/llama ghcr.io/ggml-org/llama.cpp:server-cuda-b13597 perplexity -m /models2/Qwen3.8-27B-UD-Q4_K_XL.gguf -f /captures/corpus/kld-weights/code.txt -c 4096 -ngl 999 -fa on -ctk f16 -ctv f16 -kvu -np 1 -ub 512 --load-mode none --kl-divergence-base /logits/logits-Qwen3.8-27B-Q8_0-f16-4096.bin --kl-divergence
+wd: 18622 MiB available, 42757 free blocks of order>=4 07:11:21
+wd: 18156 MiB available, 37493 free blocks of order>=4 07:12:21
+wd: 18200 MiB available, 37569 free blocks of order>=4 07:13:21
+    exit 0
+    | Median  KLD:   0.000181
+    | 10.0%   KLD:   0.000001
+    |  5.0%   KLD:   0.000000
+    |  1.0%   KLD:  -0.000001
+    |  0.1%   KLD:  -0.000004
+    | Minimum KLD:  -0.000034
+    | 
+    | ====== Token probability statistics ======
+    | Mean    Δp: -0.048 ± 0.015 %
+    | Maximum Δp: 48.625%
+    | 99.9%   Δp: 18.531%
+    | 99.0%   Δp:  7.480%
+    | 95.0%   Δp:  2.474%
+    | 90.0%   Δp:  0.953%
+    | 75.0%   Δp:  0.040%
+    | Median  Δp:  0.000%
+    | 25.0%   Δp: -0.068%
+    | 10.0%   Δp: -1.073%
+    |  5.0%   Δp: -2.721%
+    |  1.0%   Δp: -7.706%
+    |  0.1%   Δp: -19.680%
+    | Minimum Δp: -48.910%
+    | RMS Δp    :  2.423 ± 0.058 %
+    | Same top p: 98.140 ± 0.086 %
+    | 
+
+--- test  Qwen3.8-27B-Uncensored-Q4_K_M  kv=f16  -ngl 999  n_ctx=4096  ->  /captures/kld-code-b13597/test-Qwen3.8-27B-Uncensored-Q4_K_M-vs-Qwen3.8-27B-Q8_0-f16-4096.log
+    docker run --rm --gpus all -v //c/llm-models:/models:ro -v //d/llm-models:/models2:ro -v //d/llm-captures:/captures -v instantcoffee-kld-logits:/logits --entrypoint /app/llama ghcr.io/ggml-org/llama.cpp:server-cuda-b13597 perplexity -m /models2/Qwen3.8-27B-Uncensored-Q4_K_M.gguf -f /captures/corpus/kld-weights/code.txt -c 4096 -ngl 999 -fa on -ctk f16 -ctv f16 -kvu -np 1 -ub 512 --load-mode none --kl-divergence-base /logits/logits-Qwen3.8-27B-Q8_0-f16-4096.bin --kl-divergence
+wd: 18680 MiB available, 38647 free blocks of order>=4 07:14:22
+wd: 18338 MiB available, 33658 free blocks of order>=4 07:15:22
+wd: 18279 MiB available, 33645 free blocks of order>=4 07:16:22
+    exit 0
+    | Median  KLD:   0.000569
+    | 10.0%   KLD:   0.000005
+    |  5.0%   KLD:   0.000001
+    |  1.0%   KLD:  -0.000000
+    |  0.1%   KLD:  -0.000003
+    | Minimum KLD:  -0.000090
+    | 
+    | ====== Token probability statistics ======
+    | Mean    Δp: -0.172 ± 0.028 %
+    | Maximum Δp: 69.947%
+    | 99.9%   Δp: 29.242%
+    | 99.0%   Δp: 12.103%
+    | 95.0%   Δp:  4.286%
+    | 90.0%   Δp:  1.627%
+    | 75.0%   Δp:  0.063%
+    | Median  Δp: -0.000%
+    | 25.0%   Δp: -0.132%
+    | 10.0%   Δp: -2.017%
+    |  5.0%   Δp: -4.990%
+    |  1.0%   Δp: -14.678%
+    |  0.1%   Δp: -40.809%
+    | Minimum Δp: -92.073%
+    | RMS Δp    :  4.323 ± 0.108 %
+    | Same top p: 96.955 ± 0.110 %
+    | 
+
+--- test  Qwen3.8-27B-GSQ-RCO-IQ3_S-mtp  kv=f16  -ngl 999  n_ctx=4096  ->  /captures/kld-code-b13597/test-Qwen3.8-27B-GSQ-RCO-IQ3_S-mtp-vs-Qwen3.8-27B-Q8_0-f16-4096.log
+    docker run --rm --gpus all -v //c/llm-models:/models:ro -v //d/llm-models:/models2:ro -v //d/llm-captures:/captures -v instantcoffee-kld-logits:/logits --entrypoint /app/llama ghcr.io/ggml-org/llama.cpp:server-cuda-b13597 perplexity -m /models2/Qwen3.8-27B-GSQ-RCO-IQ3_S-mtp.gguf -f /captures/corpus/kld-weights/code.txt -c 4096 -ngl 999 -fa on -ctk f16 -ctv f16 -kvu -np 1 -ub 512 --load-mode none --kl-divergence-base /logits/logits-Qwen3.8-27B-Q8_0-f16-4096.bin --kl-divergence
+wd: 18530 MiB available, 33864 free blocks of order>=4 07:17:22
+wd: 18508 MiB available, 33810 free blocks of order>=4 07:18:22
+    exit 0
+    | Median  KLD:   0.000970
+    | 10.0%   KLD:   0.000007
+    |  5.0%   KLD:   0.000002
+    |  1.0%   KLD:  -0.000000
+    |  0.1%   KLD:  -0.000002
+    | Minimum KLD:  -0.000004
+    | 
+    | ====== Token probability statistics ======
+    | Mean    Δp: -0.492 ± 0.039 %
+    | Maximum Δp: 86.360%
+    | 99.9%   Δp: 38.003%
+    | 99.0%   Δp: 16.359%
+    | 95.0%   Δp:  5.303%
+    | 90.0%   Δp:  1.901%
+    | 75.0%   Δp:  0.050%
+    | Median  Δp: -0.001%
+    | 25.0%   Δp: -0.271%
+    | 10.0%   Δp: -3.385%
+    |  5.0%   Δp: -7.838%
+    |  1.0%   Δp: -23.800%
+    |  0.1%   Δp: -59.852%
+    | Minimum Δp: -98.079%
+    | RMS Δp    :  6.175 ± 0.134 %
+    | Same top p: 95.652 ± 0.130 %
+    | 
+    removed /logits/logits-Qwen3.8-27B-Q8_0-f16-4096.bin (pass --keep-logits to keep it)
+
+
+==> tokenization, both counts
+    llama /tokenize (specials parsed)   unmeasured
+    perplexity: tokenizing the input ..
+==> logs in <repo>/.kld-logs/20261222T070041Z
+  4.07.861.428 I perplexity: 9.21 seconds per pass - ETA 1.83 minutes
+  [1]2.0523,[2]1.9902,[3]1.7722,[4]1.8808,[5]1.8735,[6]1.8173,[7]1.7899,[8]1.7348,[9]1.7885,[10]1.7564,[11]1.7578,5.04.067.460 I Final estimate: PPL = 1.7456 +/- 0.01630
+  1.38.772.828 I kl_divergence: computing over 12 chunks, n_ctx=4096, batch_size=2048, n_seq=1
+  1.44.483.453 I kl_divergence: 5.71 seconds per pass - ETA 1.13 minutes
+  chunk             PPL               ln(PPL(Q)/PPL(base))          KL Divergence              Δp RMS            Same top p
+  Mean PPL(Q)                   :   1.769699 ±   0.016664
+  Mean PPL(base)                :   1.745578 ±   0.016303
+  Cor(ln(PPL(Q)), ln(PPL(base))):  97.91%
+  Mean ln(PPL(Q)/PPL(base))     :   0.013724 ±   0.001919
+  Mean PPL(Q)/PPL(base)         :   1.013818 ±   0.001945
+  Mean PPL(Q)-PPL(base)         :   0.024121 ±   0.003389
+  ====== KL divergence statistics ======
+  Maximum KLD:   6.545086
+  3.56.981.534 I kl_divergence: computing over 12 chunks, n_ctx=4096, batch_size=2048, n_seq=1
+  4.04.961.385 I kl_divergence: 7.98 seconds per pass - ETA 1.58 minutes
+  chunk             PPL               ln(PPL(Q)/PPL(base))          KL Divergence              Δp RMS            Same top p
+  Mean PPL(Q)                   :   1.745578 ±   0.016303
+  Mean PPL(base)                :   1.745578 ±   0.016303
+  Cor(ln(PPL(Q)), ln(PPL(base))): 100.00%
+  Mean ln(PPL(Q)/PPL(base))     :  -0.000000 ±   0.000000
+  Mean PPL(Q)/PPL(base)         :   1.000000 ±   0.000000
+  Mean PPL(Q)-PPL(base)         :  -0.000000 ±   0.000001
+  ====== KL divergence statistics ======
+  Maximum KLD:   0.000069
+  2.26.301.293 I kl_divergence: computing over 12 chunks, n_ctx=4096, batch_size=2048, n_seq=1
+  2.31.607.568 I kl_divergence: 5.31 seconds per pass - ETA 1.05 minutes
+  chunk             PPL               ln(PPL(Q)/PPL(base))          KL Divergence              Δp RMS            Same top p
+  Mean PPL(Q)                   :   1.748152 ±   0.016321
+  Mean PPL(base)                :   1.745578 ±   0.016303
+  Cor(ln(PPL(Q)), ln(PPL(base))):  99.66%
+  Mean ln(PPL(Q)/PPL(base))     :   0.001473 ±   0.000765
+  Mean PPL(Q)/PPL(base)         :   1.001474 ±   0.000766
+  Mean PPL(Q)-PPL(base)         :   0.002574 ±   0.001336
+  ====== KL divergence statistics ======
+  Maximum KLD:   0.727689
+  2.17.653.175 I kl_divergence: computing over 12 chunks, n_ctx=4096, batch_size=2048, n_seq=1
+  2.22.784.343 I kl_divergence: 5.13 seconds per pass - ETA 1.02 minutes
+  chunk             PPL               ln(PPL(Q)/PPL(base))          KL Divergence              Δp RMS            Same top p
+  Mean PPL(Q)                   :   1.761367 ±   0.016623
+  Mean PPL(base)                :   1.745578 ±   0.016303
+  Cor(ln(PPL(Q)), ln(PPL(base))):  99.02%
+  Mean ln(PPL(Q)/PPL(base))     :   0.009004 ±   0.001316
+  Mean PPL(Q)/PPL(base)         :   1.009045 ±   0.001328
+  Mean PPL(Q)-PPL(base)         :   0.015789 ±   0.002323
+  ====== KL divergence statistics ======
+  Maximum KLD:   2.903149
+=== KLD code exit 0 07:19:17
+KLD DONE 07:19:17

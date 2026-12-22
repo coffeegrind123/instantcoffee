@@ -323,7 +323,7 @@ CASES = [
         False,
         [{"role": "system", "content": "S"}, {"role": "user", "content": "hi"}],
         {"tools": [NAMESPACE]},
-        "llama.cpp b13499 rejects every tool type but function before templating, "
+        "llama.cpp (b13597) rejects every tool type but function before templating, "
         "so the template's namespace branch is unreachable",
     ),
 ]

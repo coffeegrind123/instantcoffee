@@ -1,0 +1,25 @@
+
+instantcoffee smoke test
+  llama: http://host.docker.internal:18080
+  forge: http://127.0.0.1:18082
+  observe: (skipped)
+
+Reachability
+  [PASS] llama-server reachable — http://host.docker.internal:18080/health
+  [PASS] forge proxy reachable — http://127.0.0.1:18082/forge/health
+
+Backend
+  [PASS] llama /props — n_ctx=262144
+  [PASS] context matches CTX_SIZE — server reports 262144, .env asks for 262144
+  [PASS] jinja chat template loaded — template is 17033 chars
+  [PASS] llama /v1/models — ids=['muse-glimmer-1.5-30b']
+
+Inference through forge
+  [PASS] forge plain completion — 'OK'
+  [PASS] no repeat loop (plain completion)
+  [PASS] forge OpenAI tool call — get_weather({'city': 'Paris'}) in 2.2s, 275 completion tokens
+  [PASS] tool arguments parse as JSON — city='Paris'
+  [PASS] no repeat loop (OpenAI tool call)
+
+11/11 checks passed
+Stack is healthy.

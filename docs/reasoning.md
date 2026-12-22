@@ -152,9 +152,10 @@ out of Meta's GGUF (17,034 chars):
 - **There is no thinking-off.** The lowest level still reasons. Until llama.cpp
   #35191 lands, a request asking for no thinking still reasons, at the
   template's default level.
-- **`REASONING_BUDGET` does not apply.** The reasoning is a `to=self` message,
-  not a `<think>` block, so llama.cpp's budget sampler has no end tag to force
-  and is skipped (`server-common.cpp`). `-n` is the only bound.
+- **`REASONING_BUDGET` applies from llama.cpp b13580** (#35283), which gave the
+  parser an end tag for the `to=self` message. Checked at 64 tokens on b13597:
+  reasoning stopped there and an answer followed in 6 of 6 requests. Before
+  that build the budget was skipped and `-n` was the only bound.
 - **Reasoning is always replayed.** The template renders every assistant
   `reasoning_content` back into the prompt and has no `preserve_thinking`
   switch, which matches `FORGE_REASONING_REPLAY=full`.

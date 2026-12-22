@@ -206,8 +206,7 @@ window at launch.
 `muse` is a second model family: Meta's Muse Glimmer 1.5 30B (dense, Apache
 2.0) in Meta's own INT4 GGUF, on Meta's sampling preset. Its KV cache grows only
 in 13 of 52 layers, so its window is far larger than Qwen's on the same card.
-It always reasons (`low` is the floor), and `REASONING_BUDGET` does not apply to
-it. The measured window, speed and quality against `coding` are in
+It always reasons (`low` is the floor). The measured window, speed and quality against `coding` are in
 `context/design/muse-glimmer-1.5.md`. `uc-muse` is the same weights with an 8 MB
 uncensoring LoRA applied at load.
 

@@ -1,0 +1,226 @@
+[
+ {
+  "prompt": "Reply with exactly: UPGRADE OK",
+  "content": "UPGRADE OK",
+  "reasoning": "The user is asking me to reply with exactly \"UPGRADE OK\". This is a simple request to output a specific string. I'll comply with this.",
+  "finish": "stop",
+  "usage": {
+   "completion_tokens": 38,
+   "prompt_tokens": 19,
+   "total_tokens": 57,
+   "prompt_tokens_details": {
+    "cached_tokens": 0
+   }
+  },
+  "timings": {
+   "cache_n": 0,
+   "prompt_n": 19,
+   "prompt_ms": 607.542,
+   "prompt_per_token_ms": 31.975894736842108,
+   "prompt_per_second": 31.273558042077745,
+   "predicted_n": 38,
+   "predicted_ms": 645.196,
+   "predicted_per_token_ms": 17.437729729729732,
+   "predicted_per_second": 57.3469147359872,
+   "draft_n": 48,
+   "draft_n_accepted": 25
+  },
+  "wall": 1.28
+ },
+ {
+  "prompt": "Write a Python function that returns the n-th Fibonacci number iteratively. Code only.",
+  "content": "```python\ndef fibonacci(n):\n    if n < 0:\n        raise ValueError(\"n must be non-negative\")\n    a, b = 0, 1\n    for _ in range(n):\n        a, b = b, a + b\n    return a\n```",
+  "reasoning": "The user wants a Python function that returns the n-th Fibonacci number using an iterative approach. They want code only, no explanations.\n\nLet me write a clean iterative Fibonacci function:\n- Handle edge cases (n=0 returns 0, n=1 returns 1)\n- Use a loop to compute iteratively\n- Return the result\n\nI'll keep it simple and clean.",
+  "finish": "stop",
+  "usage": {
+   "completion_tokens": 145,
+   "prompt_tokens": 27,
+   "total_tokens": 172,
+   "prompt_tokens_details": {
+    "cached_tokens": 0
+   }
+  },
+  "timings": {
+   "cache_n": 0,
+   "prompt_n": 27,
+   "prompt_ms": 255.673,
+   "prompt_per_token_ms": 9.46937037037037,
+   "prompt_per_second": 105.60364215228046,
+   "predicted_n": 145,
+   "predicted_ms": 1231.227,
+   "predicted_per_token_ms": 8.5501875,
+   "predicted_per_second": 116.9564994919702,
+   "draft_n": 144,
+   "draft_n_accepted": 109
+  },
+  "wall": 1.73
+ },
+ {
+  "prompt": "What is 17 * 23? Show the arithmetic briefly.",
+  "content": "17 × 23\n\n= 17 × 20 + 17 × 3\n= 340 + 51\n= **391**",
+  "reasoning": "The user wants me to calculate 17 * 23 and show the arithmetic briefly.\n\n17 * 23 = 17 * 20 + 17 * 3 = 340 + 51 = 391",
+  "finish": "stop",
+  "usage": {
+   "completion_tokens": 98,
+   "prompt_tokens": 25,
+   "total_tokens": 123,
+   "prompt_tokens_details": {
+    "cached_tokens": 0
+   }
+  },
+  "timings": {
+   "cache_n": 0,
+   "prompt_n": 25,
+   "prompt_ms": 312.966,
+   "prompt_per_token_ms": 12.51864,
+   "prompt_per_second": 79.88088162931436,
+   "predicted_n": 98,
+   "predicted_ms": 860.679,
+   "predicted_per_token_ms": 8.8729793814433,
+   "predicted_per_second": 112.70171573838795,
+   "draft_n": 88,
+   "draft_n_accepted": 75
+  },
+  "wall": 1.36
+ },
+ {
+  "prompt": "Explain in three sentences what a mutex is.",
+  "content": "A mutex (short for \"mutual exclusion\") is a synchronization primitive that acts as a lock on a shared resource. It ensures that only one thread or process can access that resource at any given time, while all others must wait until the lock is released. This prevents race conditions, where concurrent access could corrupt data or produce unpredictable results.",
+  "reasoning": "The user wants a concise three-sentence explanation of a mutex. Let me think about what the essential points are:\n\n1. What it is: a synchronization primitive / lock mechanism\n2. What it does: ensures only one thread/process can access a shared resource at a time\n3. Why it matters: prevents race conditions / data corruption\n\nLet me craft three clear, self-contained sentences.",
+  "finish": "stop",
+  "usage": {
+   "completion_tokens": 152,
+   "prompt_tokens": 20,
+   "total_tokens": 172,
+   "prompt_tokens_details": {
+    "cached_tokens": 0
+   }
+  },
+  "timings": {
+   "cache_n": 0,
+   "prompt_n": 20,
+   "prompt_ms": 348.566,
+   "prompt_per_token_ms": 17.4283,
+   "prompt_per_second": 57.37794277123989,
+   "predicted_n": 152,
+   "predicted_ms": 1483.546,
+   "predicted_per_token_ms": 9.824807947019869,
+   "predicted_per_second": 101.78316007727432,
+   "draft_n": 176,
+   "draft_n_accepted": 107
+  },
+  "wall": 2.04
+ },
+ {
+  "prompt": "Write a bash one-liner that counts lines in all .py files under the current directory.",
+  "content": "```bash\nfind . -name \"*.py\" -exec wc -l {} +\n```\n\n**How it works:**\n\n- `find . -name \"*.py\"` — recursively finds all `.py` files from the current directory.\n- `-exec wc -l {} +` — runs `wc -l` on all found files in a single batch (the `+` appends them as arguments, like `xargs` would). This also prints a **total** line at the end.\n\n**Example output:**\n\n```\n  142 ./app/main.py\n   87 ./app/utils.py\n   23 ./tests/test_main.py\n  252 total\n```\n\n---\n\n**Variants:**\n\n| Goal | Command |\n|---|---|\n| Total only (no per-file) | `find . -name \"*.py\" -exec cat {} + \\| wc -l` |\n| Safe with spaces/special chars in filenames | `find . -name \"*.py\" -print0 \\| xargs -0 wc -l` |\n| Exclude `__pycache__` / `venv` | `find . -path '*/__pycache__' -prune -o -name '*.py' -print0 \\| xargs -0 wc -l` |",
+  "reasoning": "The user wants a bash one-liner to count lines in all .py files under the current directory (recursively).\n\nOptions:\n1. `find . -name \"*.py\" -exec wc -l {} +` — finds all .py files and runs wc -l on them. The `+` batches them into a single wc call, which also gives a total line at the end.\n2. `find . -name \"*.py\" | xargs wc -l` — similar but xargs can have issues with filenames containing spaces.\n3. `find . -name \"*.py\" -exec cat {} + | wc -l` — concatenates all and counts total lines only (no per-file breakdown).\n4. `find . -name \"*.py\" -print0 | xargs -0 wc -l` — handles special characters in filenames.\n\nThe most common and clean one-liner is option 1: `find . -name \"*.py\" -exec wc -l {} +`\n\nThis gives per-file counts AND a total. It's clean, handles most cases, and is a true one-liner.\n\nLet me go with that as the primary answer, maybe mention the `-print0 | xargs -0` variant for edge cases.",
+  "finish": "stop",
+  "usage": {
+   "completion_tokens": 545,
+   "prompt_tokens": 29,
+   "total_tokens": 574,
+   "prompt_tokens_details": {
+    "cached_tokens": 0
+   }
+  },
+  "timings": {
+   "cache_n": 0,
+   "prompt_n": 29,
+   "prompt_ms": 464.714,
+   "prompt_per_token_ms": 16.024620689655173,
+   "prompt_per_second": 62.40397319641759,
+   "predicted_n": 545,
+   "predicted_ms": 5694.648,
+   "predicted_per_token_ms": 10.46810294117647,
+   "predicted_per_second": 95.52829253010897,
+   "draft_n": 760,
+   "draft_n_accepted": 398
+  },
+  "wall": 6.34
+ },
+ {
+  "prompt": "A train leaves at 09:40 and arrives at 13:15. How long is the trip? Think it through.",
+  "content": "## Calculating the Trip Duration\n\nLet me break it into easy chunks:\n\n| Segment | Time |\n|---|---|\n| 09:40 → 10:00 | 20 min |\n| 10:00 → 13:00 | 3 hr |\n| 13:00 → 13:15 | 15 min |\n\n**Total: 3 hours and 35 minutes**\n\nQuick check: 09:40 + 3 hr = 12:40, then + 35 min = **13:15** ✓",
+  "reasoning": "The user wants me to calculate the duration of a train trip from 09:40 to 13:15.\n\nLet me work through this:\n\nFrom 09:40 to 13:15.\n\nI can break this down:\n- From 09:40 to 10:00 = 20 minutes\n- From 10:00 to 13:00 = 3 hours\n- From 13:00 to 13:15 = 15 minutes\n\nTotal: 3 hours + 20 minutes + 15 minutes = 3 hours and 35 minutes.\n\nLet me verify: 09:40 + 3 hours = 12:40. 12:40 + 35 minutes = 13:15. ✓",
+  "finish": "stop",
+  "usage": {
+   "completion_tokens": 331,
+   "prompt_tokens": 40,
+   "total_tokens": 371,
+   "prompt_tokens_details": {
+    "cached_tokens": 0
+   }
+  },
+  "timings": {
+   "cache_n": 0,
+   "prompt_n": 40,
+   "prompt_ms": 621.923,
+   "prompt_per_token_ms": 15.548075,
+   "prompt_per_second": 64.31664370026515,
+   "predicted_n": 331,
+   "predicted_ms": 2580.235,
+   "predicted_per_token_ms": 7.81889393939394,
+   "predicted_per_second": 127.89532736359286,
+   "draft_n": 300,
+   "draft_n_accepted": 255
+  },
+  "wall": 3.78
+ },
+ {
+  "prompt": "List the planets of the solar system in order from the sun, comma-separated.",
+  "content": "Mercury, Venus, Earth, Mars, Jupiter, Saturn, Uranus, Neptune",
+  "reasoning": "The user wants the planets of the solar system listed in order from the Sun, separated by commas. This is straightforward: Mercury, Venus, Earth, Mars, Jupiter, Saturn, Uranus, Neptune.",
+  "finish": "stop",
+  "usage": {
+   "completion_tokens": 62,
+   "prompt_tokens": 26,
+   "total_tokens": 88,
+   "prompt_tokens_details": {
+    "cached_tokens": 0
+   }
+  },
+  "timings": {
+   "cache_n": 0,
+   "prompt_n": 26,
+   "prompt_ms": 475.907,
+   "prompt_per_token_ms": 18.304115384615383,
+   "prompt_per_second": 54.63252274078759,
+   "predicted_n": 62,
+   "predicted_ms": 446.659,
+   "predicted_per_token_ms": 7.32227868852459,
+   "predicted_per_second": 136.56950828260486,
+   "draft_n": 52,
+   "draft_n_accepted": 48
+  },
+  "wall": 1.59
+ },
+ {
+  "prompt": "Write a Rust function that reverses a string by Unicode scalar values, with a unit test.",
+  "content": "```rust\n/// Reverses a string by its Unicode scalar values (code points).\n///\n/// This operates on individual `char` values (U+0000..=U+10FFFF),\n/// so multi-byte UTF-8 sequences like emoji or CJK characters are\n/// treated as single units.\nfn reverse_string(s: &str) -> String {\n    s.chars().rev().collect()\n}\n\n#[cfg(test)]\nmod tests {\n    use super::*;\n\n    #[test]\n    fn reverses_ascii() {\n        assert_eq!(reverse_string(\"hello\"), \"olleh\");\n    }\n\n    #[test]\n    fn reverses_multibyte_utf8() {\n        // 'é' is U+00E9 (2 bytes in UTF-8), 'ñ' is U+00F1\n        assert_eq!(reverse_string(\"café\"), \"éfac\");\n        assert_eq!(reverse_string(\"señor\"), \"roñes\");\n    }\n\n    #[test]\n    fn reverses_emoji() {\n        // 👋 is U+1F44B (4 bytes in UTF-8)\n        assert_eq!(reverse_string(\"a👋b\"), \"b👋a\");\n        assert_eq!(reverse_string(\"🇫🇷🇩🇪\"), \"🇩🇪🇫🇷\");\n    }\n\n    #[test]\n    fn reverses_cjk() {\n        assert_eq!(reverse_string(\"你好世界\"), \"界世好你\");\n    }\n\n    #[test]\n    fn handles_empty_string() {\n        assert_eq!(reverse_string(\"\"), \"\");\n    }\n\n    #[test]\n    fn handles_single_char() {\n        assert_eq!(reverse_string(\"x\"), \"x\");\n        assert_eq!(reverse_string(\"🌍\"), \"🌍\");\n    }\n\n    #[test]\n    fn mixed_script() {\n        assert_eq!(reverse_string(\"aB🎉中\"), \"中🎉Ba\");\n    }\n}\n```\n\n**How it works:**\n\n| Step | What happens |\n|------|-------------|\n| `s.chars()` | Splits the `&str` into an iterator of `char` values — each one a valid Unicode scalar value (a single code point). |\n| `.rev()` | Reverses the iterator order. |\n| `.collect()` | Re-encodes the reversed code points as a UTF-8 `String`. |\n\nBecause `char` in Rust is exactly one Unicode scalar value (not a byte, not a grapheme cluster), this correctly handles multi-byte characters like `é` (2 bytes), `👋` (4 bytes), and CJK ideographs (3 bytes) as single units.\n\n> **Note:** If you ever need to reverse by *grapheme clusters* (e.g., so that a combining accent stays attached to its",
+  "reasoning": "The user wants a Rust function that reverses a string by Unicode scalar values (not bytes, not grapheme clusters), along with a unit test.\n\nLet me think about this:\n\n1. In Rust, a `String` is a sequence of UTF-8 encoded bytes. To reverse by Unicode scalar values (i.e., individual code points), I need to:\n   - Convert the string into its Unicode scalar values (code points)\n   - Reverse them\n   - Convert back to a String\n\n2. The approach:\n   - Use `chars()` to iterate over Unicode scalar values (char)\n   - Reverse the iterator\n   - Collect into a new String\n\n3. For the unit test, I should test:\n   - A simple ASCII string\n   - A string with multi-byte Unicode characters (e.g., emoji, accented characters, CJK characters)\n   - An empty string\n   - A single character\n\nLet me write this:\n\n```rust\nfn reverse_string(s: &str) -> String {\n    s.chars().rev().collect()\n}\n```\n\nThis is clean and idiomatic. `chars()` yields `char` values (Unicode scalar values), `.rev()` reverses the iterator, and `.collect()` builds a `String`.\n\nFor the test, I'll include:\n- ASCII: \"hello\" -> \"olleh\"\n- Multi-byte: \"café\" -> \"éfac\" (é is a single code point U+00E9)\n- Emoji: \"a👋b\" -> \"b👋a\"\n- Empty string: \"\" -> \"\"\n- Single char: \"x\" -> \"x\"\n- CJK: \"你好\" -> \"好你\"\n\nLet me write a complete, well-formatted response.",
+  "finish": "length",
+  "usage": {
+   "completion_tokens": 1024,
+   "prompt_tokens": 29,
+   "total_tokens": 1053,
+   "prompt_tokens_details": {
+    "cached_tokens": 0
+   }
+  },
+  "timings": {
+   "cache_n": 0,
+   "prompt_n": 29,
+   "prompt_ms": 318.687,
+   "prompt_per_token_ms": 10.989206896551725,
+   "prompt_per_second": 90.99837771857653,
+   "predicted_n": 1024,
+   "predicted_ms": 9510.003,
+   "predicted_per_token_ms": 9.296190615835778,
+   "predicted_per_second": 107.57094398392934,
+   "draft_n": 1173,
+   "draft_n_accepted": 751
+  },
+  "wall": 10.03
+ }
+]

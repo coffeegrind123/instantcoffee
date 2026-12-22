@@ -1,0 +1,24 @@
+warn: LLAMA_ARG_HOST environment variable is set, but will be overwritten by command line argument --host
+warn: LLAMA_ARG_PORT environment variable is set, but will be overwritten by command line argument --port
+0.00.599.713 I srv  llama_server: initializing ...
+0.00.599.763 I cmn  common_param: common_params_print_info: verbosity = 3 (adjust with the `-lv N` CLI arg)
+0.00.602.270 W srv  server_setup: security: no API key is set and CORS allows all origins (see https://github.com/ggml-org/llama.cpp/pull/25655)
+0.00.605.719 I srv    load_model: loading model '/models/Muse-Glimmer-1.5-30B-INT4-Q4_K.gguf'
+0.01.700.571 E llama_init_from_model: failed to initialize the context: dflash requires ctx_other to be set (this warning is normal during memory fitting)
+0.01.815.867 W operator(): failed to measure the memory of the extra model, fitting without it: failed to create llama_context from model
+0.02.065.936 W load: setting token '<|message|>' (200023) attribute to USER_DEFINED (16), old attributes: 8
+0.02.069.051 W load: setting token '<|start|>' (200022) attribute to USER_DEFINED (16), old attributes: 8
+0.15.866.360 I cmn          init: llama threadpool init, n_threads = 8
+0.16.432.682 I common_speculative_init_result: loading draft model '/models/dflash-Muse-Glimmer-1.5-30B-INT4-Q4_K.gguf'
+0.16.767.756 W load: setting token '<|message|>' (200023) attribute to USER_DEFINED (16), old attributes: 8
+0.16.770.202 W load: setting token '<|start|>' (200022) attribute to USER_DEFINED (16), old attributes: 8
+0.18.401.301 W srv    load_model: cache_reuse is not supported by this context, it will be disabled
+0.18.457.158 I srv    load_model: initializing, n_slots = 1, n_ctx_slot = 262144, kv_unified = 'true'
+0.18.457.258 I common_speculative_impl_draft_dflash: adding speculative implementation 'draft-dflash2'
+0.18.457.284 I common_speculative_impl_draft_dflash: - n_max=6, n_min=0, p_min=0.00
+0.18.457.285 I common_speculative_impl_draft_dflash: - block_size=16, mask_token_id=201818, n_extract=5
+0.18.460.310 I init: DFlash target features via device buffer
+0.18.643.332 I srv    load_model: prompt sharing between slots is disabled: single slot
+0.18.654.173 W srv          init: chat template supports preserving reasoning, it is enabled by default (may use more tokens, disable via --no-reasoning-preserve)
+0.18.654.887 I srv  server_run_i: model loaded
+0.18.655.640 I srv  server_on_li: listening on http://0.0.0.0:8080

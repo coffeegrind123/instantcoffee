@@ -1,0 +1,1 @@
+[capture] 0.0.0.0:18082 -> http://host.docker.internal:18081  position=client-forge  tape=context/bench/muse-b13597/tape/capture-2026-12-22.jsonl

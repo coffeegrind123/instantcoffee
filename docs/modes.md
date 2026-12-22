@@ -116,9 +116,9 @@ Differences from the Qwen modes that change how you drive it:
 - **It always reasons.** `low` is the floor; there is no thinking-off. A client
   sending top-level `reasoning_effort: "none"` gets the template's default,
   `xhigh`, the MOST reasoning (measured; llama.cpp #35191).
-- **`REASONING_BUDGET` does nothing here.** llama.cpp applies the budget only
-  for parsers with a thinking end tag, and this model's reasoning is a
-  `to=self` message instead. Output is bounded by `-n` alone.
+- **`REASONING_BUDGET` is 6144** (Qwen modes: 4096). It leaves 2,048 tokens of
+  the 8,192 output cap for the answer. It needs llama.cpp b13580 or later; on an
+  older build the key is ignored for this model.
 - **No date in the prompt.** The template would write today's date ahead of
   the system prompt, so the first request after midnight would re-read the
   whole prompt. Compose passes `"current_date": ""`, which drops that line; the

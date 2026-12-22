@@ -1,0 +1,14 @@
+t00 s0 prompt   2841 cache      0 pp  2821.9 tg  138.5 n  1024 draft 760/1577 length
+t00 s1 prompt   2646 cache    193 pp  3055.3 tg  126.3 n  1024 draft 734/1728 length
+t01 s0 prompt   2642 cache   3864 pp  2650.8 tg  122.4 n  1024 draft 728/1764 length
+t01 s1 prompt   2624 cache   3862 pp  2708.4 tg  143.1 n   744 draft 562/1086 stop
+t02 s0 prompt   2646 cache   7529 pp  2714.0 tg  112.7 n  1024 draft 700/1922 length
+t02 s1 prompt   2644 cache   7229 pp  2563.5 tg  161.2 n   667 draft 523/858 stop
+t03 s0 prompt   2635 cache  11198 pp  2610.2 tg  181.1 n   470 draft 382/522 stop
+t03 s1 prompt   2654 cache  10539 pp  2406.6 tg  208.0 n   345 draft 290/324 stop
+t04 s0 prompt   2626 cache  14302 pp  2409.1 tg  110.7 n  1024 draft 705/1900 length
+t04 s1 prompt   2630 cache  13537 pp  2428.8 tg  198.5 n   357 draft 296/360 stop
+t05 s0 prompt   2631 cache  17951 pp  2569.5 tg  128.8 n   819 draft 601/1308 stop
+t05 s1 prompt   2598 cache  16523 pp  2334.3 tg  194.9 n   340 draft 282/342 stop
+
+muse-b13597: decode first half 134.0 tok/s, second half 170.4 tok/s (+27.1%), 12 turns, deepest prompt 2841 tokens

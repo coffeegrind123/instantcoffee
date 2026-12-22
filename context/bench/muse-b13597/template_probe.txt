@@ -1,0 +1,25 @@
+model            Muse-Glimmer-1.5-30B-INT4-Q4_K.gguf
+chat template    17033 chars
+
+case                               llama                                         forge
+one leading system               · OK   723 chars                                     OK   accepted
+system + developer                 OK   757 chars                                     OK   accepted
+two leading system                 OK   757 chars                                     OK   accepted
+late system message                OK   793 chars                                     OK   accepted
+reasoning_effort=medium          · OK   722 chars                                     OK   accepted
+reasoning_effort=high (kwargs)     OK   723 chars                                     OK   accepted
+reasoning_effort=high (top level)  OK   723 chars                                     OK   accepted
+reasoning_effort=xhigh (kwargs)    OK   723 chars                                     OK   accepted
+reasoning_effort=low (kwargs)      OK   721 chars                                     OK   accepted
+reasoning_effort=none (top level)  OK   723 chars                                     OK   accepted
+tool args as object              · OK   3187 chars                                    OK   accepted
+tool args as JSON string           OK   3187 chars                                    OK   accepted
+two tool calls in one turn         OK   3448 chars                                    OK   accepted
+reasoning_content replayed         OK   862 chars                                     OK   accepted
+ends on a tool result              OK   3156 chars                                    OK   accepted
+deferred tool (on the function)    OK   3003 chars                                    OK   accepted
+deferred tool (next to type)       OK   3003 chars                                    OK   accepted
+deferred namespace tool            FAIL HTTP 500: Failed to parse tools: Unsupported  FAIL HTTP 400: Expected an OpenAI function tool
+
+· = control, ???? = did not answer (not a refusal). 1 non-control shape(s) refused by this template.
+    deferred namespace tool: llama.cpp b13499 rejects every tool type but function before templating, so the template's namespace branch is unreachable

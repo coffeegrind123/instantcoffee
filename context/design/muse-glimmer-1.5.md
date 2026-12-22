@@ -140,9 +140,8 @@ AtomicChat reports F16 projectors producing repeated garbage on CUDA.
   - #35226 (merged 12-20, not in a release): DFlash feature rows device fix,
     multi-GPU tensor split only; not us. DFlash2 + `--split-mode tensor`
     asserts (#28777).
-- **`--reasoning-budget` is a no-op for this model** (the parser defines no
-  thinking end tag; `server-common.cpp` applies the budget only when one
-  exists). Output is bounded by `-n` alone.
+- **`--reasoning-budget` was a no-op up to b13579** (the parser defined no
+  thinking end tag). Live from b13580 (#35283); checked on b13597.
 - **KV types.** The stock CUDA image builds FA for q4_0, q8_0, f16, bf16 and
   f8_e4m3 pairs only, so Meta's recommended q4_1 global cache is not
   available. q8_0 is the starting point; q4_0 is the long-window arm.
