@@ -90,6 +90,9 @@ services:
     # the draft model it is gated on the filename: a set projector is loaded
     # and holds VRAM whether or not any request carries an image.
     #
+    # IMAGE_MAX_TOKENS is the most tokens one image may take. Empty = the
+    # projector's own default.
+    #
     # LORA_FILE is an adapter applied over GGUF_FILE at load (uc-muse). Empty
     # everywhere else, so the flag is never passed.
     #
@@ -123,6 +126,7 @@ services:
       --chat-template-kwargs '{"preserve_thinking": true, "reasoning_effort": "${REASONING_EFFORT:-medium}", "current_date": ""}'
       ${CHAT_TEMPLATE_FILE:+--chat-template-file /models/${CHAT_TEMPLATE_FILE}}
       ${MMPROJ_FILE:+--mmproj /models/${MMPROJ_FILE}}
+      ${IMAGE_MAX_TOKENS:+--image-max-tokens ${IMAGE_MAX_TOKENS}}
       ${LORA_FILE:+--lora /models/${LORA_FILE}}
       -ngl ${NGL}
       -fa ${FLASH_ATTN}
