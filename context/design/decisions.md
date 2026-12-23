@@ -9763,4 +9763,4 @@ the Hub's current file), 12 x 4,096, f16 KV, b13597, null control 0. Logs:
 
 The bar was "KLD no worse, and `coding-128k` holds its speed". The second fails.
 Using it in `coding` alone would mean two 17.6 GB files for a gain too small to show
-in the task score. The file is in `//c/llm-models/unsloth-v3.1/`, for a change of mind.
+in the task score. The V3.1 file is deleted; the Hub has it.
