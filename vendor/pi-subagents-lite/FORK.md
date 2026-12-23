@@ -3,6 +3,10 @@
 Forked from [`pi-subagents-lite@1.11.0`](https://www.npmjs.com/package/pi-subagents-lite)
 (AlexParamonov, MIT — `LICENSE` is upstream's, unchanged), taken from the
 published npm tarball rather than git HEAD so the pin means something.
+1.11.0 stays the fork point: later releases are reviewed and ported by hand, never
+merged. Reviewed up to **1.21.0**; the verdicts for 1.17.1 to 1.21.0 are in the last
+section, those for 1.11.0 to 1.17.1 in
+`context/pi-1.4-audit-2026-10-31.md`, section 3.
 
 `scripts/pi-local.sh` loads it by absolute path:
 
@@ -1421,6 +1425,8 @@ The deadline stays. Nobody presses Esc in a cron job, and an unattended run is
 what it was written for.
 
 ## The background result's delivery mode was never a choice (AA4)
+
+*Superseded: no queue is used any more, see "Upstream 1.17.1 to 1.21.0" below.*
 
 Tenth pass. `SpawnCoordinator.emitIndividualNudge` picked the mode like this:
 
@@ -3369,3 +3375,34 @@ max-turns setting accepts 0 (unlimited); blank is 40.
 **Structure.** `resolveSpawnIntent` and `foregroundResult` serve both `Agent` and
 `SubAgent`; `ui/agent-viewer.ts` serves both ways into the viewer. The default
 extra-extension list is empty.
+
+## Upstream 1.17.1 to 1.21.0 (reviewed on pi 1.11.0, 2026-12-23)
+
+| Upstream change | Here | Verdict |
+| --- | --- | --- |
+| Results wait for a turn boundary instead of pi's queue; Esc keeps them | Esc emptied the follow-up queue and lost the result | **ported**, at the parent's last turn only |
+| One turn for a batch of results | each result started or queued its own | **ported** |
+| The result is read when the run settles | clearing or continuing the record before delivery lost it | **ported**; the `record-gone` drop is gone |
+| Named skills resolve through pi's package manager | skills from packages and the `skills` setting were "not found" | **ported**, minus the skills subagents are denied |
+| `preload_skills` keeps the other skills listed | it hid all of them | **ported** |
+| Control sequences stripped from what a child wrote | painted as they came | **ported**, on every surface that shows them |
+| "View result" wraps long lines | cut at the width of the box | **ported** |
+| `app.tools.expand` and `app.thinking.toggle` read from the keybindings | hardcoded; ctrl+t failed under the Kitty protocol | **ported** |
+| Menus keep the cursor when they redraw | jumped to the top | **ported** |
+| Config problems reported once per start | the unreadable-file warning came twice | **ported** |
+| pi >= 1.5.1 | the turn-boundary events need it | **ported** (`package.json`) |
+| Slot released when a start throws; tool calls keyed by id; refresh armed on start | `slots.release`, `createLiveViewCallbacks`, `setOnStart` | already have |
+| Settled and disposed records kept out of delivery | reported as a drop, which upstream stays silent about | already have |
+| Parent handed to children through AsyncLocalStorage, for a module pi loads again in another cwd | a child never loads this extension from its path | skipped |
+| Completed records cleared when the parent compacts | they are where the operator reads and continues an agent | skipped |
+| Viewer: grouped calls, codemode trace, timers, mouse, wide overlay; reply previews | display features | skipped |
+| Program names of a running `bash` in the widget | display feature, off by default upstream | skipped |
+| `getToolStartedAt`, `recordDisplayName`, `isActiveRecord` | serve the features above | skipped |
+| `MessageAgent` in children, and the parent forced to background by it | a tool and a long description on every child turn; undoes the foreground `SubAgent` | **refused** |
+| `Workflow` tool and its endpoints | a tool on every turn, and runs on a remote server | **refused** |
+| A description on `run_in_background` | tokens on every turn | **refused** |
+| Delivery after any turn, tool turns included | lands in the middle of the parent's own work (AA4) | **refused** |
+
+**`pi.appendUsage`.** Upstream does not call it, so neither does this fork yet: pi's
+footer and `/session` still leave a child's cost out, and the widget's status bar is
+where it shows.
