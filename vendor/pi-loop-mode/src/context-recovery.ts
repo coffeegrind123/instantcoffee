@@ -109,10 +109,10 @@ export function isBenignCompactionError(message: string): boolean {
  * round trip runs `AgentSession.compact()`, whose first statement is `await this.abort()`. A guard
  * that is meant to avoid a call should not be defeated by bookkeeping the same module wrote.
  *
- * `custom` and `session_info` entries carry no messages and are invisible to `prepareCompaction`,
+ * These entries carry no messages and are invisible to `prepareCompaction`,
  * which is why skipping them asks pi's question rather than a different one.
  */
-const NON_CONVERSATION_ENTRY_TYPES = new Set(["custom", "session_info", "label_change"]);
+const NON_CONVERSATION_ENTRY_TYPES = new Set(["custom", "session_info", "label", "usage"]);
 
 export function branchEndsInCompaction(entries: readonly unknown[]): boolean {
   for (let i = entries.length - 1; i >= 0; i--) {

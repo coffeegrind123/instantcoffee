@@ -4,7 +4,7 @@
  *
  * `hasStateChange` reads tool-result wording, and a bash-only model defeats it:
  * a file written through a heredoc prints nothing, `git commit -q` prints
- * nothing, and rtk rewrites what is left to `ok`. Measured 2026-11-01 on a
+ * nothing. Measured 2026-11-01 on a
  * 50-iteration run that committed every turn: the rung fired twice. The
  * workspace itself does not depend on how the model spelled its commands.
  *

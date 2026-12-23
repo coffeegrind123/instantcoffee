@@ -1,6 +1,6 @@
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 
-import { parseStartArgs, splitGoal, type StartArgs } from "../src/arguments.ts";
+import { DEFAULT_CHECK_TIMEOUT_SECONDS, parseStartArgs, splitGoal, type ParsedArgs, type StartArgs } from "../src/arguments.ts";
 import {
   contextBudgetMessage,
   contextBudgetStatus,
@@ -48,6 +48,7 @@ import {
   sanitizeDegenerateMessage,
   snippet,
   stripShorteningMarkers,
+  tailSnippet,
   textSimilarity,
 } from "../src/repetition.ts";
 
@@ -139,6 +140,15 @@ const PENALTY_TURNS = 3;
  * sites already rely on.
  */
 const COMPACTION_WAIT_MS = 5_000;
+
+/** A marker at a word start, with the emphasis a model may put around the word but not the colon. */
+function markerPattern(word: string): RegExp {
+  return new RegExp(`(?<![A-Za-z0-9]_?)${word}[*_\`]*\\s*:`, "i");
+}
+const DONE_MARKER = markerPattern("LOOP_DONE");
+const BLOCKED_MARKER = markerPattern("LOOP_BLOCKED");
+const GOAL_READY_MARKER = markerPattern("GOAL_READY");
+
 type TurnKind =
   | "start"
   | "continue"
@@ -229,6 +239,11 @@ let deferredDirective: TurnKind | undefined;
  * and pi reports the loser as "Already compacted" — which used to strand the loop.
  */
 let contextRecoveryPending: { reason: string; token: number } | undefined;
+/**
+ * A provider error seen in agent_end, held until agent_settled. pi emits an agent_end for every
+ * attempt of its own retries, so only the settled run says whether the loop's turn failed.
+ */
+let providerFailurePending: { reason: string; token: number } | undefined;
 /** Stream position of the last degeneration check (throttle). */
 let lastDegenerateCheckLength = 0;
 /**
@@ -354,6 +369,7 @@ function resetContextRecovery(): void {
   emergencyCompactionPending = false;
   ownCompactionInFlight = false;
   contextRecoveryPending = undefined;
+  providerFailurePending = undefined;
   waitingForCompaction = false;
   // AH6: a directive belongs to the run it was decided for. A start, a resume, a
   // stop and a session swap all end that run.
@@ -455,7 +471,7 @@ function hasStateChange(toolName: string, text: string, isError: boolean): boole
 /** The label a signature carries when a turn used more than one distinct tool. */
 const MIXED_TOOLS = "mixed";
 
-function recordToolResult(toolName: string, text: string, isError: boolean): void {
+function recordToolResult(toolName: string, text: string, isError: boolean, input: unknown): void {
   // Buffered for this turn; `commitTurnMemory` collapses the turn into one
   // signature. The progress marker below stays per CALL — "did anything change"
   // is a question about the call, not about the turn.
@@ -467,7 +483,8 @@ function recordToolResult(toolName: string, text: string, isError: boolean): voi
   const comparable = stripShorteningMarkers(text);
   turnToolCalls.push({
     tool: toolName,
-    fingerprint: fingerprint(comparable),
+    // The input too: different commands that all print nothing are not a repeat.
+    fingerprint: `${fingerprint(JSON.stringify(input ?? null))}:${fingerprint(comparable)}`,
     snippet: snippet(text),
     isError,
     time: Date.now(),
@@ -1149,7 +1166,6 @@ function notify(ctx: ExtensionContext, message: string, kind: "info" | "warning"
   }
 }
 
-/** Appends one JSONL entry per loop event; used by /loop stats. Never throws. */
 /**
  * The operator stopped the run: pause, and say how to resume. Reached from
  * agent_end (the last message says `aborted`) and from agent_settled (pi says
@@ -1169,6 +1185,7 @@ async function pauseForOperatorAbort(pi: ExtensionAPI, ctx: ExtensionContext, wh
   ctx.ui.setStatus("loop", "Loop paused (aborted)");
 }
 
+/** Appends one JSONL entry per loop event; used by /loop stats. Never throws. */
 function logIteration(event: string, extra: Record<string, unknown> = {}): void {
   appendLogEntry(LOG_FILE, {
     ts: new Date().toISOString(),
@@ -1263,16 +1280,57 @@ function pauseForProviderFailure(pi: ExtensionAPI, ctx: ExtensionContext, reason
   ctx.ui.setStatus("loop", "Loop paused — provider unavailable");
 }
 
+function iterationCapReached(): boolean {
+  return state.maxIterations > 0 && state.iterationCount >= state.maxIterations;
+}
+
+function pauseAtIterationCap(pi: ExtensionAPI, ctx: ExtensionContext): void {
+  state.active = false;
+  state.status = "paused";
+  state.lastNotice = `Paused after max iterations (${state.maxIterations}).`;
+  persistState(pi);
+  logIteration("max_reached");
+  notify(ctx, `Loop paused after ${state.maxIterations} iterations. Use /loop resume [--max N] to continue.`, "warning");
+  ctx.ui.setStatus("loop", "Loop paused (max iterations)");
+}
+
+/** The run settled on a provider error, pi's own retries included: back off and try the turn again. */
+async function retryAfterProviderFailure(pi: ExtensionAPI, ctx: ExtensionContext, reason: string): Promise<void> {
+  const token = runToken;
+  state.providerErrorStreak++;
+  state.totalErrorCount++;
+  state.status = "retrying";
+  // The rescue model is the likeliest cause of an error in a rescue turn, so
+  // the retry must not run on it.
+  await standDownRescue(pi, ctx);
+  if (!state.active || token !== runToken) {
+    return;
+  }
+  if (state.providerErrorStreak >= MAX_PROVIDER_ERRORS) {
+    pauseForProviderFailure(pi, ctx, reason);
+    return;
+  }
+  const delay = backoffSeconds();
+  state.lastNotice = `Model/provider error (${reason}); retry #${state.providerErrorStreak} in ${delay}s.`;
+  persistState(pi);
+  logIteration("error", { reason, streak: state.providerErrorStreak });
+  notify(
+    ctx,
+    `Loop: model error, retrying in ${delay}s (attempt ${state.providerErrorStreak}/${MAX_PROVIDER_ERRORS}): ${reason}`,
+    "warning",
+  );
+  ctx.ui.setStatus("loop", `Loop retrying in ${delay}s (err #${state.totalErrorCount})`);
+  scheduleLoopTurn(pi, "recover", delay * 1000);
+}
+
 /** Raises the compression level used for the next emergency summary, up to the tightest one. */
 function tightenEmergencySummary(): void {
   state.contextCompressionLevel = Math.min(MAX_COMPRESSION_LEVEL, state.contextCompressionLevel + 1);
 }
 
 /**
- * A context recovery finished. `freedRoom` separates a compaction that actually shrank the context
- * (error streak and compression level reset) from a no-op — pi had already compacted, or there was
- * nothing left to summarize. A no-op keeps the streak, so a context that genuinely cannot shrink
- * still escalates instead of retrying against the same wall forever.
+ * A context recovery finished. `freedRoom` separates a compaction that ran from a no-op — pi had
+ * already compacted, or there was nothing left to summarize — which makes the next summary tighter.
  *
  * `resumeTurn` is false when pi told us it will re-run the overflowed turn itself: sending our own
  * turn on top would run the iteration twice.
@@ -1291,11 +1349,10 @@ function finishContextRecovery(
     return;
   }
   state.contextRecoveryCount++;
-  if (freedRoom) {
-    state.consecutiveErrorCount = 0;
-    state.contextCooldownCount = 0;
-    state.contextCompressionLevel = 0;
-  } else {
+  // Only a turn that completes proves the context fits, so only that retires the
+  // ladder (agent_end). Resetting here let a context that overflows after every
+  // successful compaction retry forever without a cooldown.
+  if (!freedRoom) {
     tightenEmergencySummary();
   }
   state.status = "running";
@@ -1427,56 +1484,22 @@ function requestEmergencyCompaction(pi: ExtensionAPI, ctx: ExtensionContext, rea
 /**
  * Run the goal check once.
  *
- * Forge fork: `execFailed` is set from `result.killed`, not from a rejection.
+ * `pi.exec` resolves whatever happens to the child, so a check that did not run
+ * to its end has to be read off the result:
  *
- * U3's repair — "a check that could not RUN is not a check that ran and FAILED"
- * — was wired to the `catch` below, on the strength of `goal-check.ts`'s own
- * sentence: *"`execFailed` is true when `pi.exec` rejects, i.e. a timeout
- * against `checkTimeoutSeconds`, a missing interpreter, a spawn failure"*.
- * `pi.exec` does none of that. `ExtensionAPI.exec` (`loader.js:287`) is
- * `execCommand` (`core/exec.js`), whose body is a `new Promise((resolve) => …)`
- * with **no `reject` in it at all**: a timeout kills the child and resolves, a
- * spawn error is caught and resolves `code: 1`, a non-zero exit resolves. So the
- * `catch` was unreachable, `checkErrorStreak` never advanced, and
- * `MAX_CHECK_ERRORS` never fired.
+ *   truncated         more output than pi keeps; pi stops the child
+ *   killed            pi's own kill, which here means the timeout
+ *   no exit marker    something else killed it (see CHECK_COMPLETION_MARKER)
  *
- * Worse than unreachable. A timeout sends SIGTERM, a signalled child exits with
- * a signal and **no code**, `waitForChildProcess` resolves `null`, and
- * `execCommand` does `code: code ?? 0`. So `result.code === 0` — and a check that
- * hung until it was killed was recorded as a check that **PASSED**. In
- * `--until-done` mode `lastCheckPassed === true` is the run's only terminating
- * condition, so a check command that deadlocks completes the run on the very
- * next `LOOP_DONE:` — with the guard that exists so "the check decides" cannot
- * mean "the model decides when the check is broken" satisfied by the deadlock.
+ * Each is "could not run", never "failed": in `--until-done` the check is the
+ * run's only terminating condition, and a failing check asks the model for work
+ * that a broken one cannot measure.
  *
- * `killed` is the one field pi does hand back that says what happened, and
- * nothing in the tree read it. Measured: `context/testing/probes/n2-…`. See AA2
- * in `context/design/subagents-loop-verifier-hosts.md`.
+ * Exit code 127 stays a failure. It usually is a missing command, but a check
+ * script may exit 127 for its own reasons, and pausing a run on a guess is worse.
  *
- * The `catch` is kept: `pi.exec` still throws synchronously if the extension
- * runtime has gone stale (`runtime.assertActive()` on the same line), and that
- * is genuinely "the check could not run".
- *
- * Deliberately NOT treated as could-not-run: exit code 127. It is the shell
- * saying "command not found", which usually IS a broken check — but a check
- * script is free to exit 127 for its own reasons, and misreading a real failure
- * as a broken harness would pause a run that should have kept working. `killed`
- * is unambiguous; 127 is a guess. Recorded in §7 of the write-up.
- *
- * **AB1 (eleventh pass): `killed` is only pi's OWN kill.** `execCommand` sets it
- * in `killProcess()`, whose two callers are the `options.timeout` timer and the
- * `options.signal` listener — so it answers "did pi stop this", not "did this
- * finish". A check reaped by the OOM killer, by an operator's `pkill`, or by its
- * container going down resolves `{ code: 0, killed: false }`: the exact shape of
- * a check that PASSED, and in `--until-done` the only condition that ends a run.
- * Measured against pi 0.84.2's real `execCommand`; the table is in
- * `src/goal-check.ts` above `CHECK_COMPLETION_MARKER`.
- *
- * pi cannot answer it — `waitForChildProcess` resolves the exit CODE and drops
- * the signal, so there is no field — so the check now runs under a bash `EXIT`
- * trap and the absence of its marker is the evidence. That branch sits BELOW the
- * `killed` one on purpose: a SIGTERM'd bash does run its trap, so both are true
- * on a timeout and the timeout has the better sentence.
+ * The `catch` is for `pi.exec` itself, which throws once the extension runtime
+ * is stale.
  */
 async function runGoalCheck(pi: ExtensionAPI): Promise<CheckOutcome> {
   try {
@@ -1486,9 +1509,18 @@ async function runGoalCheck(pi: ExtensionAPI): Promise<CheckOutcome> {
     const combined = `${result.stdout ?? ""}\n${result.stderr ?? ""}`.trim();
     const { completed, text: output } = readCheckCompletion(combined);
 
-    // pi's own kill first: it is the one failure `ExecResult` names outright,
-    // and it has a number to quote. A SIGTERM'd bash still runs its EXIT trap,
-    // so `completed` is true here and the order decides which sentence is used.
+    // Before `killed`, which pi sets here as well.
+    if (result.truncated) {
+      return {
+        passed: false,
+        score: undefined,
+        output: `the check printed too much output for pi to keep and was stopped. It ended with: ${tailSnippet(output, 200)}`,
+        execFailed: true,
+      };
+    }
+
+    // Before the marker: a SIGTERM'd bash still runs its EXIT trap, and this is
+    // the better sentence of the two.
     if (result.killed) {
       const partial = output ? ` Output before it was killed: ${snippet(output, 200)}` : "";
       return {
@@ -1499,10 +1531,6 @@ async function runGoalCheck(pi: ExtensionAPI): Promise<CheckOutcome> {
       };
     }
 
-    // AB1: bash never reached its own exit. Nothing in `ExecResult` says so —
-    // a signalled child resolves `{ code: 0, killed: false }`, which is the
-    // shape of a check that PASSED — so the evidence has to come from the
-    // marker the wrapper's EXIT trap prints. See CHECK_COMPLETION_MARKER.
     if (!completed) {
       const partial = output ? ` Output before it died: ${snippet(output, 200)}` : "";
       return {
@@ -1510,15 +1538,14 @@ async function runGoalCheck(pi: ExtensionAPI): Promise<CheckOutcome> {
         score: undefined,
         output:
           "the check process died before it finished — killed by a signal rather than by its own exit " +
-          `(an out-of-memory kill looks like this). pi reported exit code ${result.code}, which for a ` +
-          `signalled child is not the check's answer.${partial}`,
+          `(an out-of-memory kill looks like this). pi reported exit code ${result.code}.${partial}`,
         execFailed: true,
       };
     }
 
     const scoreMatches = [...output.matchAll(/SCORE:\s*(-?\d+(?:\.\d+)?)/gi)];
     const score = scoreMatches.length > 0 ? Number.parseFloat(scoreMatches[scoreMatches.length - 1][1]) : undefined;
-    return { passed: result.code === 0, score, output: snippet(output, 400), execFailed: false };
+    return { passed: result.code === 0, score, output: tailSnippet(output, 400), execFailed: false };
   } catch (error) {
     return { passed: false, score: undefined, output: snippet(String(error), 200), execFailed: true };
   }
@@ -1528,8 +1555,8 @@ async function runGoalCheck(pi: ExtensionAPI): Promise<CheckOutcome> {
  * The environment variable that lets a MODEL-armed goal check run unattended.
  *
  * Nineteenth pass (AJ2). Off by default, and the same shape as every other
- * standing charge on this stack — `SUBAGENTS_ENABLED`, `PRINNY_ENABLED`,
- * `RTK_ENABLED`: the capability exists, and turning it on is the operator's act
+ * standing charge on this stack — `SUBAGENTS_ENABLED`,
+ * `PRINNY_ENABLED`: the capability exists, and turning it on is the operator's act
  * rather than something inherited.
  */
 const MODEL_CHECK_ENV = "LOOP_TOOL_CHECK";
@@ -1543,8 +1570,8 @@ const MODEL_CHECK_ENV = "LOOP_TOOL_CHECK";
  * `pi.exec("bash", ["-lc", wrapCheckCommand(cmd)])` — a full shell string, once
  * per iteration, for the life of the run and across `/loop resume`. `pi.exec` is
  * pi's `execCommand`; it emits no `tool_call`, so it is the one shell channel in
- * this stack that `vendor/prinny-channel`'s permission relay, `vendor/rtk-pi`'s
- * gate and `.pi/extensions/compaction-guard`'s output cap all miss. AD6
+ * this stack that `vendor/prinny-channel`'s permission relay and
+ * `.pi/extensions/compaction-guard`'s output cap both miss. AD6
  * (thirteenth pass) is that sentence, and it closed the door a MATRIX sender
  * reaches it through — `--check` is in `REFUSED_FLAGS` — with the argument
  * written out in `command-routing.ts`:
@@ -1602,7 +1629,7 @@ async function allowModelCheck(ctx: ExtensionContext, command: string): Promise<
     ctx,
     `Loop: the model asked to arm a goal check — \`${shown}\`. It runs with bash -lc once per ` +
       `iteration for the life of the run, and pi.exec emits no tool_call, so no permission relay, ` +
-      `no rtk gate and no output cap ever sees it.`,
+      `and no output cap ever sees it.`,
     "warning",
   );
   logIteration("tool_check_requested", { check: snippet(command, 400) });
@@ -1627,10 +1654,10 @@ async function allowModelCheck(ctx: ExtensionContext, command: string): Promise<
         (await confirm!.call(
           ctx.ui,
           "Arm a goal check the model wrote?",
-          `${shown}\n\n` +
+          `${visibleCommand(command)}\n\n` +
             `It is run with bash -lc once per iteration, for the life of this run and across ` +
             `/loop resume.\n\n` +
-            `pi.exec emits no tool_call, so the Matrix permission relay, rtk-pi's gate and the ` +
+            `pi.exec emits no tool_call, so the Matrix permission relay and the ` +
             `compaction guard's output cap never see it.\n\n` +
             `Say no to start the loop without a check.`,
         )) === true;
@@ -1662,6 +1689,17 @@ async function allowModelCheck(ctx: ExtensionContext, command: string): Promise<
 }
 
 /**
+ * The command exactly as it will run, for the operator who has to approve it.
+ * Characters that could hide or reorder part of it on a terminal are spelled out.
+ */
+function visibleCommand(command: string): string {
+  return command.replace(
+    /[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2060-\u2069\ufeff]/g,
+    (char) => `\\u${char.charCodeAt(0).toString(16).padStart(4, "0")}`,
+  );
+}
+
+/**
  * `repetitionTexts` is the turn's messages, not one string.
  *
  * Forge fork: the degenerate-repetition rule below is about ONE response — its
@@ -1680,6 +1718,7 @@ function detectStuck(
   lastAssistantText: string,
   repetitionTexts: string | readonly string[] = lastAssistantText,
   emptyTurn = false,
+  calledTools = true,
 ): string | undefined {
   const prints = state.lastAssistantFingerprints;
 
@@ -1778,6 +1817,8 @@ function detectStuck(
   // model made the same calls and got the same answers back three turns running.
   const recentTools = state.recentToolResults.slice(-REPEAT_WINDOW_COUNT);
   if (
+    // A turn that called nothing adds no entry, so the window is still the last verdict's.
+    calledTools &&
     recentTools.length === REPEAT_WINDOW_COUNT &&
     recentTools.every((result) => result.tool === recentTools[0].tool && result.fingerprint === recentTools[0].fingerprint)
   ) {
@@ -1855,7 +1896,7 @@ function statusText(ctx: ExtensionContext): string {
     `Loop model: ${state.loopModel || "- (current model)"}`,
     `Rescue model: ${state.rescueModel || "-"}${state.rescueActive ? " (rescue turn in flight)" : ""}`,
     `Elapsed: ${formatElapsed()}`,
-    `Errors: ${state.totalErrorCount} total, ${state.consecutiveErrorCount} consecutive`,
+    `Errors: ${state.totalErrorCount} total, ${Math.max(state.providerErrorStreak, state.consecutiveErrorCount)} consecutive`,
     `Context: ${contextLine}`,
     `Context recoveries: ${state.contextRecoveryCount}${
       state.contextCooldownCount > 0 ? `, cooldown ${state.contextCooldownCount}/${MAX_CONTEXT_COOLDOWNS}` : ""
@@ -1903,6 +1944,38 @@ function applyGoalConfig(parsed: StartArgs): void {
   };
 }
 
+/** Lay the flags of `/loop run` or `/loop resume` over the configured goal; a flag not given keeps its value. */
+function applyRunFlags(parsed: ParsedArgs): void {
+  const { given } = parsed;
+  if (given.has("--max")) {
+    state.maxIterations = parsed.maxIterations;
+  }
+  if (given.has("--delay")) {
+    state.delaySeconds = parsed.delaySeconds;
+  }
+  if (given.has("--until-done")) {
+    state.untilDone = true;
+  }
+  if (given.has("--file")) {
+    state.goalFile = parsed.goalFile;
+  }
+  if (given.has("--model")) {
+    state.loopModel = parsed.model;
+  }
+  if (given.has("--rescue-model")) {
+    state.rescueModel = parsed.rescueModel;
+  }
+  if (given.has("--check") || given.has("--check-timeout")) {
+    state.checkTimeoutSeconds = parsed.checkTimeoutSeconds;
+  }
+  if (given.has("--check") && parsed.checkCommand !== state.checkCommand) {
+    // Another check measures something else: its first score is not a regression
+    // against the old one's best.
+    resetCheckState(state);
+    state.checkCommand = parsed.checkCommand;
+  }
+}
+
 function goalSummaryText(): string {
   return [
     `Goal: ${state.description || "-"}`,
@@ -1933,7 +2006,12 @@ function prepareInstructions(): string {
 }
 
 /** Shared stuck handling with escalation ladder: penalties → rescue model → compaction → rotating strategy. */
-async function interveneStuck(pi: ExtensionAPI, ctx: ExtensionContext, reason: string): Promise<void> {
+async function interveneStuck(
+  pi: ExtensionAPI,
+  ctx: ExtensionContext,
+  reason: string,
+  opts: { runAborted?: boolean } = {},
+): Promise<void> {
   const token = runToken;
   state.consecutiveStuckCount++;
   state.interventionCount++;
@@ -2005,6 +2083,9 @@ async function interveneStuck(pi: ExtensionAPI, ctx: ExtensionContext, reason: s
       "warning",
     );
     beginCompaction(LOOP_OWNER);
+    // compact() aborts the run this handler is still part of; agent_settled must
+    // not read that as the operator's Esc.
+    selfAbortThisRun = true;
     // Wrapped for the same reason `requestEmergencyCompaction`'s is: `agent_end`
     // has already called `clearPendingTimer()` and the whole ladder has already
     // been charged, so a synchronous throw out of `ctx.compact()` would leave the
@@ -2086,7 +2167,10 @@ async function interveneStuck(pi: ExtensionAPI, ctx: ExtensionContext, reason: s
   // turn, which is what an unattended run needs. What is wrong is treating this
   // branch as the common case. It is the attended one. See AA3 and probe
   // `context/testing/probes/n3-the-pending-messages-nobody-can-see.mjs`.
-  if (!ctx.hasPendingMessages()) {
+  //
+  // An aborted run starts no further turn, whatever is waiting in its queue, so
+  // there the loop's own timer is the only thing that can deliver this.
+  if (opts.runAborted || !ctx.hasPendingMessages()) {
     scheduleLoopTurn(pi, "stuck", delayMs, ctx);
     return;
   }
@@ -2318,9 +2402,28 @@ export default function (pi: ExtensionAPI) {
    * `StartArgs` literal and this is the shared entry point.
    */
   const startFromArgs = async (parsed: StartArgs, ctx: ExtensionContext): Promise<void> => {
+    if (!parsed.description) {
+      notify(ctx, "Loop: no goal given. Use /loop start <goal> [flags].", "error");
+      return;
+    }
+    // Before applyGoalConfig: it replaces the state of a loop that may be
+    // running, and with it the only record of the model a rescue turn borrowed.
+    await standDownRescue(pi, ctx);
+    if (parsed.model && !(await switchModel(pi, ctx, parsed.model))) {
+      return;
+    }
     applyGoalConfig(parsed);
-    if (state.loopModel && !(await switchModel(pi, ctx, state.loopModel))) return;
     runLoop(pi, ctx);
+  };
+
+  /** Parse a command's arguments, or tell the operator what is wrong with them. */
+  const parseOrReport = (args: string, ctx: ExtensionContext): ParsedArgs | undefined => {
+    const parsed = parseStartArgs(args);
+    if (parsed.errors.length === 0) {
+      return parsed;
+    }
+    notify(ctx, `Loop: ${parsed.errors.join("; ")}. Nothing was changed.`, "error");
+    return undefined;
   };
 
   /**
@@ -2350,9 +2453,10 @@ export default function (pi: ExtensionAPI) {
       // default never applied and bare `/loop` fell through to "/loop <goal>"
       // below, starting an endless loop with an empty goal (2026-11-01;
       // tests/bare-loop.test.ts). Bare `/loop` is the status, as intended.
-      const [subcommand, ...rest] = trimmed ? trimmed.split(/\s+/) : ["status"];
+      const [subcommand] = trimmed ? trimmed.split(/\s+/, 1) : ["status"];
       const command = subcommand.toLowerCase();
-      const remainder = rest.join(" ").trim();
+      // Cut, not re-joined: whitespace inside a quoted --check is part of the command.
+      const remainder = trimmed.slice(subcommand.length).trim();
 
       if (command === "start") {
         if (!remainder) {
@@ -2362,7 +2466,10 @@ export default function (pi: ExtensionAPI) {
           );
           return;
         }
-        await startFromArgs(parseStartArgs(remainder), ctx);
+        const parsed = parseOrReport(remainder, ctx);
+        if (parsed) {
+          await startFromArgs(parsed, ctx);
+        }
         return;
       }
 
@@ -2375,7 +2482,15 @@ export default function (pi: ExtensionAPI) {
           notify(ctx, "Loop is running. Use /loop stop first, then set a new goal.", "error");
           return;
         }
-        applyGoalConfig(parseStartArgs(remainder));
+        const parsed = parseOrReport(remainder, ctx);
+        if (!parsed) {
+          return;
+        }
+        if (!parsed.description) {
+          notify(ctx, "Loop: no goal given. Use /loop goal <goal> [flags].", "error");
+          return;
+        }
+        applyGoalConfig(parsed);
         persistState(pi);
         notify(ctx, 
           `Goal set (not started):\n${goalSummaryText()}\n\nNext: /loop prepare [--model M] (optional), then /loop run [--model M].`,
@@ -2393,7 +2508,10 @@ export default function (pi: ExtensionAPI) {
           notify(ctx, "Loop is running. Use /loop stop first.", "error");
           return;
         }
-        const parsed = parseStartArgs(remainder);
+        const parsed = parseOrReport(remainder, ctx);
+        if (!parsed) {
+          return;
+        }
         if (parsed.goalFile) state.goalFile = parsed.goalFile;
         if (parsed.model && !(await switchModel(pi, ctx, parsed.model))) return;
         state.status = "preparing";
@@ -2415,10 +2533,15 @@ export default function (pi: ExtensionAPI) {
           notify(ctx, "Loop is already running. Use /loop status to inspect it.", "error");
           return;
         }
-        const parsed = parseStartArgs(remainder);
-        if (parsed.model) state.loopModel = parsed.model;
-        if (parsed.rescueModel) state.rescueModel = parsed.rescueModel;
-        if (state.loopModel && !(await switchModel(pi, ctx, state.loopModel))) return;
+        const parsed = parseOrReport(remainder, ctx);
+        if (!parsed) {
+          return;
+        }
+        const model = parsed.model || state.loopModel;
+        if (model && !(await switchModel(pi, ctx, model))) {
+          return;
+        }
+        applyRunFlags(parsed);
         runLoop(pi, ctx);
         return;
       }
@@ -2428,20 +2551,23 @@ export default function (pi: ExtensionAPI) {
           notify(ctx, "No loop to resume. Use /loop start <goal>.", "error");
           return;
         }
-        const parsed = parseStartArgs(remainder);
-        if (remainder.includes("--max")) state.maxIterations = parsed.maxIterations;
-        if (parsed.checkCommand) {
-          state.checkCommand = parsed.checkCommand;
-          state.checkTimeoutSeconds = parsed.checkTimeoutSeconds;
+        const parsed = parseOrReport(remainder, ctx);
+        if (!parsed) {
+          return;
         }
         if (parsed.model) {
-          state.loopModel = parsed.model;
-          if (!(await switchModel(pi, ctx, parsed.model))) return;
+          if (!(await switchModel(pi, ctx, parsed.model))) {
+            return;
+          }
+        } else if (state.rescueActive) {
+          await standDownRescue(pi, ctx);
         } else if (state.rescueReturnModel) {
-          if (!(await switchModel(pi, ctx, state.rescueReturnModel))) return;
-          state.rescueReturnModel = "";
+          if (!(await switchModel(pi, ctx, state.rescueReturnModel))) {
+            return;
+          }
         }
-        if (parsed.rescueModel) state.rescueModel = parsed.rescueModel;
+        state.rescueReturnModel = "";
+        applyRunFlags(parsed);
         if (state.maxIterations > 0 && state.iterationCount >= state.maxIterations) {
           state.maxIterations = 0;
           notify(ctx, "Iteration cap was exhausted; resuming without a cap (endless).", "warning");
@@ -2627,7 +2753,10 @@ export default function (pi: ExtensionAPI) {
       }
 
       // Convenience: /loop <goal> starts a loop immediately.
-      await startFromArgs(parseStartArgs(trimmed), ctx);
+      const parsed = parseOrReport(trimmed, ctx);
+      if (parsed) {
+        await startFromArgs(parsed, ctx);
+      }
   };
 
   pi.registerCommand("loop", {
@@ -2703,7 +2832,7 @@ export default function (pi: ExtensionAPI) {
       untilDone: params.until_done === true,
       delaySeconds: 0,
       checkCommand: check,
-      checkTimeoutSeconds: 120,
+      checkTimeoutSeconds: DEFAULT_CHECK_TIMEOUT_SECONDS,
       model: "",
       rescueModel: "",
       goalFile: "",
@@ -2766,12 +2895,14 @@ export default function (pi: ExtensionAPI) {
               text: `loop: unknown action ${JSON.stringify(action)}. Use one of: ${[...TOOL_ACTIONS].join(", ")}.`,
             },
           ],
+          details: undefined,
           isError: true,
         };
       }
       if (action === "start" && !String(params.goal ?? "").trim()) {
         return {
           content: [{ type: "text", text: 'loop start needs a goal. Give one that says when it is done: "<goal>. Done when: <criteria>".' }],
+          details: undefined,
           isError: true,
         };
       }
@@ -2800,6 +2931,20 @@ export default function (pi: ExtensionAPI) {
                 `Call loop with action "stop" first if it should be replaced, or "status" to see it.`,
             },
           ],
+          details: undefined,
+          isError: true,
+        };
+      }
+      // `/loop resume` lifts a spent cap, which is the operator's decision to make.
+      if (action === "resume" && iterationCapReached()) {
+        return {
+          content: [
+            {
+              type: "text",
+              text: `loop resume refused: the cap of ${state.maxIterations} iterations is spent. Only the operator can extend it.`,
+            },
+          ],
+          details: undefined,
           isError: true,
         };
       }
@@ -2828,6 +2973,14 @@ export default function (pi: ExtensionAPI) {
             // check is configured — see `loopInstructions`' doneRule.
             parsed.checkCommand = "";
           }
+          // The operator may have started a loop while the dialog was open.
+          if (state.active) {
+            return {
+              content: [{ type: "text", text: "loop start refused: another loop was started while the check was being approved." }],
+              details: undefined,
+              isError: true,
+            };
+          }
           await startFromArgs(parsed, ctx);
         } else {
           // Non-start actions carry no free text, so the closed action set above
@@ -2837,6 +2990,7 @@ export default function (pi: ExtensionAPI) {
       } catch (error) {
         return {
           content: [{ type: "text", text: `loop ${action} failed: ${error instanceof Error ? error.message : String(error)}` }],
+          details: undefined,
           isError: true,
         };
       }
@@ -2844,7 +2998,7 @@ export default function (pi: ExtensionAPI) {
       // No notice at all means the command took a silent path; say something
       // true rather than returning an empty result the model has to guess at.
       const text = lines.length > 0 ? lines.join("\n") : `loop ${action}: no change reported.`;
-      return { content: [{ type: "text", text }] };
+      return { content: [{ type: "text", text }], details: undefined };
     },
   });
   }
@@ -2963,6 +3117,12 @@ export default function (pi: ExtensionAPI) {
       return;
     }
     if (!state.active) return;
+    const failure = providerFailurePending;
+    providerFailurePending = undefined;
+    if (failure && failure.token === runToken) {
+      await retryAfterProviderFailure(pi, ctx, failure.reason);
+      return;
+    }
     const pending = contextRecoveryPending;
     if (!pending || pending.token !== runToken) return;
     contextRecoveryPending = undefined;
@@ -3108,9 +3268,9 @@ export default function (pi: ExtensionAPI) {
 
   pi.on("tool_result", async (event) => {
     if (!state.active) return;
-    const anyEvent = event as unknown as { toolName: string; content?: unknown; result?: { content?: unknown }; isError?: boolean };
+    const anyEvent = event as unknown as { toolName: string; content?: unknown; result?: { content?: unknown }; isError?: boolean; input?: unknown };
     const text = contentToText(anyEvent.content ?? anyEvent.result?.content);
-    recordToolResult(anyEvent.toolName, text, Boolean(anyEvent.isError));
+    recordToolResult(anyEvent.toolName, text, Boolean(anyEvent.isError), anyEvent.input);
     state.toolCallsThisTurn++;
   });
 
@@ -3185,7 +3345,7 @@ export default function (pi: ExtensionAPI) {
         // The prepare branch returns without reaching the drain below, so this is
         // where its turn ends.
         resetTurnBuffers();
-        if (/\bGOAL_READY\s*:/i.test(prepText)) {
+        if (GOAL_READY_MARKER.test(prepText)) {
           state.preparedAt = Date.now();
           state.status = "stopped";
           state.lastNotice = "Goal prepared.";
@@ -3196,6 +3356,7 @@ export default function (pi: ExtensionAPI) {
       return;
     }
     clearPendingTimer();
+    providerFailurePending = undefined;
     // Captured so that a /loop stop|end|start issued while this handler awaits
     // (goal check, model switch …) invalidates the rest of the handler.
     const token = runToken;
@@ -3392,42 +3553,20 @@ export default function (pi: ExtensionAPI) {
       return;
     }
 
-    // --- Model/provider errors: retry with exponential backoff. ---
+    // --- Model/provider error: pi may still retry it, so it is judged once the run settles. ---
     if (!lastAssistant || stopReason === "error") {
-      // Its OWN streak: sharing `consecutiveErrorCount` with context pressure
-      // meant one context event lengthened the next provider backoff and one
-      // provider error advanced the context ladder toward its cooldown. Two
-      // mechanisms, two questions.
-      state.providerErrorStreak++;
-      state.totalErrorCount++;
-      state.status = "retrying";
-      // AL2: the rescue turn produced no assistant message, so the rescue has
-      // had its turn. Without this the retry below — and the nine after it —
-      // all run on the rescue model, which is exactly the model most likely to
-      // be the reason there was no assistant message.
-      await standDownRescue(pi, ctx);
-      if (!state.active || token !== runToken) return;
-      const delay = backoffSeconds();
-      const reason = snippet(lastAssistant?.errorMessage ?? lastAssistantText ?? "no assistant message", 140);
-      if (state.providerErrorStreak >= MAX_PROVIDER_ERRORS) {
-        pauseForProviderFailure(pi, ctx, reason);
-        return;
-      }
-      state.lastNotice = `Model/provider error (${reason}); retry #${state.providerErrorStreak} in ${delay}s.`;
-      persistState(pi);
-      logIteration("error", { reason, streak: state.providerErrorStreak });
-      notify(ctx, 
-        `Loop: model error, retrying in ${delay}s (attempt ${state.providerErrorStreak}/${MAX_PROVIDER_ERRORS}): ${reason}`,
-        "warning",
-      );
-      ctx.ui.setStatus("loop", `Loop retrying in ${delay}s (err #${state.totalErrorCount})`);
-      scheduleLoopTurn(pi, "recover", delay * 1000);
+      providerFailurePending = {
+        reason: snippet(lastAssistant?.errorMessage || lastAssistantText || "no assistant message", 140),
+        token,
+      };
       return;
     }
 
     // --- Degenerate-repetition abort (ours, not the operator's): treat as stuck, keep looping. ---
     if (stopReason === "aborted" && degenerateAbortThisTurn) {
-      await interveneStuck(pi, ctx, "response degenerated into repeating a sentence, word, or phrase; turn aborted mid-stream");
+      await interveneStuck(pi, ctx, "response degenerated into repeating a sentence, word, or phrase; turn aborted mid-stream", {
+        runAborted: true,
+      });
       return;
     }
 
@@ -3518,6 +3657,10 @@ export default function (pi: ExtensionAPI) {
       state.lastNotice = "Rescue turn completed; back to loop model.";
       persistState(pi);
       logIteration("rescue_end");
+      if (iterationCapReached()) {
+        pauseAtIterationCap(pi, ctx);
+        return;
+      }
       ctx.ui.setStatus("loop", statusBarText(ctx));
       // `continue`, so the guard stands: any turn advances the loop, and the
       // human's own is one. See deliverLoopTurn for where the line is drawn.
@@ -3575,7 +3718,7 @@ export default function (pi: ExtensionAPI) {
     // rule is skipped by its own length test), and a turn whose only output was
     // reasoning is compared on the reasoning — which is what is in the window and
     // what the model is repeating.
-    const stuckReason = detectStuck(committedText ?? "", turnEmittedTexts, emptyResponse);
+    const stuckReason = detectStuck(committedText ?? "", turnEmittedTexts, emptyResponse, turnCalls.length > 0);
     // The streak is "in a row", and every rung of interveneStuck's ladder spends
     // it — the rescue model at 3, the compaction at 5, the HARD RESET block at 3.
     // It used to be cleared on two of this handler's eighteen exits (the
@@ -3637,8 +3780,19 @@ export default function (pi: ExtensionAPI) {
       }
     }
 
+    const doneClaimed = DONE_MARKER.test(turnAnswerText);
+    // "The check decides" covers a check that could not run: its last known
+    // verdict is not a verdict on this turn.
+    const checkDisagrees = Boolean(state.checkCommand) && (state.lastCheckPassed !== true || state.checkErrorStreak > 0);
+
+    // --- Optional iteration cap. Above the markers: every one of them continues the run. ---
+    if (iterationCapReached() && !(state.untilDone && doneClaimed && !checkDisagrees)) {
+      pauseAtIterationCap(pi, ctx);
+      return;
+    }
+
     // --- Completion marker. ---
-    if (/\bLOOP_DONE\s*:/i.test(turnAnswerText)) {
+    if (doneClaimed) {
       state.doneSignalCount++;
       if (state.untilDone) {
         // `!== true` rather than `=== false`: a check that could not RUN leaves
@@ -3664,7 +3818,7 @@ export default function (pi: ExtensionAPI) {
         // the model's first `LOOP_DONE:`, printing `Status: completed` beside
         // `Check status: passing — LAST KNOWN; the check has not run`. That is
         // AB1's damage one layer up, through the one guard written to stop it.
-        if (state.checkCommand && (state.lastCheckPassed !== true || state.checkErrorStreak > 0)) {
+        if (checkDisagrees) {
           const unrunnable = state.checkErrorStreak > 0;
           state.status = "running";
           state.lastNotice = unrunnable
@@ -3720,7 +3874,7 @@ export default function (pi: ExtensionAPI) {
     }
 
     // --- Blocked marker: never wait for the operator; force assumptions. ---
-    if (/\bLOOP_BLOCKED\s*:/i.test(turnAnswerText)) {
+    if (BLOCKED_MARKER.test(turnAnswerText)) {
       state.blockedSignalCount++;
       // Same argument as LOOP_DONE: "continue with assumptions" is a routine
       // outcome of this loop, not an exemption from the fixation ladder.
@@ -3740,18 +3894,6 @@ export default function (pi: ExtensionAPI) {
       notify(ctx, `Loop: blocked reported (${snippet(turnAnswerText, 120)}); continuing with assumptions.`, "warning");
       ctx.ui.setStatus("loop", statusBarText(ctx));
       deliverLoopTurn(pi, ctx, "unblock", state.delaySeconds * 1000);
-      return;
-    }
-
-    // --- Optional iteration cap (only when --max was given). ---
-    if (state.maxIterations > 0 && state.iterationCount >= state.maxIterations) {
-      state.active = false;
-      state.status = "paused";
-      state.lastNotice = `Paused after max iterations (${state.maxIterations}).`;
-      persistState(pi);
-      logIteration("max_reached");
-      notify(ctx, `Loop paused after ${state.maxIterations} iterations. Use /loop resume [--max N] to continue.`, "warning");
-      ctx.ui.setStatus("loop", "Loop paused (max iterations)");
       return;
     }
 

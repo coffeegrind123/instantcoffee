@@ -139,6 +139,7 @@ function makeHost() {
     async emptyTurn() {
       notices.length = 0;
       await fire("agent_end", { messages: [] });
+      await fire("agent_settled", { aborted: false });
       return notices.join(" | ");
     },
   };

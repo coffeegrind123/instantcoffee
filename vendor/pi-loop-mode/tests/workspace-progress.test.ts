@@ -6,7 +6,7 @@
  * CHANGE_WORDS word. Measured on a 50-iteration unattended run (2026-11-01,
  * `context/pi-1.4-audit-2026-10-31.md` §9): the model made 77 tool calls in the
  * audit window, every one `bash`, and committed a test batch every iteration —
- * files written through bash, `git commit -q` (silent), rtk reporting `ok`. No
+ * files written through bash, `git commit -q`, both of them silent. No
  * result held a change word, and the rung fired twice on a run that was
  * committing every turn.
  *
@@ -28,7 +28,7 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { constants, tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, it } from "node:test";
 
@@ -54,9 +54,9 @@ function realExec(command: string, args: string[], options: { cwd?: string; time
       : undefined;
     child.stdout.on("data", (chunk) => (stdout += chunk));
     child.stderr.on("data", (chunk) => (stderr += chunk));
-    child.on("close", (code) => {
+    child.on("close", (code, signal) => {
       if (timer) clearTimeout(timer);
-      resolve({ code: code ?? 0, stdout, stderr, killed });
+      resolve({ code: code ?? 128 + (signal ? constants.signals[signal] : 0), stdout, stderr, killed });
     });
   });
 }
@@ -113,7 +113,7 @@ function makeHost(cwd: string) {
       loopModeExtension(pi as never);
       await command!(args, ctx);
     },
-    /** One turn whose only tool output is rtk's terse `ok`, answered differently each time. */
+    /** One turn whose only tool output is a terse `ok`, answered differently each time. */
     async turn(i: number) {
       notices.length = 0;
       const message = {

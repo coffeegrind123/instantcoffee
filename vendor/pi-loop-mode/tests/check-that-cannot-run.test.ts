@@ -1,28 +1,10 @@
 /**
- * AA2 — a goal check that was killed did not run, and must not read as one that
- * passed.
+ * A goal check that was killed did not run, and must not read as one that passed
+ * or as one that failed.
  *
- * ## What pi actually returns
- *
- * `ExtensionAPI.exec` (`loader.js:287`) is `execCommand` (`core/exec.js`), and
- * its body is a `new Promise((resolve) => …)` with **no `reject`**:
- *
- *   timeout       → `killProcess()` → SIGTERM → the child exits with a SIGNAL and
- *                   `code === null` → `waitForChildProcess` resolves `null` →
- *                   `resolve({…, code: null ?? 0, killed: true})`
- *   spawn error   → `waitForChildProcess` rejects → `.catch` → `resolve({…, code: 1})`
- *   non-zero exit → `resolve({…, code: n})`
- *
- * So U3's `execFailed` — wired to a `catch` — was unreachable, and the timeout
- * case arrived as **exit code 0**, which `runGoalCheck` read as `passed: true`.
- * In `--until-done` mode `lastCheckPassed === true` is the run's only
- * terminating condition.
- *
- * These tests drive the shipped loop with an `exec` stub that returns exactly
- * what pi's `execCommand` returns for each case — the shapes are taken from
- * `context/testing/probes/n2-…`, which calls the real `execCommand`.
- *
- * See AA2 in `context/design/subagents-loop-verifier-hosts.md`.
+ * `pi.exec` resolves on every path: a timeout, a spawn error and a non-zero exit
+ * all come back as a result, never as a rejection. The `exec` stubs here return
+ * the shapes pi's `execCommand` has for each case (tests/exec-shapes.ts).
  */
 
 import assert from "node:assert/strict";
@@ -53,7 +35,7 @@ const EXEC_RESULTS = {
   missingScript: completedCheck(127, "", "./check.sh: No such file or directory"),
   /** A check that ran and passed. */
   passed: completedCheck(0, "SCORE: 90\nall green"),
-  /** AB1: `bash -lc "…"` reaped by the OOM killer. pi calls this exit code 0. */
+  /** `bash -lc "…"` reaped by the OOM killer. */
   killedBySignal: signalledCheck(),
   /** AB1: the same, after the check had printed something. */
   killedBySignalMidway: signalledCheck("running 412 tests"),
@@ -207,23 +189,10 @@ describe("AA2 — a killed check is a check that did not run", () => {
 });
 
 /**
- * AB1 — `killed` is pi's own kill, and nothing else.
- *
- * `execCommand` sets `killed` inside `killProcess()`, and `killProcess` has
- * exactly two callers: the `options.timeout` timer and the `options.signal`
- * listener. So the field answers "did pi stop this", not "did this finish". Every
- * other death — the OOM killer, an operator's `pkill`, the container going down —
- * arrives as a signalled exit, which Node reports as `code === null`,
- * `waitForChildProcess` resolves as `null`, and `execCommand` turns into
- * `code: 0, killed: false`. That is the shape of a check that PASSED.
- *
- * pi has no field that says otherwise, so the evidence comes from inside the
- * child: `runGoalCheck` wraps the command in a bash `EXIT` trap and reads the
- * marker's presence. bash runs an EXIT trap on a normal exit, on `exit N`, and on
- * a SIGTERM — and cannot run one at all when SIGKILLed.
- *
- * See AB1 in `context/design/subagents-loop-verifier-signals.md`, and
- * `context/testing/probes/o1-…` for the same cases against the real execCommand.
+ * `killed` is pi's own kill, and nothing else. The OOM killer, an operator's
+ * `pkill` or the container going down arrives as an exit code above 128 with
+ * `killed: false`, which a check script could also have chosen itself, so the
+ * evidence is the marker the wrapper's EXIT trap prints.
  */
 describe("AB1 — a check killed by something other than pi is still a check that did not run", () => {
   it("runs the check under a completion marker rather than bare", async () => {
@@ -237,7 +206,7 @@ describe("AB1 — a check killed by something other than pi is still a check tha
     // AC3 (twelfth pass): in a subshell, on its own line, and otherwise
     // untouched — a trap set by the check itself replaces ours if they share a
     // shell, and `exec` discards it. See wrapCheckCommand.
-    assert.match(script, /\n\(\nnpm test\n\)$/, "the operator's command must run in its own shell, untouched");
+    assert.match(script, /\n\(\nnpm test\n\) &\n/, "the operator's command must run in its own shell, untouched");
     await host.run("end");
   });
 
@@ -248,7 +217,7 @@ describe("AB1 — a check killed by something other than pi is still a check tha
     await host.turn("LOOP_DONE: shipped it");
 
     const status = await host.run("status");
-    assert.match(status, /Active: true/, "exit code 0 from a signalled child must not end the run");
+    assert.match(status, /Active: true/, "a signalled child must not end the run");
     assert.doesNotMatch(status, /Status: completed/);
     await host.run("end");
   });

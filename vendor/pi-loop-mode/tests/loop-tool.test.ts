@@ -415,8 +415,7 @@ describe("loop tool — start does not replace a running loop", () => {
  * `state.checkCommand` is run by `runGoalCheck` as
  * `pi.exec("bash", ["-lc", wrapCheckCommand(cmd)])`, once per iteration, for the
  * life of the run and across `/loop resume`. `pi.exec` emits no `tool_call`, so
- * `prinny-channel`'s permission relay, `rtk-pi`'s gate and the compaction
- * guard's output cap never see it — AD6 closed the Matrix door onto that channel
+ * `prinny-channel`'s permission relay and the compaction guard's output cap never see it — AD6 closed the Matrix door onto that channel
  * and §11.4 of `…-controls.md` left the TOOL open because "the caller is already
  * inside the trust boundary". The caller of a tool is the model, and
  * `permissionMode` is an operator saying it is not.

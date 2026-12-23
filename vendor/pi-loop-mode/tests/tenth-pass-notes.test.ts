@@ -105,6 +105,7 @@ function makeHost(opts: { hasUI?: boolean } = {}) {
       for (const m of built) await fire("message_end", { message: m });
       for (const t of tools) await fire("tool_result", { toolName: "bash", content: [{ type: "text", text: t }] });
       await fire("agent_end", { messages: built });
+      await fire("agent_settled", { aborted: false });
       return notices.join(" | ");
     },
     fire,

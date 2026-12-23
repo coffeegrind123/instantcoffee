@@ -91,9 +91,10 @@ function repeatedTokenSequence(text: string): DegenerateInfo | undefined {
 export function detectDegenerateRepetition(text: string, minSentenceRepeats: number): DegenerateInfo | undefined {
   const normalized = stripVolatile(text);
   if (normalized.length < 150) return undefined;
-  const parts = normalized
+  // Split before stripVolatile, which folds the line breaks away.
+  const parts = text
     .split(/(?<=[.!?])\s+|\n+/)
-    .map((part) => part.trim())
+    .map(stripVolatile)
     .filter((part) => part.length >= 15);
   if (parts.length >= minSentenceRepeats) {
     const counts = new Map<string, number>();
@@ -116,6 +117,12 @@ export function detectDegenerateRepetition(text: string, minSentenceRepeats: num
 export function snippet(text: string, limit = MAX_STORED_TEXT): string {
   const normalized = text.replace(/\s+/g, " ").trim();
   return normalized.length <= limit ? normalized : `${normalized.slice(0, limit)}…`;
+}
+
+/** The end of a text, for output that says what went wrong last. */
+export function tailSnippet(text: string, limit: number): string {
+  const normalized = text.replace(/\s+/g, " ").trim();
+  return normalized.length <= limit ? normalized : `…${normalized.slice(-limit)}`;
 }
 
 /**

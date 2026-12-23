@@ -97,14 +97,9 @@ export const CHECK_STATE_KEYS = [
  * in `checkErrorStreak` / `lastCheckError`. The caller escalates on that streak;
  * see MAX_CHECK_ERRORS.
  *
- * **AA2 correction (tenth pass).** This paragraph used to say `execFailed` is
- * true "when `pi.exec` rejects". It never rejects — `execCommand` (pi
- * `core/exec.js`) is a `new Promise((resolve) => …)` with no `reject` in the
- * body — so for two passes this whole branch was unreachable, and a check killed
- * on its timeout came back `code: 0` (a signalled child exits with no code and
- * `execCommand` does `code: code ?? 0`), i.e. as a check that PASSED. The
- * trigger is now `result.killed`, which is what pi actually reports. See AA2 in
- * `context/design/subagents-loop-verifier-hosts.md`.
+ * `pi.exec` resolves whatever happens to the child, so `execFailed` comes from
+ * what `runGoalCheck` reads off the result (`killed`, `truncated`, the missing
+ * completion marker), not from a rejection.
  */
 export function applyCheckOutcome(state: LoopState, outcome: CheckOutcome): boolean {
   if (outcome.execFailed) {
@@ -134,39 +129,25 @@ export function applyCheckOutcome(state: LoopState, outcome: CheckOutcome): bool
  * The marker a completed check prints on its way out, and the whole of how the
  * loop can tell a check that FINISHED from one that was killed.
  *
- * Forge fork, eleventh pass (AB1). AA2 replaced an unreachable `catch` with
- * `result.killed`, which is the right field — and it is only ever true when *pi*
- * did the killing, i.e. `checkTimeoutSeconds` elapsed or the caller's
- * `AbortSignal` fired (`core/exec.js`: `killProcess` has exactly those two
- * callers, and it is what sets `killed`). Every other way a check can die comes
- * back indistinguishable from success, because a signalled child exits with a
- * signal and **no code** and `execCommand` does `code: code ?? 0`:
+ * `result.killed` is true only when pi did the killing: the timeout, an abort or
+ * too much output. A check that something else killed comes back as an exit code
+ * above 128, and a check script may exit with such a number on its own, so the
+ * code cannot tell an absent check from a failing one:
  *
  * ```
- *   measured against pi 0.84.2's real execCommand
- *   bash -lc 'kill -9 $$'      → { code: 0, killed: false }   an OOM kill
- *   bash -lc 'kill -TERM $$'   → { code: 0, killed: false }   an external stop
- *   bash -lc 'kill -SEGV $$'   → { code: 0, killed: false }
- *   bash -lc 'exit 1'          → { code: 1, killed: false }   a real failure
- *   bash -lc 'sleep 5' (t=0.3) → { code: 0, killed: TRUE  }   pi's own timeout
+ *   bash -lc 'kill -9 $$'      → { code: 137, killed: false }
+ *   bash -lc 'exit 137'        → { code: 137, killed: false }
+ *   bash -lc 'sleep 5' (t=0.3) → { code: 143, killed: true  }   pi's own timeout
  * ```
  *
- * `code === 0` is `passed`, so on this box — a 27B model, one llama slot, and a
- * kernel that OOM-kills under load — a `--check "cargo test"` reaped by the OOM
- * killer reads as a check that PASSED, which is the single terminating condition
- * an `--until-done` run has. That is AA2's damage restored by the layer under
- * AA2's fix.
- *
- * pi's `ExecResult` cannot answer this: `waitForChildProcess` resolves the exit
- * CODE and drops the signal, so there is no field to read. The answer has to
+ * (pi before 1.6 even reported 0 for the first and the last.) The answer has to
  * come from inside the child, so the check runs under a bash `EXIT` trap that
- * prints this marker. bash runs an `EXIT` trap on a normal exit, on `exit N`
- * from anywhere in the script, and on a SIGTERM it was given — and cannot run
- * one at all when it is SIGKILLed. So:
+ * prints this marker. bash runs it on a normal exit, on `exit N` from anywhere
+ * in the script, and on a SIGTERM it was given — and cannot run one at all when
+ * it is SIGKILLed. So:
  *
  *     marker present  → bash reached its own exit, and `result.code` is the
- *                       check's real answer (127 included — see the note in
- *                       `runGoalCheck`, that decision is unchanged)
+ *                       check's real answer
  *     marker absent   → the check process died without finishing. Not a failing
  *                       check; an absent one.
  *
@@ -191,6 +172,11 @@ export const CHECK_COMPLETION_MARKER = "__PI_LOOP_CHECK_COMPLETED__";
 function completionMarkerRe(): RegExp {
   return new RegExp(`\\n?${CHECK_COMPLETION_MARKER}:-?\\d+\\n?`, "g");
 }
+
+/** How long a check may take to die on SIGTERM before its group is killed. */
+const KILL_GRACE_SECONDS = 2;
+/** 128 + SIGTERM, what a shell reports for a child that died of it. */
+const SIGTERM_EXIT_CODE = 143;
 
 /**
  * Wrap a check command so a completed run says so.
@@ -231,9 +217,24 @@ function completionMarkerRe(): RegExp {
  * `SCORE:` line and multi-line commands are all unchanged. The one observable
  * difference is the line number in a syntax error (2 → 3); the message is the
  * same, and a broken check is still a broken check.
+ *
+ * ## …in a process group of its own
+ *
+ * pi's timeout signals the bash it spawned and nothing below it, so a hung test
+ * runner outlived every check that timed out. `set -m` gives the subshell its
+ * own group and the TERM trap passes the signal on to all of it. `set +m`
+ * follows at once, or bash reports the job's end in the check's output.
  */
 export function wrapCheckCommand(command: string): string {
-  return `trap 'printf "\\n${CHECK_COMPLETION_MARKER}:%d\\n" "$?"' EXIT\n(\n${command}\n)`;
+  return `trap 'printf "\\n${CHECK_COMPLETION_MARKER}:%d\\n" "$?"' EXIT
+set -m
+(
+${command}
+) &
+__pi_check=$!
+set +m
+trap 'kill -TERM -- "-$__pi_check"; ( sleep ${KILL_GRACE_SECONDS}; kill -KILL -- "-$__pi_check" ) >/dev/null 2>&1 & exit ${SIGTERM_EXIT_CODE}' TERM
+wait "$__pi_check"`;
 }
 
 /**

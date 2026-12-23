@@ -1,3 +1,23 @@
+/**
+ * The `/loop` argument grammar. No imports, so anything that has to recognise
+ * these flags without loading pi can use it.
+ */
+
+/** Every flag `/loop` accepts, as typed. A value follows after a space or an `=`. */
+export const LOOP_FLAGS = [
+  "--max",
+  "--delay",
+  "--check",
+  "--check-timeout",
+  "--file",
+  "--goal-file",
+  "--model",
+  "--rescue-model",
+  "--until-done",
+] as const;
+
+export type LoopFlag = (typeof LOOP_FLAGS)[number];
+
 export interface StartArgs {
   description: string;
   criteria: string;
@@ -10,6 +30,20 @@ export interface StartArgs {
   rescueModel: string;
   goalFile: string;
 }
+
+export interface ParsedArgs extends StartArgs {
+  /** The flags on the line; a value alone cannot tell "not given" from its default. `--goal-file` reads as `--file`. */
+  given: ReadonlySet<LoopFlag>;
+  /** What could not be read, one sentence per flag. A caller that gets any must change nothing. */
+  errors: string[];
+}
+
+export const DEFAULT_CHECK_TIMEOUT_SECONDS = 120;
+
+/** Node fires a timer longer than this many milliseconds at once instead of late. */
+const MAX_TIMER_MS = 2 ** 31 - 1;
+
+const SECONDS_PER_UNIT: Readonly<Record<string, number>> = { "": 1, s: 1, m: 60, h: 3_600 };
 
 /**
  * A double-quoted value may contain escaped quotes: `"grep \"foo\" bar"`.
@@ -36,13 +70,27 @@ function unescapeDoubleQuoted(text: string): string {
   return text.replace(/\\(["\\])/g, "$1");
 }
 
-function extractCheckCommand(text: string): { rest: string; checkCommand: string } {
-  const match = text.match(new RegExp(String.raw`--check(?:=|\s+)(?:${DOUBLE_QUOTED}|'([^']*)'|(\S+))`));
-  if (!match || match.index === undefined) return { rest: text, checkCommand: "" };
-  const raw = match[1] !== undefined ? unescapeDoubleQuoted(match[1]) : (match[2] ?? match[3] ?? "");
+function extractCheckCommand(text: string): { rest: string; checkCommand?: string; error?: string } {
+  const match = text.match(new RegExp(String.raw`(?:^|\s)--check(?:=|\s+)(?:${DOUBLE_QUOTED}|'([^']*)'|(\S+))`));
+  if (!match || match.index === undefined) {
+    return { rest: text };
+  }
+  const [whole, doubleQuoted, singleQuoted, bare] = match;
+  if (bare !== undefined && /^["']/.test(bare)) {
+    // The rest of the line belongs to the unclosed quote, so none of it is goal text.
+    return { rest: text.slice(0, match.index), error: "--check has a quote that is never closed" };
+  }
+  if (bare?.startsWith("--")) {
+    // The next flag, not a command: put it back for the caller to read.
+    return { rest: `${text.slice(0, match.index)} ${bare}${text.slice(match.index + whole.length)}`, error: "--check needs a command" };
+  }
+  const raw = doubleQuoted !== undefined ? unescapeDoubleQuoted(doubleQuoted) : (singleQuoted ?? bare ?? "");
   const checkCommand = raw.trim();
-  const rest = `${text.slice(0, match.index)} ${text.slice(match.index + match[0].length)}`.trim();
-  return { rest, checkCommand };
+  return {
+    rest: `${text.slice(0, match.index)} ${text.slice(match.index + whole.length)}`.trim(),
+    checkCommand,
+    error: checkCommand ? undefined : "--check needs a command",
+  };
 }
 
 /**
@@ -50,10 +98,10 @@ function extractCheckCommand(text: string): { rest: string; checkCommand: string
  *
  * Extracted so a caller that already HAS a goal — the `loop` tool, whose schema
  * has a `goal` field — can use it without handing the text to the flag scanner
- * below. See `parseStartArgs`' warning.
+ * below. See `parseStartArgs`' warning. The marker may start a line of its own.
  */
 export function splitGoal(text: string): { description: string; criteria: string } {
-  const match = text.match(/^(.*?)(?:\bDone when\b\s*:?\s*)(.*)$/i);
+  const match = text.match(/^(.*?)(?:\bDone when\b\s*:?\s*)(.*)$/is);
   return {
     description: (match?.[1] ?? text).trim().replace(/[.\s]+$/, ""),
     criteria: (match?.[2] ?? "").trim(),
@@ -76,68 +124,119 @@ export function splitGoal(text: string): { description: string; criteria: string
  * extensions/index.ts) and uses {@link splitGoal}. This function is for the
  * slash command, where a human typing flags is the intent.
  */
-export function parseStartArgs(args: string): StartArgs {
-  const { rest, checkCommand } = extractCheckCommand(args.trim());
-  const tokens = rest.split(/\s+/);
-  let maxIterations = 0;
-  let untilDone = false;
-  let delaySeconds = 0;
-  let checkTimeoutSeconds = 120;
-  let model = "";
-  let rescueModel = "";
-  let goalFile = "";
-  const kept: string[] = [];
+export function parseStartArgs(args: string): ParsedArgs {
+  const check = extractCheckCommand(args.trim());
+  const given = new Set<LoopFlag>();
+  const errors: string[] = [];
+  const parsed: StartArgs = {
+    description: "",
+    criteria: "",
+    maxIterations: 0,
+    untilDone: false,
+    delaySeconds: 0,
+    checkCommand: check.checkCommand ?? "",
+    checkTimeoutSeconds: DEFAULT_CHECK_TIMEOUT_SECONDS,
+    model: "",
+    rescueModel: "",
+    goalFile: "",
+  };
+  if (check.checkCommand !== undefined) {
+    given.add("--check");
+  }
+  if (check.error) {
+    errors.push(check.error);
+  }
 
+  const tokens = check.rest.split(/\s+/);
+  const kept: string[] = [];
   for (let i = 0; i < tokens.length; i++) {
-    const token = tokens[i];
-    if (token === "--max" && tokens[i + 1]) {
-      maxIterations = Math.max(0, Number.parseInt(tokens[++i], 10) || 0);
-    } else if (token.startsWith("--max=")) {
-      maxIterations = Math.max(0, Number.parseInt(token.slice("--max=".length), 10) || 0);
-    } else if (token === "--delay" && tokens[i + 1]) {
-      delaySeconds = Math.max(0, Number.parseInt(tokens[++i], 10) || 0);
-    } else if (token.startsWith("--delay=")) {
-      delaySeconds = Math.max(0, Number.parseInt(token.slice("--delay=".length), 10) || 0);
-    } else if (token === "--rescue-model" && tokens[i + 1]) {
-      rescueModel = tokens[++i];
-    } else if (token.startsWith("--rescue-model=")) {
-      rescueModel = token.slice("--rescue-model=".length);
-    } else if (token === "--model" && tokens[i + 1]) {
-      model = tokens[++i];
-    } else if (token.startsWith("--model=")) {
-      model = token.slice("--model=".length);
-    } else if ((token === "--file" || token === "--goal-file") && tokens[i + 1]) {
-      goalFile = tokens[++i];
-    } else if (token.startsWith("--file=")) {
-      goalFile = token.slice("--file=".length);
-      // The alias had only the space form. Every other flag here accepts both,
-      // and a `--goal-file=SPEC.md` fell through to `kept` and became part of
-      // the GOAL text — so the run's goal read "… --goal-file=SPEC.md" and the
-      // spec pointed at GOAL.md, which nobody wrote. V8's shape, one flag over.
-    } else if (token.startsWith("--goal-file=")) {
-      goalFile = token.slice("--goal-file=".length);
-    } else if (token === "--check-timeout" && tokens[i + 1]) {
-      checkTimeoutSeconds = Math.max(1, Number.parseInt(tokens[++i], 10) || 120);
-    } else if (token.startsWith("--check-timeout=")) {
-      checkTimeoutSeconds = Math.max(1, Number.parseInt(token.slice("--check-timeout=".length), 10) || 120);
-    } else if (token === "--until-done") {
-      untilDone = true;
-    } else {
-      kept.push(token);
+    const equals = tokens[i].indexOf("=");
+    const flag = asLoopFlag(equals < 0 ? tokens[i] : tokens[i].slice(0, equals));
+    if (!flag) {
+      kept.push(tokens[i]);
+      continue;
+    }
+    given.add(flag);
+    if (flag === "--until-done") {
+      if (equals >= 0) {
+        errors.push("--until-done takes no value");
+      }
+      parsed.untilDone = true;
+      continue;
+    }
+
+    let value = equals < 0 ? "" : tokens[i].slice(equals + 1);
+    // A following flag is not this one's value: `--model --max 5` is a missing model.
+    if (equals < 0 && tokens[i + 1] && !tokens[i + 1].startsWith("--")) {
+      value = tokens[++i];
+    }
+    const error = applyValue(parsed, flag, value);
+    if (error) {
+      errors.push(`${flag} ${error}`);
     }
   }
 
-  const { description, criteria } = splitGoal(kept.join(" ").trim());
-  return {
-    description,
-    criteria,
-    maxIterations,
-    untilDone,
-    delaySeconds,
-    checkCommand,
-    checkTimeoutSeconds,
-    model,
-    rescueModel,
-    goalFile,
-  };
+  return { ...parsed, ...splitGoal(kept.join(" ").trim()), given, errors };
+}
+
+function asLoopFlag(text: string): LoopFlag | undefined {
+  if (text === "--goal-file") {
+    return "--file";
+  }
+  return LOOP_FLAGS.find((flag) => flag === text);
+}
+
+/** Store one flag's value; the return is what is wrong with it, if anything. */
+function applyValue(parsed: StartArgs, flag: LoopFlag, value: string): string | undefined {
+  if (!value) {
+    return "needs a value";
+  }
+  switch (flag) {
+    case "--max": {
+      const count = Number(value);
+      if (!/^\d+$/.test(value) || !Number.isSafeInteger(count)) {
+        return `needs a whole number, not "${value}"`;
+      }
+      parsed.maxIterations = count;
+      return undefined;
+    }
+    case "--delay":
+    case "--check-timeout": {
+      const seconds = parseDuration(value);
+      if (seconds === undefined) {
+        return `needs seconds or a duration such as 90, 45s, 5m or 1h, not "${value}"`;
+      }
+      if (seconds * 1_000 > MAX_TIMER_MS) {
+        return `is longer than a timer can wait (about 24 days): "${value}"`;
+      }
+      if (flag === "--delay") {
+        parsed.delaySeconds = seconds;
+        return undefined;
+      }
+      if (seconds === 0) {
+        return "must be at least one second";
+      }
+      parsed.checkTimeoutSeconds = seconds;
+      return undefined;
+    }
+    case "--check":
+      // The one on the line was taken out before the line was split into words.
+      return "can be given only once";
+    case "--file":
+      parsed.goalFile = value;
+      return undefined;
+    case "--model":
+      parsed.model = value;
+      return undefined;
+    case "--rescue-model":
+      parsed.rescueModel = value;
+      return undefined;
+    default:
+      return "is not a flag that takes a value";
+  }
+}
+
+function parseDuration(value: string): number | undefined {
+  const match = value.match(/^(\d+)([smh]?)$/);
+  return match ? Number(match[1]) * SECONDS_PER_UNIT[match[2]] : undefined;
 }

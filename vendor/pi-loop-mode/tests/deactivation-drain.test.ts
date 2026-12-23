@@ -203,9 +203,13 @@ describe("every deactivation drains, so the resume after it starts clean", () =>
     // Ten consecutive provider errors is MAX_PROVIDER_ERRORS. The tool calls go
     // on the turn that trips the pause, which is the one whose count could
     // survive it.
-    for (let i = 0; i < 9; i += 1) await host.fire("agent_end", assistantTurn("", "error", "boom"));
+    for (let i = 0; i < 9; i += 1) {
+      await host.fire("agent_end", assistantTurn("", "error", "boom"));
+      await host.fire("agent_settled", { aborted: false });
+    }
     await host.fire("tool_result", TOOL_RESULT);
     await host.fire("agent_end", assistantTurn("", "error", "boom"));
+    await host.fire("agent_settled", { aborted: false });
     assert.match(host.notices.join(" | "), /paused/i, "ten in a row must pause the run");
 
     await host.run("resume");
