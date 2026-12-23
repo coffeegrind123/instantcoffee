@@ -234,6 +234,22 @@ jobs:
           python scripts/test_kld_run_args.py
           python scripts/test_kld_run_guard.py
 
+      # Unit tests that had been written and never wired in, so nothing would
+      # have shown a break. None needs a server or a GPU. The one test left out
+      # is test_llama_watchdog.sh: it reads the probe from a real container.
+      - name: Benchmark, analysis and runner unit tests
+        run: |
+          python -m pytest -q scripts/test_bench_cross_engine.py \
+            scripts/test_kv_ceiling_check.py
+          for t in arm_quiet_gate backend_unreachable cache_stall_summary \
+                   container_env kv_alt_analyse ninfer_create_retry \
+                   ppl_depth_analyse ppl_depth_build ppl_stride_analyse \
+                   ppl_tokens restore_retry runner_errexit spec_sweep_compare \
+                   untrusted_content; do
+            echo "== test_$t"
+            python "scripts/test_$t.py"
+          done
+
       # The capture proxy sits in the production path between forge and llama, so
       # two of its promises are the kind that fail silently and both have a
       # control that can FAIL: an upstream that sleeps mid-stream (catching any
