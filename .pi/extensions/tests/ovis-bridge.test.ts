@@ -79,6 +79,16 @@ function pane(dir: string, extra: Record<string, string> = {}) {
   for (const [key, value] of Object.entries(extra)) process.env[key] = value;
 }
 
+/** A herdr that logs each call on one line; returns a reader for that log. */
+function recordHerdr(dir: string): () => string {
+  const log = join(dir, "herdr-log");
+  const herdr = join(dir, "herdr");
+  writeFileSync(herdr, `#!/bin/sh\necho "$@" >> "${log}"\n`);
+  chmodSync(herdr, 0o755);
+  pane(dir, { HERDR_BIN_PATH: herdr });
+  return () => (existsSync(log) ? readFileSync(log, "utf8") : "");
+}
+
 describe("ovis-bridge", () => {
   test("is inert outside a herdr pane", async () => {
     delete process.env.HERDR_ENV;
@@ -213,5 +223,46 @@ describe("ovis-bridge", () => {
     assert.ok(existsSync(calls), "herdr was not called");
     const args = readFileSync(calls, "utf8").trim().split("\n");
     assert.deepEqual(args, ["pane", "report-metadata", "w1:p1", "--source", "instantcoffee", "--display-agent", "pi · Loop 3/50 · observe on"]);
+  });
+
+  test("colour codes stay out of the notices, the catalog and herdr's line", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "ovis-cat-"));
+    const calls = recordHerdr(dir);
+    const h = harness();
+    await load(h.pi);
+    await h.fire("session_start");
+    h.ui.setStatus("agents", "\u001b[32m● Agents\u001b[39m");
+    h.ui.notify("\u001b[31mfailed\u001b[39m");
+    assert.deepEqual(h.statusesShown, [["agents", "\u001b[32m● Agents\u001b[39m"]], "pi's own line keeps its colour");
+    assert.deepEqual(h.entries.find((e) => e.type === "ovis-notice")?.data, { message: "failed", level: "info" });
+    assert.equal(JSON.parse(readFileSync(join(dir, "w1:p1.json"), "utf8")).statuses.agents, "● Agents");
+    await new Promise((resolve) => setTimeout(resolve, 1400));
+    assert.match(calls(), /--display-agent pi · ● Agents\n$/);
+  });
+
+  test("ending the session clears the status it reported", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "ovis-cat-"));
+    const calls = recordHerdr(dir);
+    const h = harness();
+    await load(h.pi);
+    await h.fire("session_start");
+    h.ui.setStatus("loop", "Loop 3/50");
+    await new Promise((resolve) => setTimeout(resolve, 1400));
+    h.ui.setStatus("loop", "Loop 4/50");      // still waiting for the throttle
+    await h.fire("session_shutdown");
+    await new Promise((resolve) => setTimeout(resolve, 1400));
+    assert.match(calls(), /--clear-display-agent\n$/, "the last report must be the clear");
+    assert.doesNotMatch(calls(), /4\/50/);
+  });
+
+  test("a session that reported no status has none to clear", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "ovis-cat-"));
+    const calls = recordHerdr(dir);
+    const h = harness();
+    await load(h.pi);
+    await h.fire("session_start");
+    await h.fire("session_shutdown");
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    assert.equal(calls(), "");
   });
 });

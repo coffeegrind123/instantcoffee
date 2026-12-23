@@ -49,6 +49,7 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { execFile } from "node:child_process";
 import { existsSync, mkdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
+import { stripVTControlCharacters } from "node:util";
 
 export const NOTICE_TYPE = "ovis-notice";
 export const META_TYPE = "ovis-meta";
@@ -149,6 +150,7 @@ export default function ovisBridge(pi: ExtensionAPI): void {
   };
 
   const reportStatus = (): void => {
+    if (statusTimer !== undefined) clearTimeout(statusTimer);
     statusTimer = undefined;
     const line = statusLine(statuses);
     if (!herdr || line === lastReported) return;
@@ -169,7 +171,7 @@ export default function ovisBridge(pi: ExtensionAPI): void {
       ui.notify = (message, type) => {
         notify?.(message, type);
         try {
-          pi.appendEntry(NOTICE_TYPE, { message: String(message), level: type ?? "info" });
+          pi.appendEntry(NOTICE_TYPE, { message: stripVTControlCharacters(String(message)), level: type ?? "info" });
         } catch {
           // a notice that could not be saved still showed on the screen
         }
@@ -178,7 +180,8 @@ export default function ovisBridge(pi: ExtensionAPI): void {
       ui.setStatus = (key, text) => {
         setStatus?.(key, text);
         if (text === undefined || text === "") statuses.delete(key);
-        else statuses.set(key, text);
+        // Extensions colour their statuses for pi's own footer; the catalog and herdr take text.
+        else statuses.set(key, stripVTControlCharacters(text));
         writeCatalog();
         if (statusTimer === undefined) statusTimer = setTimeout(reportStatus, STATUS_THROTTLE_MS);
       };
@@ -212,8 +215,12 @@ export default function ovisBridge(pi: ExtensionAPI): void {
     previewTimer.unref?.();
   });
 
-  // A session that ends before pi wrote it leaves no preview behind.
+  // A session that ends before pi wrote it leaves no preview behind, and one
+  // that reported a status takes it back: the pane lives on as a shell.
   pi.on("session_shutdown", async () => {
+    statuses.clear();
+    if (statusTimer !== undefined) clearTimeout(statusTimer);
+    if (lastReported) reportStatus();
     if (previewTimer !== undefined) clearInterval(previewTimer);
     previewTimer = undefined;
     if (sessionFile) rmSync(join(previewDir, basename(sessionFile)), { force: true });
