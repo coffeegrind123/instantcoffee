@@ -203,7 +203,7 @@ services:
       # container unhealthy, 88 consecutive times over two hours, which
       # NOTHING on this box acts on. `docker ps` said `Up 7 hours (unhealthy)`
       # the whole time and every request in that window burned the full
-      # 600 s FORGE_BACKEND_TIMEOUT. See context/HANDOFF.md 2026-09-01.
+      # 600 s FORGE_BACKEND_TIMEOUT. See context/archive/HANDOFF.md 2026-09-01.
       #
       # Docker has no "restart when unhealthy". The two ways to get one are an
       # autoheal sidecar with /var/run/docker.sock mounted — root-equivalent on

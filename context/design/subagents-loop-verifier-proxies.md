@@ -1834,5 +1834,5 @@ the ones without a public name are the ones nobody has checked.
 ```
 
 The forks each carry their own `FORK.md` with the findings that touched them.
-`context/design/decisions.md` is the running record; `context/HANDOFF.md` is the
+`context/design/decisions.md` is the running record; `context/archive/HANDOFF.md` is the
 brief for whoever is next.

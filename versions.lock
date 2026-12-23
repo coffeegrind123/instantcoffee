@@ -296,7 +296,7 @@ spec_config         = 2026-12-22: draft-dflash, n-max 7, probabilistic, in
                       only detect an effect above 10.6% (2 SE), so it cannot
                       distinguish -6.6% from zero. Read as "no LARGE cost", not
                       "no cost". Settling it needs ~19 synthetic rounds; see
-                      context/OPEN-WORK.md 0e. The repeat workload — the shape pi
+                      context/archive/OPEN-WORK-2026-11.md 0e. The repeat workload — the shape pi
                       actually produces — is where the +8.7% is measured.
                       SPEC_NGRAM_MOD_N_MIN/MAX/MATCH remain set at 12/64/32 and
                       are INERT (only read when SPEC_TYPE contains ngram-mod),

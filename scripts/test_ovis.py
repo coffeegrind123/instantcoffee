@@ -19,7 +19,7 @@ What these pin, none of which needs a running container, herdr or Ovis:
   * pi-local.sh loads herdr's pi integration only inside a herdr pane.
 
 The end-to-end path (Ovis showing pi's own transcript and sending it a prompt)
-was measured live on 2026-11-01; context/HANDOFF.md part 22.
+was measured live on 2026-11-01; context/archive/HANDOFF.md part 22.
 """
 
 from __future__ import annotations

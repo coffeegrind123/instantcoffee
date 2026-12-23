@@ -429,7 +429,7 @@ one new empty key (`SPEC_DRAFT_SAMPLING=`); still anthropic mode,
    read `rs_replay`, recurrent memory, memory breakdown (the greedy logs were
    verbosity 3); bad `reasoning_effort` -> 400; `/metrics`; checkpoints;
    tool-call capture + `stranded_tool_calls.py`; capacity 96/128/192K.
-3. **KLD re-baseline** on b13499: the command is in `context/HANDOFF.md` §2
+3. **KLD re-baseline** on b13499: the command is in `context/archive/HANDOFF.md` §2
    (prose + code passes, `--models2 //d/llm-models`, base Q8_0 -ngl 44), with
    `LLAMA_TAG=server-cuda-b13499` exported. Preflight needs ~13.7 GiB host RAM
    free (box had ~10 GiB available with lineage-build running): stop llama
@@ -687,7 +687,7 @@ CTX_SIZE=262144 OBSERVE_URL= python3 scripts/<probe>.py`.
 
 # Handoff — 2026-12-19: Muse Glimmer 1.5 mode + llama b13499 + forge 0.11.1
 
-Start here for this workstream. `context/HANDOFF.md` (part 22) is the older
+Start here for this workstream. `context/archive/HANDOFF.md` (part 22) is the older
 Qwen history and still holds for everything not mentioned below.
 
 ## The task (operator-approved plan, 2026-12-19)

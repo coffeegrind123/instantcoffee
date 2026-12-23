@@ -1,3 +1,6 @@
+> **Archived 2026-12-23.** The full text behind `context/OPEN-WORK.md`, with the same
+> section numbers. Closed sections live only here.
+
 # Open work — written 2026-08-24 for whoever picks this up cold
 
 `context/HANDOFF.md` is the record of what happened. This file is the opposite:

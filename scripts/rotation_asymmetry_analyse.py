@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Re-analyse the n_ctx-8192 rotation asymmetry from existing depth runs. No GPU.
 
-context/OPEN-WORK.md section 3 records an unexplained result: at n_ctx 8192 the
+context/archive/OPEN-WORK-2026-11.md section 3 records an unexplained result: at n_ctx 8192 the
 F=4096 rotation has a median delta-NLL of 2.597 against F=0's 0.365, and there
 is "no structural difference to point at". This script re-derives that number
 from result.json and then runs the two tests the original analysis could not,

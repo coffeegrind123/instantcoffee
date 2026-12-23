@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Count tool calls the model stranded inside its reasoning (Strata #804/#1058).
 
-THE FAILURE (context/HANDOFF.md part 17 §3a item 1). The model writes a real
+THE FAILURE (context/archive/HANDOFF.md part 17 §3a item 1). The model writes a real
 `<tool_call>` inside `<think>`. llama-server splits `reasoning_content` off the
 content first, so the markup sits in the reasoning where nothing parses it, the
 turn comes back with no `tool_calls`, and the agent sees an empty or call-less

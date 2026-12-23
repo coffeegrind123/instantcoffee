@@ -103,7 +103,7 @@ set -uo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 # AFTER the source, NOT before -- lib.sh line 4 turns errexit back ON, and
 # `set -uo pipefail` above does not undo it. Same trap that wedged four
-# ppl-cliff runs; see HANDOFF.md section 1. restore() below kills containers
+# ppl-cliff runs; see context/archive/HANDOFF.md section 1. restore() below kills containers
 # that may already be gone, which returns non-zero, which under errexit would
 # kill this script before it restarted llama.
 set +e

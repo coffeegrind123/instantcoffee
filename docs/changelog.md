@@ -356,7 +356,7 @@ it into `run.meta`, and warns on the console; `run.meta` also records
 ---
 
 **The ninfer path is open on this card, and it costs 16.96 GiB — not 51.7.**
-`OPEN-WORK.md` §00 had closed it twice over: upstream's build "rejects CUDA
+`context/archive/OPEN-WORK-2026-11.md` §00 had closed it twice over: upstream's build "rejects CUDA
 architectures other than `sm_120a`", and the cost was recorded as 18 shards and
 **51.7 GiB** of bf16 safetensors plus a conversion. Both are now corrected.
 `sergiuszm/ninfer-4090` is `sm_89`-only by default against upstream's `120a`-only
@@ -545,7 +545,7 @@ What is left is headroom, and it has moved. At the busiest moment measured, the
 device held 23,323 of 24,564 MiB — 1,241 MiB free — and that number belongs to
 the Windows desktop, whose floor now reads **min 2007.5 / median 2033.5 / max
 2050.4 MiB against an August range of 1405–2027**. Today's median is above the
-whole range the 96K window was chosen against. `context/OPEN-WORK.md` §0f has
+whole range the 96K window was chosen against. `context/archive/OPEN-WORK-2026-11.md` §0f has
 the attempt table and the four things to do in order; the short version is that
 the pin is not at fault, `CTX_SIZE` is the only lever that returns VRAM in GiB,
 and `CUDA_LAUNCH_BLOCKING=1` on the next recurrence names the real failure
@@ -606,7 +606,7 @@ of the running container — fails 11. One of the new assertions was vacuous on
 its first run and the control is what caught it: `'"error"' in wire` is
 satisfied by the broken shape too. `smoke-test.sh` 11/11 on the recovered stack.
 
-The llama.cpp crash itself is upstream and unfixed — see `context/OPEN-WORK.md`,
+The llama.cpp crash itself is upstream and unfixed — see `context/archive/OPEN-WORK-2026-11.md`,
 along with the fact that nothing on this box restarts a container that goes
 unhealthy.
 

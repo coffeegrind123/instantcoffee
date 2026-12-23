@@ -11,7 +11,7 @@ source: a backtick or a `$(...)` anywhere in it becomes command substitution,
 and a bare `$name` becomes an empty string. The same trap already fired once in
 this repo -- a backtick inside a COMMENT became a substitution and produced
 `line 245: sl: command not found`, which landed harmlessly only by luck
-(context/OPEN-WORK.md section 4). As a file, the shell parses arguments and
+(context/archive/OPEN-WORK-2026-11.md section 4). As a file, the shell parses arguments and
 nothing else.
 
 The waiter reads the header for itself rather than being told how big the file

@@ -2,7 +2,7 @@
  * .pi/extensions/ovis-bridge.ts against a fake pi: the catalog file, the notices,
  * the status line and the effort, and that it stays inert outside a herdr pane.
  * The real round trip (Ovis listing the commands, showing the notices) is checked
- * live; see context/HANDOFF.md part 22.
+ * live; see context/archive/HANDOFF.md part 22.
  */
 
 import assert from "node:assert/strict";

@@ -2382,7 +2382,7 @@ first:
 ### 13.4 Asked for and not built — a subagent's turns in the session transcript
 
 **Operator request, 2026-08-19, recorded here because it is the next piece of
-work rather than a finding.** `context/HANDOFF.md` has it in full; this is the
+work rather than a finding.** `context/archive/HANDOFF.md` has it in full; this is the
 short form and the one measurement it rests on.
 
 A delegation's own turns are not in the session transcript. The parent's session
