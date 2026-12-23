@@ -2,6 +2,7 @@
 # RedHatAI's DFlash2 drafter against incoai's at a mode's own settings.
 # ARMS runs in the order given, so "incoai rh-q4km rh-q4km incoai" lets a slow spell hit both.
 # PHASE=screen: code, Chinese reasoning, decode near a full window. PHASE=prose: REPS pairs of prose answers.
+# PHASE=soak: MIN minutes of agent load to MAX_CTX, prose deep in the text file NOVEL, then the coding task.
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/../../../../" && pwd); cd "$ROOT" || exit 1
 B=${B:-b13597}; M=${MODE:-coding}; PHASE=${PHASE:-screen}; H=context/bench/muse-2026-12-19/helpers
 R=context/bench/redhat-dflash2-$B; mkdir -p $R
@@ -32,6 +33,10 @@ for kind in ("code", "zh"):
     print(f"  {kind}: {n / s:.1f} tok/s over {n}, accepted {k / max(d, 1):.2f}, reasoning {ch} chars, {100 * cjk / max(ch, 1):.0f}% Chinese")
 P
     sed 's/^/  /' $o.depth.txt
+  elif [ $PHASE = soak ]; then
+    python3 $H/soak.py $a $o.jsonl --minutes ${MIN:-25} --max-ctx ${MAX_CTX:-115000} > $o.txt 2>&1; sed 's/^/  /' $o.txt
+    python3 $H/prose_deep.py "$NOVEL" 60000 $a > $o.deep.txt 2>&1; sed 's/^/  /' $o.deep.txt
+    python3 scripts/bench_quality.py --level medium --repeat 2 > $o.quality.txt 2>&1; grep -E '^medium ' $o.quality.txt
   else
     for _ in $(seq ${REPS:-5}); do python3 $H/depth_decode.py 2000 $a; done > $o.txt 2>&1
     python3 - $o.txt <<'P'
@@ -42,6 +47,6 @@ P
   fi
   kill $V
   docker logs instantcoffee-llama > $o.llama.log 2>&1
-  echo "  VRAM MiB: idle $(head -1 $o.vram), highest $(sort -n $o.vram | tail -1); hole warnings $(grep -c 'did not run on every prefill' $o.llama.log); faults $(grep -ciE 'out of memory|CUDA error|GGML_ASSERT' $o.llama.log)"
+  echo "  VRAM MiB: idle $(head -1 $o.vram), highest $(sort -n $o.vram | tail -1); hole warnings $(grep -c 'did not run on every prefill' $o.llama.log); faults $(grep -ciE 'out of memory|illegal memory|CUDA error|GGML_ASSERT|watchdog:' $o.llama.log)"
 done
 docker rm -f instantcoffee-llama >/dev/null

@@ -1,0 +1,15 @@
+incoai prose: prompt 40 prefill 30 decode 70.9 tok/s over 2041 draft 1229/5684 reasoning 3358 content 5433
+incoai prose: prompt 33 prefill 71 decode 72.1 tok/s over 1722 draft 1052/4683 reasoning 2188 content 5062
+incoai deep: prompt 1927 prefill 1385 decode 117.9 tok/s over 1500 draft 1188/2176 reasoning 3448 content 0
+incoai prose: prompt 40 prefill 84 decode 69.2 tok/s over 1918 draft 1146/5404 reasoning 2766 content 5372
+incoai prose: prompt 33 prefill 65 decode 70.7 tok/s over 1773 draft 1086/4809 reasoning 2636 content 4613
+incoai deep: prompt 1927 prefill 1221 decode 84.0 tok/s over 1500 draft 1078/2941 reasoning 3840 content 0
+incoai prose: prompt 40 prefill 66 decode 69.5 tok/s over 2030 draft 1235/5558 reasoning 2970 content 5623
+incoai prose: prompt 33 prefill 77 decode 72.5 tok/s over 2186 draft 1352/5838 reasoning 3153 content 5797
+incoai deep: prompt 1927 prefill 1369 decode 115.1 tok/s over 1500 draft 1152/2426 reasoning 1565 content 5324
+incoai prose: prompt 40 prefill 105 decode 71.5 tok/s over 1821 draft 1088/5124 reasoning 2671 content 5137
+incoai prose: prompt 33 prefill 72 decode 71.8 tok/s over 1865 draft 1110/5285 reasoning 2672 content 5008
+incoai deep: prompt 1927 prefill 1295 decode 117.8 tok/s over 1500 draft 1177/2253 reasoning 5695 content 0
+incoai prose: prompt 40 prefill 86 decode 70.0 tok/s over 1915 draft 1140/5418 reasoning 2821 content 5115
+incoai prose: prompt 33 prefill 64 decode 64.6 tok/s over 2384 draft 1433/6657 reasoning 4245 content 5595
+incoai deep: prompt 1927 prefill 1077 decode 100.6 tok/s over 1500 draft 1146/2459 reasoning 3248 content 0

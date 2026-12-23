@@ -35,6 +35,20 @@ RedHat on both. Only 12-13% of the reasoning characters were Chinese under
 Prose looked ~4% faster, so step 4 runs anyway, on `prose` with all three files. It picks
 its own drafter, and the Q4_0 is still open there.
 
+Step 4 (`prose-prose-*`), run A B C C B A, ten answers a run. **The Q4_K_M passes on
+`prose`**: 11% faster in the first pair, 6% in the second.
+
+| `prose` | tok/s, both runs | accepted | VRAM highest, MiB |
+| --- | --- | --- | --- |
+| incoai | 70.1, 74.7 | 0.22, 0.22 | 23,547, 23,626 |
+| RedHat Q4_K_M | 78.0, 79.3 | 0.26, 0.24 | 23,773, 23,479 |
+| RedHat Q4_0 | 34.8, 61.6 | 0.25, 0.25 | 24,028, 23,871 |
+
+The Q4_0 drafts as well as the Q4_K_M but swings between 16 and 77 tok/s, most likely
+because the card is nearly full. It is out everywhere.
+
+Both prompts are short, so step 5 adds prose at 60K tokens deep, with incoai as control.
+
 ## State
 
 - `coding`, `uc-coding`, `prose` and `coding-192k` draft with incoai's Q4_K_M at

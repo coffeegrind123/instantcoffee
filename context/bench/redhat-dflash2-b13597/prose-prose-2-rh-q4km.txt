@@ -1,0 +1,15 @@
+rh-q4km prose: prompt 40 prefill 20 decode 79.0 tok/s over 2500 draft 1635/6035 reasoning 9429 content 823
+rh-q4km prose: prompt 33 prefill 66 decode 76.9 tok/s over 2183 draft 1390/5551 reasoning 2923 content 6015
+rh-q4km deep: prompt 1927 prefill 1273 decode 93.2 tok/s over 1500 draft 1101/2786 reasoning 3074 content 0
+rh-q4km prose: prompt 40 prefill 66 decode 77.1 tok/s over 1769 draft 1130/4466 reasoning 2728 content 4731
+rh-q4km prose: prompt 33 prefill 85 decode 79.2 tok/s over 2311 draft 1476/5845 reasoning 3827 content 5558
+rh-q4km deep: prompt 1927 prefill 1100 decode 96.6 tok/s over 632 draft 457/1218 reasoning 1772 content 0
+rh-q4km prose: prompt 40 prefill 80 decode 85.2 tok/s over 2500 draft 1684/5687 reasoning 7942 content 2425
+rh-q4km prose: prompt 33 prefill 85 decode 79.0 tok/s over 1776 draft 1131/4515 reasoning 2846 content 4477
+rh-q4km deep: prompt 1927 prefill 908 decode 122.1 tok/s over 1500 draft 1187/2183 reasoning 3155 content 1909
+rh-q4km prose: prompt 40 prefill 28 decode 75.8 tok/s over 2240 draft 1436/5621 reasoning 3659 content 5792
+rh-q4km prose: prompt 33 prefill 30 decode 75.8 tok/s over 1696 draft 1088/4249 reasoning 2296 content 4710
+rh-q4km deep: prompt 1927 prefill 1335 decode 147.2 tok/s over 1500 draft 1263/1643 reasoning 3200 content 0
+rh-q4km prose: prompt 40 prefill 127 decode 77.0 tok/s over 2065 draft 1317/5236 reasoning 3075 content 5603
+rh-q4km prose: prompt 33 prefill 64 decode 74.9 tok/s over 2500 draft 1661/5855 reasoning 8933 content 484
+rh-q4km deep: prompt 1927 prefill 399 decode 95.7 tok/s over 1500 draft 1161/2365 reasoning 3243 content 0

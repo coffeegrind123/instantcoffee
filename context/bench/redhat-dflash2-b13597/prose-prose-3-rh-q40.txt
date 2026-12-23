@@ -1,0 +1,15 @@
+rh-q40 prose: prompt 40 prefill 12 decode 15.7 tok/s over 2352 draft 1501/5950 reasoning 3950 content 5941
+rh-q40 prose: prompt 33 prefill 25 decode 34.4 tok/s over 1907 draft 1207/4900 reasoning 2931 content 4875
+rh-q40 deep: prompt 1927 prefill 359 decode 67.7 tok/s over 1500 draft 1209/2022 reasoning 4429 content 0
+rh-q40 prose: prompt 40 prefill 114 decode 27.0 tok/s over 2137 draft 1365/5404 reasoning 3123 content 5613
+rh-q40 prose: prompt 33 prefill 98 decode 32.3 tok/s over 2081 draft 1305/5425 reasoning 2363 content 6139
+rh-q40 deep: prompt 1927 prefill 118 decode 53.1 tok/s over 1500 draft 1112/2698 reasoning 5217 content 0
+rh-q40 prose: prompt 40 prefill 96 decode 45.7 tok/s over 2075 draft 1320/5285 reasoning 3007 content 5734
+rh-q40 prose: prompt 33 prefill 87 decode 45.3 tok/s over 2023 draft 1278/5215 reasoning 2783 content 5311
+rh-q40 deep: prompt 1927 prefill 680 decode 84.1 tok/s over 1500 draft 1162/2343 reasoning 5332 content 0
+rh-q40 prose: prompt 40 prefill 138 decode 55.1 tok/s over 2500 draft 1677/5751 reasoning 9469 content 0
+rh-q40 prose: prompt 33 prefill 82 decode 48.4 tok/s over 1954 draft 1240/4998 reasoning 2947 content 5009
+rh-q40 deep: prompt 1927 prefill 202 decode 78.3 tok/s over 1500 draft 1211/2013 reasoning 2945 content 0
+rh-q40 prose: prompt 40 prefill 40 decode 47.4 tok/s over 2142 draft 1347/5565 reasoning 3327 content 5686
+rh-q40 prose: prompt 33 prefill 37 decode 49.1 tok/s over 2215 draft 1400/5705 reasoning 3191 content 5852
+rh-q40 deep: prompt 1927 prefill 605 decode 61.8 tok/s over 1500 draft 1061/3054 reasoning 2278 content 0
