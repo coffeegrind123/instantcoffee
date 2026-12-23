@@ -1,7 +1,7 @@
 /**
  * §11.1, closed — a background result that was not delivered says so.
  *
- * `SpawnCoordinator.emitIndividualNudge` is the only route a background
+ * `SpawnCoordinator.prepareResult` is the only route a background
  * subagent's answer has to the parent model, and it began with three guards —
  * `this.disposed`, `!pi`, `!record`. Each is correct: there is genuinely nothing
  * to send through, or nothing to send. Each also dropped a finished delegation's
@@ -36,13 +36,13 @@ import {
 } from "../src/spawn/nudge-drop.ts";
 
 /**
- * The three guards inside `emitIndividualNudge`.
+ * The three guards inside `prepareResult`.
  *
  * `session-ending` is deliberately NOT in this list: it is reported from
  * `dispose()`, not from a guard, and the wiring assertions below slice the
- * `emitIndividualNudge` body. AI1 has its own block at the bottom.
+ * `prepareResult` body. AI1 has its own block at the bottom.
  */
-const REASONS: NudgeDropReason[] = ["session-replaced", "no-runtime", "record-gone"];
+const REASONS: NudgeDropReason[] = ["session-replaced", "no-runtime"];
 
 /** Strip comments: the ones below quote the three bare returns on purpose. */
 function codeOf(path: string): string {
@@ -64,14 +64,12 @@ describe("§11.1 — what an undelivered background result says", () => {
 
   it("gives each cause its own sentence", () => {
     const causes = REASONS.map((reason) => describeNudgeDrop(reason, "x", "Explore").log);
-    assert.equal(new Set(causes).size, REASONS.length, "three guards, three different facts");
+    assert.equal(new Set(causes).size, REASONS.length, "two guards, two different facts");
     assert.match(causes[1], /no live extension runtime/);
-    assert.match(causes[2], /record was removed/);
-    assert.match(causes[2], /cleared from \/agents/, "the likeliest way it happens is worth naming");
   });
 
-  it("works without a type, which is the one case that has no record left", () => {
-    const drop = describeNudgeDrop("record-gone", "1a2b3c4d");
+  it("works without a type", () => {
+    const drop = describeNudgeDrop("no-runtime", "1a2b3c4d");
     assert.match(drop.log, /the result of 1a2b3c4d/);
     assert.doesNotMatch(drop.log, /undefined/);
     assert.doesNotMatch(drop.notice, /undefined/);
@@ -103,22 +101,13 @@ describe("§11.1 — the wiring", () => {
     // The positive assertions below are the control — they fail if the calls are
     // renamed or moved, which an absence assertion alone cannot see (the
     // thirteenth pass's rule).
-    const nudge = code.slice(code.indexOf("private emitIndividualNudge"));
+    const nudge = code.slice(code.indexOf("private prepareResult"));
     const body = nudge.slice(0, nudge.indexOf("\n  }"));
     assert.doesNotMatch(body, /if \(this\.disposed\) return;/);
     assert.doesNotMatch(body, /if \(!pi\) return;/);
-    assert.doesNotMatch(body, /if \(!record\) return;/);
     for (const reason of REASONS) {
       assert.match(body, new RegExp(`this\\.reportDrop\\("${reason}"`), `${reason} must be reported`);
     }
-  });
-
-  it("the record is looked up BEFORE the guards, so a drop can name it", () => {
-    const nudge = code.slice(code.indexOf("private emitIndividualNudge"));
-    const body = nudge.slice(0, nudge.indexOf("\n  }"));
-    const lookup = body.indexOf("this.manager.getRecord(agentId)");
-    const disposed = body.indexOf("this.disposed");
-    assert.ok(lookup > 0 && lookup < disposed, "otherwise the notice cannot say which agent it was");
   });
 
   it("reports on a channel that exists headless", () => {
@@ -175,12 +164,6 @@ describe("AG6 — the surface a dropped result points at", () => {
       assert.match(notice, /\/agents/);
       assert.match(notice, /View result/);
     }
-  });
-
-  it("record-gone says there is nothing to read, because both surfaces read the same map", () => {
-    const { notice } = describeNudgeDrop("record-gone", "1a2b3c4d", "Explore");
-    assert.ok(notice.endsWith(NO_RECOVERY_ADVICE), notice);
-    assert.doesNotMatch(notice, /View result/, "recommending a surface that cannot work is worse than silence");
   });
 
   it("the coordinator's own catch uses the same sentence rather than a fourth copy", () => {

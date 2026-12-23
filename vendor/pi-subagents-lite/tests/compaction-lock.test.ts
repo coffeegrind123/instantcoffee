@@ -14,7 +14,7 @@
  *   > next time a sender is added.
  *
  * There was no next time: the third sender already existed.
- * `SpawnCoordinator.emitIndividualNudge` delivers a finished BACKGROUND
+ * `SpawnCoordinator.prepareResult` delivers a finished BACKGROUND
  * subagent's answer with `pi.sendMessage(…, { triggerTurn: true })`, which is
  * `sendCustomMessage`, whose `triggerTurn` branch is `_runAgentPrompt` and checks
  * nothing. It is also the sender with the least to fall back on: the loop
@@ -104,15 +104,13 @@ describe("the three implementations agree", () => {
 
 describe("AH1 — the wiring", () => {
   const source = readFileSync(join(PACKAGE_ROOT, "src", "spawn", "spawn-coordinator.ts"), "utf8");
-  const fn = source.slice(source.indexOf("private emitIndividualNudge"));
+  const fn = source.slice(source.indexOf("private prepareResult"));
   const body = fn.slice(0, fn.indexOf("\n  }\n"));
 
-  it("asks who is compacting before it sends", () => {
-    const asked = body.indexOf("const holder = compactionInFlight();");
-    const sent = body.indexOf("pi.sendMessage(");
-    assert.ok(asked > 0, "emitIndividualNudge must read the lock");
-    assert.ok(sent > 0, "…and this is still the function that sends");
-    assert.ok(asked < sent, "the read must come first");
+  it("asks who is compacting, and only what it let through is sent", () => {
+    assert.match(body, /const holder = compactionInFlight\(\);/);
+    assert.match(source, /const message = this\.prepareResult\(agentId\);/);
+    assert.equal(source.match(/\.sendMessage\(/g)?.length, 1, "and there is one sender");
   });
 
   it("asks before it CAPS, because the cap is sized against the window", () => {
@@ -126,10 +124,10 @@ describe("AH1 — the wiring", () => {
   });
 
   it("defers rather than dropping — the answer is not lost, it is late", () => {
-    assert.match(body, /this\.scheduleNudgeIn\(agentId, COMPACTION_WAIT_MS\);\s*\n\s*return;/);
+    assert.match(body, /this\.scheduleNudgeIn\(agentId, COMPACTION_WAIT_MS\);\s*\n\s*return undefined;/);
     // And a drop would have gone through reportDrop, which says the opposite.
     const held = body.slice(body.indexOf("const holder = compactionInFlight();"));
-    const untilReturn = held.slice(0, held.indexOf("return;"));
+    const untilReturn = held.slice(0, held.indexOf("return undefined;"));
     assert.doesNotMatch(untilReturn, /reportDrop/, "a held result must not be reported as a dropped one");
   });
 

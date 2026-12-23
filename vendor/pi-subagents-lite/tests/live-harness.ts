@@ -186,6 +186,22 @@ export async function startHarness() {
       };
       return (await shell.getCoordinator().spawn(piApi, ctx, intent)).record;
     },
+    /** A real session on the mock model, with these extension factories loaded and bound. */
+    session: async (extensionFactories: unknown[]): Promise<any> => {
+      const settingsManager = pi.SettingsManager.create(cwd, agentDir);
+      const loader = new pi.DefaultResourceLoader({ cwd, agentDir, settingsManager, extensionFactories });
+      await loader.reload();
+      const { session } = await pi.createAgentSession({
+        cwd,
+        agentDir,
+        settingsManager,
+        resourceLoader: loader,
+        model: ctx.model,
+        sessionManager: pi.SessionManager.inMemory(cwd),
+      });
+      await session.bindExtensions({});
+      return session;
+    },
     slot: (depth = 1) => ({ ...manager.getSlot("mock/m", depth) }),
     /** An extension every child discovers, until the returned function removes it. */
     extension: (name: string, body: string) => {

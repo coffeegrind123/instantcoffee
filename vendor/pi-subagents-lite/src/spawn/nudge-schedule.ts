@@ -34,7 +34,7 @@
  *
  * The eighteenth pass (AI1) fixed the OTHER half of this and named the half that
  * was left. Its own note says the `session-replaced` guard inside
- * `emitIndividualNudge`
+ * `prepareResult`
  *
  * > was written for this very case — its own docstring says "`session_shutdown`,
  * > or a session replaced under it" — but it can only fire for a record that
@@ -97,7 +97,7 @@ export class NudgeSchedule {
    *
    * AM5: never cleared by a teardown. A record that settles after the session
    * has gone still owes the operator the sentence that its answer was dropped,
-   * and this set is what routes it to `emitIndividualNudge`'s `session-replaced`
+   * and this set is what routes it to `prepareResult`'s `session-replaced`
    * branch.
    */
   private background = new Set<string>();

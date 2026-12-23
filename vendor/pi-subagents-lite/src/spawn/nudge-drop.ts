@@ -3,7 +3,7 @@
  *
  * ## The three silent returns
  *
- * `SpawnCoordinator.emitIndividualNudge` is the only route a BACKGROUND
+ * `SpawnCoordinator.prepareResult` is the only route a BACKGROUND
  * subagent's answer has to the parent model, and it began with three guards:
  *
  *     if (this.disposed) return;                    // the session was replaced
@@ -59,11 +59,8 @@
  * does not work. That is the shape of the whole sixteenth pass: **the thing you
  * name is a file you can open.**
  *
- * `record-gone` gets a different sentence again, because for that one there is
- * no recovery at all: the record was removed from the manager's map, and
- * `AgentStatus` and `/agents` both list exactly that map. Saying so is the
- * honest answer, and recommending a surface that cannot work is worse than
- * saying nothing.
+ * A record cleared before its delivery is no longer a reason: the result is
+ * read off the record when it settles (`SettledResult` in spawn-coordinator.ts).
  */
 
 export type NudgeDropReason =
@@ -81,9 +78,7 @@ export type NudgeDropReason =
    */
   | "session-ending"
   /** `getPiInstance()` is empty: there is no runtime to send a message through. */
-  | "no-runtime"
-  /** The record was removed between the nudge being scheduled and this firing. */
-  | "record-gone";
+  | "no-runtime";
 
 export interface NudgeDrop {
   /** For `console.warn`, which runs whether or not there is a UI. */
@@ -92,12 +87,6 @@ export interface NudgeDrop {
   notice: string;
 }
 
-/**
- * What to say about a background result that was not delivered.
- *
- * `type` is absent for `record-gone`, which is the one case where there is no
- * record left to ask.
- */
 /**
  * How to read the answer that was not delivered, per reason.
  *
@@ -155,25 +144,18 @@ export function describeNudgeDrop(
       ? "the session was replaced before the result could be delivered"
       : reason === "session-ending"
         ? "the session ended while the result was still queued for delivery"
-        : reason === "no-runtime"
-          ? "there is no live extension runtime to deliver it through"
-          : "its record was removed before the result could be delivered (cleared from /agents?)";
-  // AG6: the record is what holds the answer, so when the record is gone there
-  // is nothing to point at — and both surfaces read the same map.
-  //
-  // AI1: the same rule for the session that is ending. `/agents` reads the
+        : "there is no live extension runtime to deliver it through";
+  // AI1: a recovery has to be one that can work. `/agents` reads the
   // manager's map, and `session_shutdown` disposes the manager two statements
   // after the coordinator — so naming that surface here would be a recovery that
   // cannot work, which is exactly what AG6 was about. The transcript file is the
   // one thing that outlives the session, when there is one.
   const recovery =
-    reason === "record-gone"
-      ? NO_RECOVERY_ADVICE
-      : reason === "session-ending"
-        ? outputFile
-          ? `The session is going away with it; the transcript is at ${outputFile}.`
-          : NO_RECOVERY_ADVICE
-        : RECOVERY_ADVICE;
+    reason === "session-ending"
+      ? outputFile
+        ? `The session is going away with it; the transcript is at ${outputFile}.`
+        : NO_RECOVERY_ADVICE
+      : RECOVERY_ADVICE;
   return {
     log: `could not deliver the result of ${who}: ${because}`,
     // The operator's copy names the recovery, and it has to be one that can

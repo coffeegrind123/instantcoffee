@@ -61,6 +61,28 @@ const NUDGE_DELAY_MS = 200;
  */
 const COMPACTION_WAIT_MS = 5_000;
 
+/** How long to wait before asking again whether a busy parent is free, when no turn boundary says so (ms). */
+const PARENT_BUSY_WAIT_MS = 5_000;
+
+/**
+ * One settlement's result, read off the record when it settled.
+ *
+ * Delivery can be minutes later (a compaction, a long parent turn), and by then
+ * the record may have been cleared, or continued and be running again.
+ */
+interface SettledResult {
+  agentId: string;
+  type: string;
+  status: string;
+  text: string;
+  details: Record<string, unknown>;
+  outputFile?: string;
+  spawnCtx?: ExtensionContext;
+}
+
+/** What `pi.sendMessage` takes. */
+type ResultMessage = Parameters<ExtensionAPI["sendMessage"]>[0];
+
 // --- SpawnCoordinator ---
 
 export class SpawnCoordinator {
@@ -74,6 +96,9 @@ export class SpawnCoordinator {
    * happened to be first (AM6).
    */
   private nudges = new NudgeSchedule();
+
+  /** Results not delivered yet, by agent; a continuation's replaces the earlier one. */
+  private results = new Map<string, SettledResult>();
 
   private nudgeTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -157,9 +182,8 @@ export class SpawnCoordinator {
   /**
    * Queue a nudge to fire after `delayMs`.
    *
-   * Forge fork, seventeenth pass (AH1): the delay is a parameter because there
-   * are now two of them. `NUDGE_DELAY_MS` coalesces rapid completions;
-   * `COMPACTION_WAIT_MS` is the re-ask after a deferral. An id put back while the
+   * `NUDGE_DELAY_MS` coalesces rapid completions; `COMPACTION_WAIT_MS` and
+   * `PARENT_BUSY_WAIT_MS` are the re-asks after a deferral. An id put back while the
    * timer is already armed rides the existing one, which widens the batch window
    * and is the behaviour a batch wants.
    */
@@ -176,8 +200,16 @@ export class SpawnCoordinator {
 
     this.nudgeTimer = setTimeout(() => {
       this.nudgeTimer = null;
-      for (const id of this.nudges.drain()) {
-        this.emitIndividualNudge(id);
+      const due = this.nudges.drain();
+      if (getSessionCtx()?.isIdle?.() !== false) {
+        this.deliver(due, true);
+        return;
+      }
+      // Not into pi's queue: Esc empties it. A turn boundary delivers these
+      // (onParentTurnEnd, onParentSettled); the timer covers a parent that is
+      // busy without one, such as a manual compaction.
+      for (const id of due) {
+        this.scheduleNudgeIn(id, PARENT_BUSY_WAIT_MS);
       }
     }, plan.armInMs);
   }
@@ -193,8 +225,39 @@ export class SpawnCoordinator {
     // >= 2, written by the manager before this callback fires) nudge for both
     // spawn classes — the coordinator never observes steers itself.
     if (this.nudges.owes(record.id, record.execution.settlementCount)) {
+      this.results.set(record.id, {
+        agentId: record.id,
+        type: record.display.type,
+        status: record.lifecycle.status,
+        text: formatResultContent(record),
+        details: buildAgentDetails(record, { includeStats: true, includeStatus: true }),
+        outputFile: record.display.outputFile,
+        spawnCtx: record.execution.spawnCtx,
+      });
       this.scheduleNudge(record.id);
     }
+  }
+
+  /**
+   * The parent finished a turn. When it was the last one, hand over what is
+   * waiting and ask pi for one more turn, inside the same run.
+   *
+   * Only the last: a turn that called tools is the middle of the parent's own
+   * work, and a result it chose not to wait for is not urgent.
+   */
+  onParentTurnEnd(event: { outcome: string; toolResults: readonly unknown[] }): { continue: true } | undefined {
+    if (event.outcome !== "completed" || event.toolResults.length > 0) {
+      return undefined;
+    }
+    return this.deliver([...this.results.keys()], false) ? { continue: true } : undefined;
+  }
+
+  /**
+   * The parent's run is over. After Esc the results still go into its context,
+   * but do not restart what the operator just stopped.
+   */
+  onParentSettled(aborted: boolean): void {
+    this.deliver([...this.results.keys()], !aborted);
   }
 
   /**
@@ -208,12 +271,12 @@ export class SpawnCoordinator {
    * sitting in that set when a session ended was discarded with nothing said —
    * not to the model, not to the operator, not to the log. That is precisely the
    * failure §11.1 (fifteenth pass) closed for the three guards INSIDE
-   * `emitIndividualNudge`, under AC1's rule:
+   * `prepareResult`, under AC1's rule:
    *
    *   > A delivery that did not happen is the loudest thing this class can
    *   > report; it must not be the quietest.
    *
-   * And the `session-replaced` guard at the top of `emitIndividualNudge` was
+   * And the `session-replaced` guard at the top of `prepareResult` was
    * written for this very case — its own docstring says "`session_shutdown`, or
    * a session replaced under it" — but it can only fire for a record that
    * settles AFTER the dispose, because the ids that were already queued are
@@ -254,11 +317,8 @@ export class SpawnCoordinator {
     const undelivered = this.nudges.retire();
     this.heldForCompaction.clear();
     this.disposed = true;
-    // The manager is disposed AFTER the coordinator (`events.ts`'s
-    // `session_shutdown`), so the records are still readable here and the notice
-    // can name the agent and its transcript.
     for (const agentId of undelivered) {
-      this.reportDrop("session-ending", agentId, this.manager.getRecord(agentId));
+      this.reportDrop("session-ending", agentId);
     }
   }
 
@@ -320,17 +380,19 @@ export class SpawnCoordinator {
    * `console.warn` runs whether or not there is a UI, because
    * `noOpUIContext.notify` is `() => {}` headless.
    */
-  private reportDrop(reason: NudgeDropReason, agentId: string, record?: AgentRecord): void {
+  private reportDrop(reason: NudgeDropReason, agentId: string): void {
+    const result = this.results.get(agentId);
+    this.results.delete(agentId);
     const drop = describeNudgeDrop(
       reason,
       agentId.slice(0, SHORT_ID_LENGTH),
-      record?.display.type,
+      result?.type,
       // AI1: only `session-ending` reads it, and only when the operator turned
       // the transcript on — see describeNudgeDrop.
-      record?.display.outputFile,
+      result?.outputFile,
     );
     console.warn(`[pi-subagents-lite] ${drop.log}`);
-    const ctx = record?.execution.spawnCtx ?? getSessionCtx();
+    const ctx = result?.spawnCtx ?? getSessionCtx();
     try {
       ctx?.ui?.notify?.(drop.notice, "warning");
     } catch {
@@ -339,196 +401,129 @@ export class SpawnCoordinator {
     }
   }
 
-  private emitIndividualNudge(agentId: string): void {
-    // The record first, so a drop below can name what was lost and reach the
-    // spawning session's own context. A map read cannot fail.
-    const record = this.manager.getRecord(agentId);
+  /**
+   * Send these results to the parent; true when at least one went.
+   *
+   * With `triggerTurn` only the last one starts a turn, so a batch is one turn
+   * and none of it is queued behind the turn its first message started.
+   */
+  private deliver(agentIds: readonly string[], triggerTurn: boolean): boolean {
+    const ready = agentIds.flatMap((agentId) => {
+      const message = this.prepareResult(agentId);
+      return message ? [{ agentId, message }] : [];
+    });
+    let sent = false;
+    ready.forEach(({ agentId, message }, index) => {
+      const last = index === ready.length - 1;
+      if (this.sendResult(agentId, message, triggerTurn && last)) {
+        sent = true;
+      }
+    });
+    return sent;
+  }
+
+  /** The message for one result, or undefined when it is held back or cannot go. */
+  private prepareResult(agentId: string): ResultMessage | undefined {
+    const result = this.results.get(agentId);
+    if (!result) {
+      // A turn boundary delivered it before its timer fired.
+      return undefined;
+    }
 
     // Skip if disposed — prevents stale pi usage after session replacement
     if (this.disposed) {
-      this.reportDrop("session-replaced", agentId, record);
-      return;
+      this.reportDrop("session-replaced", agentId);
+      return undefined;
     }
 
     // Read pi from shell at call time so we get a fresh reference after reload.
-    const pi = getPiInstance();
-    if (!pi) {
-      this.reportDrop("no-runtime", agentId, record);
-      return;
+    if (!getPiInstance()) {
+      this.reportDrop("no-runtime", agentId);
+      return undefined;
     }
 
-    // Forge fork, twelfth pass (AC1): this line is load-bearing and was deleted
-    // by accident. AA4 removed the `parentIdle ? "followUp" : "steer"` ternary
-    // and, with it, the `const ctx = getSessionCtx()` that fed it — while three
-    // readers of `ctx` below it (the result cap, and both notify calls) stayed.
-    // A free variable is not a build error here: this package is typechecked by
-    // nobody (`npm run lint` is `node --check`, pi loads .ts through jiti), so
-    // it shipped as a ReferenceError thrown on the first use — INSIDE the try
-    // below, whose catch exists for a different failure and reports "Result
-    // available" to a UI that is a no-op headless. Every background subagent's
-    // answer, and every continuation's, stopped reaching the parent model.
-    // Same reason as pi: read at call time, not at spawn time.
+    // Read at call time for the same reason; the cap and both notices need it.
     const ctx = getSessionCtx();
 
-    if (!record) {
-      this.reportDrop("record-gone", agentId);
-      return;
-    }
-
-    // Forge fork, seventeenth pass (AH1): not into a compaction that is already
-    // running.
+    // Not into a compaction that is already running (AH1): pi refuses only a
+    // `prompt()` then, so the message would be spent on a context about to be
+    // replaced. The lock names a compaction another extension announced; pi's
+    // own makes the parent busy, which the caller has already asked about.
     //
-    // This is the THIRD sender in this stack through `sendCustomMessage`'s
-    // `triggerTurn` branch, and it was the last one that did not ask.
-    // `pi-loop-mode`'s `sendLoopTurn` (AG2) and `prinny-channel`'s empty-turn
-    // continuation (AG3) both read this lock; both of those have somewhere to
-    // put what they are holding if they cannot send it — the loop reschedules
-    // the same iteration, prinny tells the sender to ask again. This one is
-    // holding a finished delegation's ONLY answer: `emitIndividualNudge` runs
-    // once per record, the record is already settled, its slot is released and
-    // its gate is open. Sending it into a compaction spends it.
-    //
-    // pi's refusal lives on `prompt()` alone (`agent-session.js:807`);
-    // `sendCustomMessage` → `_runAgentPrompt` (`:1090`/`:744`) checks nothing,
-    // and during a compaction the session is idle — `compact()` begins
-    // `await this.abort()` — so that branch is the only one a nudge can take.
-    // See `./compaction-lock.ts` for what the run then costs.
-    //
-    // Deferred, never dropped, and bounded by the lock's own five-minute
-    // staleness. The check sits ABOVE the cap deliberately: `capBackgroundResult`
-    // sizes the result against `ctx.getContextUsage()`, which during a compaction
-    // still reports the pre-compaction window — so waiting also measures the
-    // context the result will actually land in.
+    // Held, never dropped, and bounded by the lock's five-minute staleness.
+    // Above the cap on purpose: until the compaction ends, `getContextUsage()`
+    // still reports the old window.
     const holder = compactionInFlight();
     if (holder) {
       if (!this.heldForCompaction.has(agentId)) {
         this.heldForCompaction.add(agentId);
-        const hold = describeNudgeHold(holder.owner, agentId.slice(0, SHORT_ID_LENGTH), record.display.type);
+        const hold = describeNudgeHold(holder.owner, agentId.slice(0, SHORT_ID_LENGTH), result.type);
         console.warn(`[pi-subagents-lite] ${hold.log}`);
         try {
-          (record.execution.spawnCtx ?? ctx)?.ui?.notify?.(hold.notice, "info");
+          (result.spawnCtx ?? ctx)?.ui?.notify?.(hold.notice, "info");
         } catch {
           // Headless is fine; the console.warn above is the record.
         }
       }
       this.scheduleNudgeIn(agentId, COMPACTION_WAIT_MS);
-      return;
+      return undefined;
     }
     this.heldForCompaction.delete(agentId);
 
-    const details = buildAgentDetails(record, {
-      includeStats: true,
-      includeStatus: true,
-    });
-
-    try {
-      // Delivery mode: `followUp`, and it is the one pi can honour.
-      //
-      // This used to read `parentIdle ? "followUp" : "steer"` under a comment
-      // describing a choice between two behaviours. pi can only produce one of
-      // them, because `isIdle` and `isStreaming` are the same bit
-      // (`agent-session.js:588`/`:592`, both `_isAgentRunActive`) and
-      // `sendCustomMessage` only reads `deliverAs` on the streaming branch:
-      //
-      //   deliverAs === "nextTurn"                          :1078  (not us)
-      //   isStreaming && triggerTurn !== false              :1081  reads it
-      //   triggerTurn  → await _runAgentPrompt(appMessage)  :1089  IGNORES it
-      //
-      // `parentIdle === true` is exactly the case that falls to `:1089`, where
-      // the value is discarded and the result starts a fresh run; `parentIdle
-      // === false` is exactly the case that reads it, where the ternary had
-      // already committed to `"steer"`. So the `followUp` arm only ever existed
-      // for the state in which pi does not look at it.
-      //
-      // ## Why followUp rather than steer, now that it is a real choice
-      //
-      // Both queues drain inside the SAME agent run and end in the same
-      // `agent_end` — `runLoop`'s outer while feeds follow-ups back into the
-      // inner loop (`pi-agent-core/agent-loop.js`) — so this does NOT retire the
-      // two-message turn that W1, X1, X2 and X3 were each written to repair.
-      // What it changes is WHERE in the run the result lands:
-      //
-      //   steer     drained by the INNER while, injected before the next
-      //             assistant response — i.e. possibly in the middle of a tool
-      //             chain the parent is halfway through (read → edit → test).
-      //   followUp  drained by the OUTER while, only once the model has stopped
-      //             calling tools — i.e. at the natural end of what it was doing.
-      //
-      // A background subagent's result is by construction not urgent: the parent
-      // chose not to block on it. Interrupting a tool sequence with an unrelated
-      // answer costs the parent a context switch for at most one turn of
-      // latency, and on a one-slot llama server that turn is not a queue wait —
-      // the parent already owns the slot either way. So the later injection
-      // point is the coherent one, and it is now the one that gets picked.
-      //
-      // See AA4 in `context/design/subagents-loop-verifier-hosts.md` and probe
-      // `context/testing/probes/n4-the-delivery-mode-that-is-never-read.mjs`.
-      const deliverAs = "followUp" as const;
-
-      // Forge fork: bound the result against the parent's REMAINING window
-      // before it is injected. This message never passes through the
-      // `tool_result` hook that compaction-guard uses to bound everything else
-      // — see src/spawn/result-cap.ts for why there is no generic hook here and
-      // why the numbers are imported rather than restated.
-      const capped = capBackgroundResult(
-        formatResultContent(record),
-        ctx,
-        record.display.type,
-        record.id,
-      );
-      if (capped.applied && ctx?.ui?.notify) {
-        try {
-          ctx.ui.notify(
-            `Subagent result capped ${capped.applied.originalChars} -> ${capped.applied.keptChars} chars.`,
-            "info",
-          );
-        } catch {
-          // Headless is fine; the cap still applied.
-        }
+    // Forge fork: bound the result against the parent's REMAINING window
+    // before it is injected. This message never passes through the
+    // `tool_result` hook that compaction-guard uses to bound everything else
+    // — see src/spawn/result-cap.ts for why there is no generic hook here and
+    // why the numbers are imported rather than restated.
+    const capped = capBackgroundResult(result.text, ctx, result.type, agentId);
+    if (capped.applied && ctx?.ui?.notify) {
+      try {
+        ctx.ui.notify(
+          `Subagent result capped ${capped.applied.originalChars} -> ${capped.applied.keptChars} chars.`,
+          "info",
+        );
+      } catch {
+        // Headless is fine; the cap still applied.
       }
+    }
 
-      pi.sendMessage(
-        {
-          customType: "subagent-result",
-          content: `[Subagent "${record.display.type}" ${record.id.slice(0, SHORT_ID_LENGTH)} ${record.lifecycle.status}]\n\n${capped.text}`,
-          details,
-          display: true,
-        },
-        {
-          deliverAs,
-          triggerTurn: true,
-        },
-      );
+    return {
+      customType: "subagent-result",
+      content: `[Subagent "${result.type}" ${agentId.slice(0, SHORT_ID_LENGTH)} ${result.status}]\n\n${capped.text}`,
+      details: result.details,
+      display: true,
+    };
+  }
+
+  /**
+   * No `deliverAs`: pi reads it only for its queues, and nothing here is queued.
+   * At a turn boundary pi appends the message once the turn is over; while idle
+   * it is appended at once, or starts a turn.
+   */
+  private sendResult(agentId: string, message: ResultMessage, triggerTurn: boolean): boolean {
+    const result = this.results.get(agentId);
+    this.results.delete(agentId);
+    try {
+      getPiInstance().sendMessage(message, { triggerTurn });
+      return true;
     } catch (error) {
       // sendMessage failed (shared runtime overwritten by subagent bindCore).
       // Fall back to UI notification using the captured spawning-session context.
       //
-      // Forge fork (AC1): the reason is in the line now, and `console.warn` runs
-      // whether or not there is a UI. This catch swallowed a ReferenceError for
-      // two passes and reported it as "Result available" — a sentence that
-      // describes the intended failure (a stale runtime) so exactly that nobody
-      // looked further, and that says nothing at all outside a TUI, because
-      // `noOpUIContext.notify` is `() => {}`. A delivery that did not happen is
-      // the loudest thing this class can report; it must not be the quietest.
-      //
-      // Forge fork, sixteenth pass (AG6): the recovery this names is the one
-      // that can actually produce the answer. `AgentStatus` prints
-      // `id (type) status` and never touches `record.result`; `/agents` → the
-      // agent → "View result" is what shows it. The sentence lives in
-      // `nudge-drop.ts` so this drop and the three guarded ones cannot drift.
+      // Forge fork (AC1): the reason is in the line, and `console.warn` runs
+      // whether or not there is a UI. A delivery that did not happen is the
+      // loudest thing this class can report; it must not be the quietest.
       const reason = error instanceof Error ? error.message : String(error);
-      console.warn(`[pi-subagents-lite] could not deliver the result of ${record.id}: ${reason}`);
-      const spawnCtx = record.execution.spawnCtx;
-      if (spawnCtx?.ui?.notify) {
-        try {
-          spawnCtx.ui.notify(
-            `[Subagent "${record.display.type}" ${record.lifecycle.status}] result NOT delivered to the model (${reason}) — ${RECOVERY_ADVICE}`,
-            "warning",
-          );
-        } catch {
-          // ctx may also be stale if session was replaced
-        }
+      console.warn(`[pi-subagents-lite] could not deliver the result of ${agentId}: ${reason}`);
+      try {
+        result?.spawnCtx?.ui?.notify?.(
+          `[Subagent "${result.type}" ${result.status}] result NOT delivered to the model (${reason}) — ${RECOVERY_ADVICE}`,
+          "warning",
+        );
+      } catch {
+        // ctx may also be stale if session was replaced
       }
+      return false;
     }
   }
 }

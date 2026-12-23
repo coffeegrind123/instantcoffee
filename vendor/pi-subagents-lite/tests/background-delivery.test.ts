@@ -1,39 +1,11 @@
 /**
- * AA4 — the background result's delivery mode is not a choice pi can honour.
+ * A background result reaches the parent model, capped, and never through pi's
+ * own message queues.
  *
- * `SpawnCoordinator.emitIndividualNudge` used to pick it with
- * `parentIdle ? "followUp" : "steer"`. pi reads `deliverAs` in exactly one
- * branch of `sendCustomMessage`:
- *
- *   if (deliverAs === "nextTurn")                        agent-session.js:1078
- *   else if (this.isStreaming && triggerTurn !== false)                 :1081  ← reads it
- *   else if (triggerTurn) await this._runAgentPrompt(msg)               :1089  ← ignores it
- *
- * and `isStreaming` (`:588`) and `isIdle` (`:592`) are both `_isAgentRunActive`,
- * so they are exact complements. `parentIdle === true` is therefore precisely
- * the case that falls to `:1089`, where the value is discarded; `parentIdle ===
- * false` is precisely the case that reads it, where the ternary had already
- * committed to `"steer"`. The `followUp` arm existed only for the state in
- * which pi does not look at it.
- *
- * Now that it is a real choice it is made: `followUp`. Both queues drain inside
- * the same agent run and the same `agent_end` (`runLoop`'s outer while feeds
- * follow-ups back into the inner loop), so this does not change the turn SHAPE —
- * it changes where in the run the result lands. A steer is drained by the inner
- * while, before the next assistant response, i.e. possibly in the middle of a
- * tool chain the parent is halfway through; a follow-up is drained by the outer
- * while, once the model has stopped calling tools. A background result is by
- * construction not urgent — the parent chose not to block on it — so the later
- * injection point is the coherent one, and on a one-slot server the latency it
- * costs is one turn, not a queue wait.
- *
- * `spawn-coordinator.ts` imports `../shell.js`, which imports pi, so this suite
- * cannot load it. The first test pins the source; the second pins the routing
- * fact the source pin rests on, so a future pi that separates `isIdle` from
- * `isStreaming` breaks a test rather than silently reviving the dead arm.
- *
- * See AA4 in `context/design/subagents-loop-verifier-hosts.md` and probe
- * `context/testing/probes/n4-the-delivery-mode-that-is-never-read.mjs`.
+ * pi reads `deliverAs` only to pick a queue for a busy session, and Esc empties
+ * both: it returns the user's own text to the editor and drops the rest. So the
+ * coordinator waits for a turn boundary instead (tests/live-parent.test.ts
+ * drives that against a real session) and names no queue at all.
  */
 
 import assert from "node:assert/strict";
@@ -51,52 +23,26 @@ function codeOf(path: string): string {
     .replace(/\/\/[^\n]*/g, "");
 }
 
-describe("AA4 — the background nudge's deliverAs", () => {
-  it("is not chosen from the parent's idle state", () => {
+describe("the queues a result must stay out of", () => {
+  const pi = codeOf(PI_AGENT_SESSION);
+
+  it("no result names a delivery queue", () => {
     const code = codeOf(fileURLToPath(new URL("../src/spawn/spawn-coordinator.ts", import.meta.url)));
-
-    // The defect has one written form: a ternary on idleness feeding deliverAs.
-    const ternary = /deliverAs\s*=\s*[^;]*\bisIdle\b|deliverAs\s*=\s*parentIdle\s*\?/;
-    assert.equal(
-      ternary.test(code),
-      false,
-      "pi ignores deliverAs on exactly the branch an idle parent takes, so choosing it from " +
-        "isIdle() picks a value for the case that discards it and hardcodes the other",
-    );
-
-    assert.match(code, /const deliverAs = "followUp"/, "the mode pi can actually honour, stated");
+    assert.doesNotMatch(code, /deliverAs/);
+    assert.match(code, /sendMessage\(message, \{ triggerTurn \}\)/);
   });
 
-  it("control — an idle pi is never a streaming pi", () => {
-    // The whole argument above rests on this: idle must fall to the branch that
-    // ignores deliverAs. Up to pi 0.84 isIdle was exactly !isStreaming. From
-    // 0.85 it is `!this._isAgentRunActive && !this.isCompacting` — narrower, so
-    // idle still implies not streaming and the argument holds. What would break
-    // it is an isIdle that no longer starts from the run flag.
-    const pi = readFileSync(PI_AGENT_SESSION, "utf8");
-    const streaming = pi.match(/get isStreaming\(\)\s*\{\s*return ([^;]+);/);
-    const idle = pi.match(/get isIdle\(\)\s*\{\s*return ([^;]+);/);
-    assert.ok(streaming, "AgentSession.isStreaming not found — re-read the routing before trusting AA4");
-    assert.ok(idle, "AgentSession.isIdle not found — re-read the routing before trusting AA4");
-    assert.equal(streaming![1].trim(), "this._isAgentRunActive");
-    assert.match(idle![1].trim(), /^!this\._isAgentRunActive(\s*&&\s*!this\.isCompacting)?$/);
+  it("control — pi still empties both queues at once, and returns only the user's text", () => {
+    const body = pi.slice(pi.indexOf("clearQueue() {"));
+    const fn = body.slice(0, body.indexOf("\n    }"));
+    assert.match(fn, /this\.agent\.clearAllQueues\(\)/);
+    assert.match(fn, /return \{ steering, followUp \}/);
   });
 
-  it("control — sendCustomMessage still reads deliverAs only while streaming", () => {
-    const pi = codeOf(PI_AGENT_SESSION);
-    const body = pi.slice(pi.indexOf("async sendCustomMessage("));
-    const branch = body.slice(0, body.indexOf("async sendUserMessage("));
-
-    // The streaming branch is the only one that mentions deliverAs alongside a
-    // queue call; the triggerTurn branch goes straight to _runAgentPrompt.
-    assert.match(branch, /this\.isStreaming && options\?\.triggerTurn !== false/);
-    // pi 0.87 defers the prompt while agent_settled is being emitted; either
-    // way the triggerTurn branch runs a prompt and never reads deliverAs. pi
-    // 1.2+ starts it through `_startRun` (user and custom runs share one path).
-    assert.match(
-      branch,
-      /else if \(options\?\.triggerTurn\)\s*\{?\s*(if \(this\._isEmittingAgentSettled\)\s*\{[^}]*\}\s*)?await this\.(_runAgentPrompt\(appMessage\)|_startRun\(\{ messageType: "custom", message: appMessage \}\))/,
-    );
+  it("control — a message sent at a turn boundary counts as context to continue on", () => {
+    // `turn_end` asks for one more turn before the message is appended.
+    assert.match(pi, /const pendingCustomContext = this\._pendingCustomMessages\.length > 0;/);
+    assert.match(pi, /canContinue: contextCanContinue \|\|\s*pendingCustomContext/);
   });
 });
 
@@ -114,7 +60,7 @@ describe("AA4 — the background nudge's deliverAs", () => {
  * Nothing caught it. `npm run lint` is `node --check` (syntax only), pi loads
  * `.ts` through jiti, which strips types without checking them, and the pin
  * above was satisfied — the ternary really was gone and `const deliverAs =
- * "followUp"` really was there. So `emitIndividualNudge` threw
+ * "followUp"` really was there. So `the nudge` threw
  * `ReferenceError: ctx is not defined` on its FIRST use of `ctx`, three lines
  * before `pi.sendMessage`, and the catch below it — written for a stale runtime
  * — reported "Result available" to a UI that is `() => {}` headless. Every
@@ -175,23 +121,26 @@ describe("AC1 — the background result reaches the parent", () => {
       },
     };
     const coordinator = new SpawnCoordinator({ getRecord: (id: string) => (id === record.id ? record : undefined) });
+    // A continuation's settlement is owed a delivery whatever the spawn was.
+    record.execution.settlementCount = 2;
+    coordinator.onAgentComplete(record);
     return { coordinator, record, sent, notices, shell };
   }
 
   it("injects the answer into the parent's session", async () => {
     const { coordinator, record, sent } = await harness("src/parser.ts exports parse() and tokenize().");
-    coordinator.emitIndividualNudge(record.id);
+    coordinator.deliver([record.id], true);
 
     assert.equal(sent.length, 1, "the parent model must be given the result it did not block on");
     assert.match(sent[0].content, /exports parse\(\) and tokenize\(\)/);
-    assert.deepEqual(sent[0].options, { deliverAs: "followUp", triggerTurn: true });
+    assert.deepEqual(sent[0].options, { triggerTurn: true });
   });
 
   it("caps it against the parent's remaining window on the way in", async () => {
     // 90% used: the allowance is small, the answer is not, so the cap applies —
     // which is the OTHER thing the missing binding switched off.
     const { coordinator, record, sent, notices } = await harness("w".repeat(60_000), 90);
-    coordinator.emitIndividualNudge(record.id);
+    coordinator.deliver([record.id], true);
 
     assert.equal(sent.length, 1);
     assert.ok(sent[0].content.length < 60_000, "an uncapped 60k result is the incident the cap exists for");
@@ -201,9 +150,9 @@ describe("AC1 — the background result reaches the parent", () => {
     );
   });
 
-  it("control — no record, no message", async () => {
+  it("control — no result, no message", async () => {
     const { coordinator, sent } = await harness("x");
-    coordinator.emitIndividualNudge("agent-does-not-exist");
+    coordinator.deliver(["agent-does-not-exist"], true);
     assert.equal(sent.length, 0);
   });
 
@@ -212,7 +161,7 @@ describe("AC1 — the background result reaches the parent", () => {
     // throws, so the binding must be optional-safe as well as present.
     const { coordinator, record, sent, shell } = await harness("y");
     shell.setSessionCtx(undefined);
-    coordinator.emitIndividualNudge(record.id);
+    coordinator.deliver([record.id], true);
     assert.equal(sent.length, 1, "a missing ctx bounds nothing; it must not lose the answer");
   });
 });

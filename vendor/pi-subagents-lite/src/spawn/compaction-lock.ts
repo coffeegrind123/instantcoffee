@@ -3,7 +3,7 @@
  *
  * **This package never takes the lock. It only reads it**, and this file exists
  * because there is one sender in this package that must not fire into somebody
- * else's compaction: `SpawnCoordinator.emitIndividualNudge`, which delivers a
+ * else's compaction: `SpawnCoordinator.prepareResult`, which delivers a
  * finished BACKGROUND subagent's answer to the parent model.
  *
  * ## Why a sender has to ask at all
@@ -50,7 +50,7 @@
  * of them has somewhere to put what it was holding: the loop DEFERS and the same
  * iteration goes five seconds later; prinny HOLDS and tells the sender to ask
  * again. This one is holding a finished delegation's only answer.
- * `emitIndividualNudge` runs once per record — `scheduleNudge` adds the id to a
+ * `prepareResult` runs once per record — `scheduleNudge` adds the id to a
  * set, the timer drains it — and the record is already settled, its slot
  * released and its gate open. There is no second attempt and nothing else to ask.
  *

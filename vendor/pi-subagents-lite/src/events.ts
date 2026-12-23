@@ -3,7 +3,7 @@ import type { AgentRecord } from "./types.js";
 import * as path from "node:path";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { getAgentDir } from "@earendil-works/pi-coding-agent";
-import { matchesKey, isKeyRelease } from "@earendil-works/pi-tui";
+import { getKeybindings, matchesKey, isKeyRelease } from "@earendil-works/pi-tui";
 import { registerAgents, setAgentScanDirs, scanAndMerge } from "./agents/agent-types.js";
 import { AgentManager } from "./agents/agent-manager.js";
 import { AgentWidget, type UICtx } from "./ui/agent-widget.js";
@@ -192,9 +192,9 @@ export function createNavInputHandler(ctx: ExtensionContext): (data: string) => 
       }
     }
 
-    // ctrl+o toggles tool expansion — sync compact mode with the new state.
+    // pi's tool-expansion key, ctrl+o unless remapped — sync compact mode with the new state.
     // Not consumed: pi's built-in handler owns the actual toggle.
-    if (matchesKey(data, "ctrl+o")) {
+    if (getKeybindings().matches(data, "app.tools.expand")) {
       // Read state after a tick so the built-in handler applies the toggle first.
       setTimeout(() => {
         const ui = ctx.ui as unknown as { getToolsExpanded?: () => boolean };
@@ -211,6 +211,8 @@ export function createNavInputHandler(ctx: ExtensionContext): (data: string) => 
 
 export function setupEventListeners(pi: ExtensionAPI): void {
   pi.on("tool_call", toolCallListener);
+  pi.on("turn_end", (event) => getCoordinator()?.onParentTurnEnd(event));
+  pi.on("agent_settled", (event) => getCoordinator()?.onParentSettled(event.aborted));
 
   pi.on("turn_start", async (_event, ctx) => {
     // Set UI context on first turn
