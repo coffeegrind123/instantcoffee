@@ -30,6 +30,8 @@ docs/                   public documentation, split out of the README 2026-08-25
 prompts/
   think-zh.md           reason in Mandarin, answer in the user's language
   orchestrator/         orchestrator-mode prompt (main.md) and its worker/explorer types
+  web-untrusted.md      browser text is data: added when the browser is on
+  delegate.md           when and how to hand work to a subagent
   README.md             why this is applied client-side and not in the engine
 scripts/
   team-solve/           pi-native team-solve orchestrator
@@ -92,6 +94,16 @@ scripts/
                         one per observed failure surface, at both ends of the
                         document. The shallow control is on by default and is
                         what makes a deep failure interpretable
+  bench-literal.sh      runner for the above
+  bench_tools.py        what a large `tools` array costs at decode time
+  bench_cross_engine.py  two different engines in the same units, over HTTP
+  ninfer-compare.sh     ninfer against llama.cpp on this card, via the above
+  cache_stall_probe.py  how long a prompt-cache update stops the engine
+  spec_reuse_probe.py   does a drafter keep its speed when the prompt cache is
+                        reused; --system-file adds e.g. think-zh.md
+  empty-turn-ab.sh      runner for empty_turn_ab.py
+  empty_turn_ab.py      does a sampler change stop the model's empty answers
+  capture.sh            turn the recorder below on and off, and show its state
   capture_proxy.py      the workstream tape: a transparent recording reverse
                         proxy that sits between forge and llama (or in front of
                         forge) and writes one JSONL line per completion —
@@ -104,6 +116,7 @@ scripts/
                         / rewrite), exports a KLD corpus pinned to the server's
                         own token count, and imports pi's transcripts with their
                         gaps named
+  stranded_tool_calls.py  counts tool calls left inside the reasoning on a tape
   test_capture_proxy.py the recorder's unit + live-socket suite, including the
                         no-buffering control and the exploding-recorder control
   test_forge_patches.py behaviour gate for the thirteen build-time forge patches.
@@ -126,11 +139,33 @@ scripts/
                         Decomposes the device with Windows' own GPU perf
                         counters, since nvidia-smi returns [N/A] per process
                         under WDDM. Needs the host bridge
+  host-ram-floor.sh     llama-server's HOST RAM over a period, without stopping it
+  wait-quiet.sh         exit 0 once the box is quiet and stays quiet
+  kv_ceiling_check.py   a published context-ceiling claim against KV arithmetic
   spec-sweep.sh         sweep SPEC_TYPE x n-max x p-min, report draft/cycle.
                         Every result records the pin set that produced it,
                         so --resume cannot skip a row measured on another
                         build and --report cannot pass a mixed table off as
                         a comparison
+  spec_sweep_compare.py  compares sweep arms across rounds, load-aware, with a
+                        significance test
+  kld-run.sh            quality loss of a KV type or a quant, as KL divergence
+                        from a reference
+  kld_budget.py         where a GGUF's bytes land for a given -ngl; decides
+                        whether kld-run.sh may start
+  kld_corpus.py         builds its code and prose corpora
+  kv_alt_analyse.py     two arms over several cold loads, the load as replicate
+  ppl-depth-run.sh      perplexity against context depth; ppl_depth_build.py
+                        makes the corpora, ppl_depth_analyse.py reads the logs
+  ppl-cliff-run.sh      which tokens make a chunk's perplexity jump;
+                        ppl_cliff_stage.py, ppl_cliff_wait.py and
+                        ppl_cliff_analyse.py are its steps
+  ppl-stride-run.sh     DISARMED: it took the Windows host down twice. Read its
+                        header; ppl_stride_analyse.py reads its old logs
+  ppl_history_build.py / ppl_history_analyse.py  same tokens, different history
+  ppl_tokens.py         perplexity's own token array and per-token loss
+  cliff_overlap_analyse.py  token-matched depth analysis over cliff runs
+  rotation_asymmetry_analyse.py  the n_ctx 8192 asymmetry, no GPU needed
   slot-cache.sh         save/restore KV cache — UNUSED, and read its header first
   mode.sh               switch between the regimes in modes/
   download_model.py     resumable GGUF fetch
@@ -139,18 +174,27 @@ scripts/
                         on first use, reuses it after, and delegates to
                         pi-local.sh inside. A no-op wrapper when already in
                         one, so an alias to it is safe everywhere
+  ovis.sh               Ovis, a web and phone client for pi, in the pi container
+  ovis_forward.py       the TCP relay in front of it
+  ovis_patch.py         teaches the bundled Ovis about this stack's pi sessions
+  ovis-shims/           `pi` and `pane-shell` as Ovis calls them
   mcp.sh                call an MCP server as a CLI (wraps mcp2cli)
   browser.sh            drive Chrome as a CLI (resolves .env, runs browser_cli.py)
   browser_cli.py        the client: server lifecycle, tool discovery, tool calls
+  untrusted_content.py  wraps browser and MCP output so page text is marked as data
   test_browser_cli.py   standalone unit tests for the browser CLI's arg parsing
+  test_*.py             the other unit tests, one per script; CI runs them
   rtk.sh                install/pin rtk, and --check its filters against the
                         allow-list they are trusted to match
 modes/
   coding.env            mainline unsloth quant, Qwen's published preset
+  coding-128k.env       coding's weights at a 128K window, drafting with MTP
+  coding-192k.env       a smaller quant (GSQ IQ3_S) at a 192K window
   uc-coding.env         decensored model, coding's sampler profile (tool-use)
   prose.env             decensored model, card sampling, no thinking-language
   muse.env              Meta's Muse Glimmer 1.5 30B INT4, Meta's preset
   uc-muse.env           muse plus an uncensoring LoRA over the same weights
+  anthropic.env         hosted Anthropic models instead of the local stack
 patches/
   forge_cached_tokens.py      build-time fix for forge dropping llama's
                         prompt-cache counter; fails the build if forge changes
@@ -186,6 +230,8 @@ patches/
                         carried neither the reasoning nor the backend's
                         finish_reason — the OpenAI SSE text path, which is the
                         one pi takes on every turn
+  forge_stream_timeout.py  a backend read timeout while streaming becomes a clean
+                        408
   forge_llamafile_timeout.py  the same hole on the client and method the live
                         traceback actually named — LlamafileClient.send, which
                         is what forge's proxy calls
@@ -276,16 +322,20 @@ vendor/pi-persona/      /persona — a character voice over invariant engineerin
   src/switch.ts         retiring the outgoing persona — the half of a switch a
                         file delete cannot do, and how it survives a resume
   tests/                123 tests, incl. the factory against a real pi import
+vendor/ovis-patches/    the files ovis_patch.py puts into Ovis, and their tests
 mcp/servers.json        registry of MCP servers reachable via scripts/mcp.sh
 skills/mcp-tools/       pi skill teaching the model to use scripts/mcp.sh
 skills/browser/         pi skill for CLI mode (scripts/browser.sh)
 skills/browser-tools/   pi skill for native mode (mcp__browser__* tools + codemode)
+skills/ghidra-re/       pi skill for reverse engineering with the Ghidra server
 context/                why things are the way they are
   README.md              index of everything here, by section, and its conventions
-  HANDOFF.md             state of play per session, newest first
+  HANDOFF-*.md           one per workstream; the README says which is current
   OPEN-WORK.md           only what is not done, ranked
+  archive/               the old session log, closed work, sweeps nothing cites
   design/decisions.md    all design decisions, flags, quant choice
   testing/               hand-testing scripts, probes, the pi audit harness
+  research/              research rounds: the protocol and one file per run
   bench/                 raw benchmark results the decisions cite
 ```
 
