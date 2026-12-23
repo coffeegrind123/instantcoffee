@@ -205,75 +205,76 @@ def write(path: str, text: str) -> None:
     tmp = f"{path}.instantcoffee.tmp"
     with open(tmp, "w", encoding="utf-8") as fh:
         fh.write(text)
-    shutil.copymode(path, tmp) if os.path.exists(path) else None
+    if os.path.exists(path):
+        shutil.copymode(path, tmp)
     os.replace(tmp, path)
 
 
-def base_text(path: str, rel: str, original: str, edits: list[tuple[str, str]]) -> str | None:
-    """What to patch: the file itself, or its .orig when it carries an older
-    version of these edits. None when it is already current."""
+def read(path: str) -> str:
     with open(path, encoding="utf-8") as fh:
-        text = fh.read()
-    if all(new in text for _, new in edits):
-        return None
+        return fh.read()
+
+
+def original_text(path: str, rel: str, original: str, edits: list[tuple[str, str]]) -> str:
+    """The bundle's own version of a file: the file as it is, with our edits
+    taken back out, or the .orig beside a file that carries older edits."""
+    text = read(path)
     if sha256(text) == original:
         return text
+    undone = text
+    for old, new in reversed(edits):
+        undone = undone.replace(new, old)
+    if sha256(undone) == original:
+        return undone
     backup = f"{path}.orig"
     if MARK in text and os.path.exists(backup):
-        with open(backup, encoding="utf-8") as fh:
-            saved = fh.read()
+        saved = read(backup)
         if sha256(saved) == original:
             return saved
     raise Refused(f"{rel} is neither the bundle's original nor patched by us (sha256 {sha256(text)[:12]})")
 
 
-def patch_file(ovis: str, rel: str, original: str, edits: list[tuple[str, str]]) -> bool:
-    path = os.path.join(ovis, rel)
-    text = base_text(path, rel, original, edits)
-    if text is None:
-        return False
+def edited(rel: str, text: str, edits: list[tuple[str, str]]) -> str:
     for old, new in edits:
         if text.count(old) != 1:
             raise Refused(f"{rel}: anchor found {text.count(old)} times: {old[:60]!r}")
         text = text.replace(old, new)
-    backup = f"{path}.orig"
-    if not os.path.exists(backup):
-        shutil.copy2(path, backup)
-    write(path, text)
-    return True
+    return text
 
 
-def copy_new(ovis: str, name: str, rel: str) -> bool:
-    src = os.path.join(PATCH_DIR, name)
-    dst = os.path.join(ovis, rel)
-    with open(src, encoding="utf-8") as fh:
-        want = fh.read()
-    if os.path.exists(dst):
-        with open(dst, encoding="utf-8") as fh:
-            if fh.read() == want:
-                return False
-    with open(dst + ".instantcoffee.tmp", "w", encoding="utf-8") as fh:
-        fh.write(want)
-    os.replace(dst + ".instantcoffee.tmp", dst)
-    return True
+def plan(ovis: str) -> dict[str, str]:
+    """Every file these edits decide, with the text it must have. Reads only, so
+    a refusal changes nothing. Backups and new files come before the files that
+    import them."""
+    want: dict[str, str] = {}
+    for name, rel in NEW_FILES:
+        want[os.path.join(ovis, rel)] = read(os.path.join(PATCH_DIR, name))
+    patched: dict[str, str] = {}
+    for rel, original, edits in EDITS:
+        path = os.path.join(ovis, rel)
+        text = original_text(path, rel, original, edits)
+        want[f"{path}.orig"] = text
+        patched[path] = edited(rel, text, edits)
+    return want | patched
 
 
-def apply(ovis: str) -> bool:
+def check_version(ovis: str) -> None:
     try:
-        with open(os.path.join(ovis, "bundle.json"), encoding="utf-8") as fh:
-            version = str(json.load(fh).get("version"))
+        version = str(json.loads(read(os.path.join(ovis, "bundle.json"))).get("version"))
     except (OSError, ValueError) as exc:
         raise Refused(f"no readable bundle.json in {ovis}: {exc}") from exc
     if version != BUNDLE_VERSION:
         raise Refused(f"Ovis bundle {version}, these edits are for {BUNDLE_VERSION}")
-    # Check every file before writing any, so a refusal changes nothing.
-    for rel, original, edits in EDITS:
-        base_text(os.path.join(ovis, rel), rel, original, edits)
+
+
+def apply(ovis: str) -> bool:
+    check_version(ovis)
     changed = False
-    for name, rel in NEW_FILES:
-        changed |= copy_new(ovis, name, rel)
-    for rel, original, edits in EDITS:
-        changed |= patch_file(ovis, rel, original, edits)
+    for path, text in plan(ovis).items():
+        if os.path.exists(path) and read(path) == text:
+            continue
+        write(path, text)
+        changed = True
     stamp = os.path.join(ovis, STAMP)
     if changed or not os.path.exists(stamp):
         with open(stamp, "w", encoding="utf-8") as fh:
