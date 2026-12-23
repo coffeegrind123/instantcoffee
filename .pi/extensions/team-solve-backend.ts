@@ -109,9 +109,9 @@ export function buildTeamSolveInvocation(
 }
 
 /**
- * The run invocation with --preflight after the action: the orchestrator checks
- * the workspace, backend and options and exits, so a refusal is reported in the
- * session before anything is detached or written.
+ * The run or resume invocation with --preflight after the action: the
+ * orchestrator checks the workspace, backend, options and saved run and exits,
+ * so a refusal is reported in the session before anything is detached or written.
  */
 export function preflightArgs(args: string[]): string[] {
 	return [args[0], "--preflight", ...args.slice(1)];

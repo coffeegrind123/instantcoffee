@@ -22,6 +22,12 @@ import {
 	type TeamSolveAction,
 } from "./team-solve-backend.ts";
 
+/**
+ * `stop` waits for the orchestrator (20 s: a git command finishes, a child that
+ * ignores SIGTERM is killed), and then for each process that is still left.
+ */
+const STOP_TIMEOUT_MS = 90_000;
+
 interface TeamSolveReport {
 	title: string;
 	lines: string[];
@@ -135,7 +141,14 @@ export default function teamSolveExtension(pi: ExtensionAPI) {
 		}
 	}
 
-	async function preflight(args: string[], workspace: string, ctx: ExtensionCommandContext): Promise<boolean> {
+	/** Whether the run or resume would start: once it is detached, a refusal only reaches launcher.log. */
+	async function preflight(
+		action: "run" | "resume",
+		args: string[],
+		workspace: string,
+		ctx: ExtensionCommandContext,
+	): Promise<boolean> {
+		const title = `team-solve ${action}`;
 		ctx.ui.setWorkingMessage?.("team-solve preflight…");
 		try {
 			const timeout = 60_000;
@@ -147,10 +160,10 @@ export default function teamSolveExtension(pi: ExtensionAPI) {
 			const bad = execVerdict(result, timeout);
 			if (!bad) return true;
 			const output = [...tailLines(result.stderr, 40), ...tailLines(result.stdout, 40)].filter((l) => l.trim());
-			report("team-solve run", ["not started: the run was refused", "", ...output], "error");
+			report(title, [`not started: the ${action} was refused`, "", ...output], "error");
 			return false;
 		} catch (error) {
-			report("team-solve run", [`preflight failed: ${String(error)}`], "error");
+			report(title, [`preflight failed: ${String(error)}`], "error");
 			return false;
 		} finally {
 			ctx.ui.setWorkingMessage?.(undefined);
@@ -172,10 +185,6 @@ export default function teamSolveExtension(pi: ExtensionAPI) {
 		try {
 			const child = spawn("python3", [script, ...args], {
 				cwd: workspace,
-				env: {
-					...process.env,
-					PI_TELEMETRY: "0",
-				},
 				detached: true,
 				stdio: ["ignore", fd, fd],
 			});
@@ -236,12 +245,14 @@ export default function teamSolveExtension(pi: ExtensionAPI) {
 					);
 					return;
 				}
-				if (!(await preflight(invocation.args, workspace, ctx))) return;
+				if (!(await preflight("run", invocation.args, workspace, ctx))) {
+					return;
+				}
 				startDetached(invocation.args, workspace, ctx);
 				return;
 			}
 			if (invocation.action === "stop") {
-				await runSync("stop", invocation.args, workspace, 20_000, ctx);
+				await runSync("stop", invocation.args, workspace, STOP_TIMEOUT_MS, ctx);
 				ctx.ui.setStatus?.("team-solve", undefined);
 				return;
 			}
@@ -260,6 +271,9 @@ export default function teamSolveExtension(pi: ExtensionAPI) {
 						["ANTHROPIC_API_KEY is not present; relaunch pi after adding it to .env.local."],
 						"error",
 					);
+					return;
+				}
+				if (!(await preflight("resume", invocation.args, workspace, ctx))) {
 					return;
 				}
 				startDetached(invocation.args, workspace, ctx);

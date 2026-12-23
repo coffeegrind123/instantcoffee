@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import argparse
 import concurrent.futures
+import errno
 import fcntl
 import hashlib
 import json
@@ -30,7 +31,7 @@ import uuid
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Iterator
+from typing import Any, Callable, Iterator
 
 HERE = Path(__file__).resolve().parent
 REPO_ROOT = HERE.parents[1]
@@ -80,15 +81,14 @@ TIER_THINKING = {
     "haiku": "medium",
 }
 VALID_THINKING = {"off", "minimal", "low", "medium", "high", "xhigh", "max"}
-SENSITIVE_NAMES = {
-    ".env",
-    ".env.local",
-    ".env.local.example",
-    "credentials",
-    "credentials.json",
-    "id_rsa",
-    "id_ed25519",
-}
+# What sensitive_path() and git_excludes() both keep out of snapshots, diffs and
+# prompts. "secret" or "credential" in a name counts for data files alone: a
+# source file like secret_utils.py has to be rolled back and reviewed.
+SENSITIVE_NAMES = (".env", "credentials", "id_rsa", "id_ed25519")
+SENSITIVE_PREFIX = ".env."
+KEY_SUFFIXES = ("key", "pem", "p12", "pfx")
+SECRET_WORDS = ("secret", "credential")
+SECRET_DATA_SUFFIXES = ("json", "yaml", "yml", "toml", "ini", "cfg", "conf", "txt", "env", "properties", "xml")
 ROLE_TIERS = {
     "coding": {
         "router": "haiku",
@@ -186,6 +186,48 @@ WRITABLE_ROLES = {"solve", "repair", "fix", "reproduce", "paths", *ATTEMPT_ROLES
 CUTOFF_SUMMARIZABLE_ROLES = {"solve", "repair", "fix", *ATTEMPT_ROLES}
 NO_TOOL_ROLES = {"plan", "ideate-a", "ideate-b", "review", "judge", "readonly-justify", "diverge"}
 REQUIRED_OUTPUT_ROLES = {*ROLE_PROMPTS, *ATTEMPT_ROLES} - {"attempt"}
+# The ledger files each role reads, so that a finished role is redone when one
+# changes: {now}, {prev} and {first} are round directories, the rest is in the
+# run directory. A NO_TOOL_ROLES role reads its attached context instead.
+ROUND_ONE_INPUTS = ("{now}/tasks-before.json", "{now}/plan.md", "{now}/proposals/A.md", "{now}/proposals/B.md")
+ROUND_RESULTS = ("{now}/check.log", "{now}/diff.txt", "{now}/scope.txt")
+ROLE_EVIDENCE: dict[str, tuple[str, ...]] = {
+    "router": (),
+    "survey": (),
+    "cases": ("survey.md",),
+    "paths": ("survey.md",),
+    "reproduce": ("contract.md",),
+    "fix": (
+        "contract.md", "{first}/review.md", "{first}/judge.md", "{first}/direct-check.log",
+        "{first}/direct-scope.txt",
+    ),
+    "solve": (
+        "contract.md", *ROUND_ONE_INPUTS, "{first}/pick.txt", "{first}/direct-check.log", "{first}/diverge.md",
+    ),
+    "triage": ("contract.md", *ROUND_ONE_INPUTS, *ROUND_RESULTS),
+    "manager": (
+        "contract.md", *ROUND_ONE_INPUTS, *ROUND_RESULTS, "{now}/triage.md", "{now}/review.md",
+        "{now}/solve.md", "{now}/repair.md",
+    ),
+    "repair": (
+        "contract.md", "{now}/tasks-before.json", "{first}/plan.md", "{prev}/scope.txt", "{prev}/readonly.md",
+        "{prev}/manager.md", "{prev}/triage.md", "{prev}/review.md", "{prev}/diff.txt", "{prev}/check.log",
+    ),
+    "cutoff": ("{now}/plan.md",),
+}
+FANOUT_ATTEMPT_EVIDENCE = ("survey.md", "cases.md")
+# What `logs` shows for a phase, or for a --role that is not a role's own name:
+# the roles whose transcript it is, or one file of the run. A name in neither is a role.
+PHASE_ROLES = {
+    "manage": ("manager",),
+    "ideate": ("ideate-a", "ideate-b"),
+    "attempts": ATTEMPT_ROLES,
+    "preflight": ("router",),
+    "created": ("router",),
+}
+LAST_CHECK_PHASES = {"check", "verify", "pick", "test-0", "keep", "fallback"}
+BASELINE_LOG = "round-00/baseline-check.log"
+PHASE_FILES = {"final-check": "final-check.log", "baseline": BASELINE_LOG}
 LONG_HORIZON_ROLES = {"plan", "manager", "audit"}
 DEFAULT_ATTEMPTS = 3
 MAX_ATTEMPTS = len(ATTEMPT_ROLES)
@@ -212,6 +254,28 @@ WALK_SKIP_DIRS = {
     "dist",
     "build",
 }
+POLL_SEC = 0.2
+PROCESS_MARK = "TEAM_SOLVE_PROCESS"
+MODEL_CREDENTIALS = {"ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_OAUTH_TOKEN"}
+# Read from the provider's own error text alone. The refusals come first: a
+# spent budget also arrives as a 429.
+PROVIDER_REFUSAL = re.compile(
+    r"(?i)credit balance|billing|out of budget|quota exceeded|insufficient_quota|usage limits?\b"
+    r"|authentication_error|invalid x-api-key|no api key found"
+)
+PROVIDER_OUTAGE = re.compile(
+    r"(?i)(?<![a-z0-9])(?:429|500|502|503|504|529)(?![a-z0-9])|rate.?limit|too many requests|overloaded"
+    r"|api_error|temporarily.?unavailable|connection.?(?:error|refused|lost|closed)|network.?error"
+    r"|fetch failed|ECONN|ETIMEDOUT|EAI_AGAIN"
+)
+OUTAGE_WAIT_SEC = 30
+OUTAGE_WAIT_MAX_SEC = 900
+# Longer than terminate_process() needs for a child that ignores SIGTERM.
+STOP_WAIT_SEC = 20
+# A check that prints without end would fill the disk, and its log is read whole.
+MAX_CHECK_LOG_BYTES = 50_000_000
+EXIT_LOG_LIMIT = 125
+CANNOT_RUN_EXITS = (126, 127)
 PROFILE_CHOICES = (
     "auto",
     "coding",
@@ -231,6 +295,10 @@ class TeamSolveError(RuntimeError):
 
 class TeamStopped(TeamSolveError):
     pass
+
+
+class ProviderRefused(TeamSolveError):
+    """No role can run until the operator acts: no credit, or a key the provider rejects."""
 
 
 def request_early_stop(_signum: int, _frame: Any) -> None:
@@ -422,6 +490,9 @@ def claim_run_lock(workspace: Path) -> Iterator[None]:
     home = state_home(workspace)
     home.mkdir(parents=True, exist_ok=True)
     home.chmod(0o700)
+    ignore = home / ".gitignore"
+    if not ignore.exists():
+        ignore.write_text("*\n", encoding="utf-8")
     path = home / "run.lock"
     with path.open("a+", encoding="utf-8") as handle:
         path.chmod(0o600)
@@ -433,6 +504,19 @@ def claim_run_lock(workspace: Path) -> Iterator[None]:
             yield
         finally:
             fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+
+
+def lock_problem(workspace: Path) -> str | None:
+    """Whether a live process owns the run, without creating anything."""
+    path = state_home(workspace) / "run.lock"
+    try:
+        with path.open("r", encoding="utf-8") as handle:
+            fcntl.flock(handle.fileno(), fcntl.LOCK_SH | fcntl.LOCK_NB)
+    except BlockingIOError:
+        return f"another team-solve process owns {path}"
+    except OSError:
+        return None
+    return None
 
 
 def set_current(workspace: Path, run_dir: Path) -> None:
@@ -588,6 +672,31 @@ def stop_process_tree(
     return wait_for_processes(hard_targets, 5)
 
 
+def marked_processes(mark: str) -> set[int]:
+    """Live processes started with `mark` in their environment, whatever session they moved to."""
+    entry = f"{PROCESS_MARK}={mark}".encode()
+    found: set[int] = set()
+    for path in Path("/proc").glob("[0-9]*/environ"):
+        try:
+            if entry in path.read_bytes().split(b"\0"):
+                found.add(int(path.parent.name))
+        except OSError:
+            continue
+    return found - {os.getpid()}
+
+
+def stop_marked_processes(mark: str) -> None:
+    """What a finished role or check left running would write into the next candidate."""
+    for signum in (signal.SIGTERM, signal.SIGKILL):
+        left = marked_processes(mark)
+        for pid in left:
+            try:
+                os.kill(pid, signum)
+            except OSError:
+                continue
+        wait_for_processes(left, 5)
+
+
 def stop_tracked_processes(state: dict[str, Any]) -> set[int]:
     survivors: set[int] = set()
     for raw_record in (state.get("active_processes") or {}).values():
@@ -615,87 +724,45 @@ def compact_text(text: str, limit: int = 240) -> str:
 
 
 def sensitive_path(name: str) -> bool:
-    path = Path(name)
-    if path.name in SENSITIVE_NAMES or path.name.startswith(".env."):
-        return True
-    lowered = path.name.lower()
+    lowered = Path(name).name.lower()
+    suffix = Path(lowered).suffix.lstrip(".")
     return (
-        path.suffix.lower() in {".key", ".pem", ".p12", ".pfx"}
-        or "secret" in lowered
-        or "credential" in lowered
+        lowered in SENSITIVE_NAMES
+        or lowered.startswith(SENSITIVE_PREFIX)
+        or suffix in KEY_SUFFIXES
+        or (suffix in SECRET_DATA_SUFFIXES and any(word in lowered for word in SECRET_WORDS))
     )
 
 
 def git_excludes() -> list[str]:
-    return [
-        ":(exclude,glob)**/.team-solve/**",
-        ":(exclude).env",
-        ":(exclude).env.*",
-        ":(exclude,glob)**/.env",
-        ":(exclude,glob)**/.env.*",
-        ":(exclude,glob)*.pem",
-        ":(exclude,glob)**/*.pem",
-        ":(exclude,glob)*.key",
-        ":(exclude,glob)**/*.key",
-        ":(exclude,glob)*.p12",
-        ":(exclude,glob)**/*.p12",
-        ":(exclude,glob)*.pfx",
-        ":(exclude,glob)**/*.pfx",
-        ":(exclude,glob)*secret*",
-        ":(exclude,glob)**/*secret*",
-        ":(exclude,glob)*credential*",
-        ":(exclude,glob)**/*credential*",
+    names = [
+        *SENSITIVE_NAMES,
+        f"{SENSITIVE_PREFIX}*",
+        *(f"*.{suffix}" for suffix in KEY_SUFFIXES),
+        *(f"*{word}*.{suffix}" for word in SECRET_WORDS for suffix in SECRET_DATA_SUFFIXES),
     ]
-
-
-def filtered_git_status(workspace: Path) -> str:
-    try:
-        result = subprocess.run(
-            [
-                "git",
-                "-C",
-                str(workspace),
-                "status",
-                "--porcelain=v1",
-                "-z",
-                "--untracked-files=all",
-            ],
-            capture_output=True,
-            timeout=30,
-        )
-    except (OSError, subprocess.TimeoutExpired) as exc:
-        return f"ERROR: {exc}"
-    records = result.stdout.split(b"\0")
-    lines: list[str] = []
-    index = 0
-    while index < len(records):
-        record = records[index]
-        index += 1
-        if not record:
-            continue
-        raw = record.decode("utf-8", errors="surrogateescape")
-        status = raw[:2]
-        path = raw[3:] if len(raw) > 3 else raw
-        source = ""
-        if status[:1] in ("R", "C") and index < len(records):
-            source = records[index].decode("utf-8", errors="surrogateescape")
-            index += 1
-        if path.startswith(f"{STATE_DIR}/") or path == STATE_DIR:
-            continue
-        if sensitive_path(path) or (source and sensitive_path(source)):
-            continue
-        suffix = f" <- {source}" if source else ""
-        lines.append(f"{status} {path}{suffix}")
-    return "\n".join(lines) + ("\n" if lines else "")
+    return [f":(exclude,glob)**/{STATE_DIR}/**", *(f":(exclude,glob,icase)**/{name}" for name in names)]
 
 
 @dataclass
-class RoleRun:
-    ok: bool
-    text: str
-    reason: str
-    usage: dict[str, float]
+class RoleAnswer:
+    """What one pi process for a role came to; no `reason` means it answered."""
+
+    text: str = ""
+    reason: str = ""
+    provider_error: str = ""
+    seconds: float = 0.0
+    started: bool = True
+
+
+@dataclass
+class Finished:
+    """How a supervised child ended."""
+
+    code: int
     seconds: float
+    timed_out: bool = False
+    too_much_output: bool = False
 
 
 class Orchestrator:
@@ -718,6 +785,7 @@ class Orchestrator:
         self.current_procs: dict[int, subprocess.Popen[bytes]] = {}
         self.last_inventory_refresh = 0.0
         self.stop_requested = False
+        self.restored = False
         self.cancel_requested = threading.Event()
         self.pi_bin = setting("TEAM_SOLVE_PI_BIN", "pi")
         self.git = GitWorkspace(
@@ -725,6 +793,7 @@ class Orchestrator:
             git_excludes(),
             str(state.get("run_id") or "unknown"),
             shadow_dir=state_home(workspace) / "shadow.git",
+            base_index=run_dir / "base.index",
         )
         self.role_timeout = parse_duration(
             str(state.get("role_timeout_sec") or setting("TEAM_SOLVE_ROLE_TIMEOUT", "4h")),
@@ -784,6 +853,8 @@ class Orchestrator:
         return None
 
     def require_budget(self) -> None:
+        if self.stop_requested:
+            raise TeamStopped("stopped by operator")
         if not self.enforce_budget:
             return
         problem = self.budget_problem()
@@ -900,79 +971,25 @@ class Orchestrator:
         return f"{round_no:02d}:{role}"
 
     def role_evidence_paths(self, round_no: int, role: str) -> list[Path]:
-        round_dir = self.run_dir / f"round-{round_no:02d}"
-        worker = round_dir / ("solve.md" if round_no == 1 else "repair.md")
         task = self.run_dir / "task.md"
-        tasks = round_dir / "tasks-before.json"
-        plan = round_dir / "plan.md"
-        proposal_a = round_dir / "proposals" / "A.md"
-        proposal_b = round_dir / "proposals" / "B.md"
-        check = round_dir / "check.log"
-        diff = round_dir / "diff.txt"
-        triage = round_dir / "triage.md"
-        review = round_dir / "review.md"
-        manager = round_dir / "manager.md"
-        contract = self.run_dir / "contract.md"
-        scope = round_dir / "scope.txt"
         if role in NO_TOOL_ROLES:
             return [task, self.context_path(round_no, role)]
-        survey = self.run_dir / "survey.md"
-        cases = self.run_dir / "cases.md"
-        if role in {"router", "survey"}:
-            return [task]
-        if role in {"cases", "paths"}:
-            return [task, survey]
-        if role in ATTEMPT_ROLES:
-            return [task, survey, cases] if self.state.get("fanout") else [task]
-        if role == "reproduce":
-            return [task, contract]
-        if role == "fix":
-            first = self.run_dir / "round-01"
-            return [task, contract, first / "review.md", first / "judge.md", first / "direct-check.log",
-                    first / "direct-scope.txt"]
-        if role == "solve":
-            first = self.run_dir / "round-01"
-            return [
-                task, contract, tasks, plan, proposal_a, proposal_b, check, diff,
-                first / "pick.txt", first / "direct-check.log", first / "diverge.md",
-            ]
-        if role == "triage":
-            return [task, contract, tasks, plan, proposal_a, proposal_b, check, diff, scope]
-        if role == "manager":
-            return [task, contract, tasks, plan, proposal_a, proposal_b, check, diff, scope, triage, review, worker]
-        if role == "repair":
-            previous = self.run_dir / f"round-{round_no - 1:02d}"
-            return [
-                task,
-                contract,
-                tasks,
-                self.run_dir / "round-01" / "plan.md",
-                previous / "scope.txt",
-                previous / "readonly.md",
-                previous / "manager.md",
-                previous / "triage.md",
-                previous / "review.md",
-                previous / "diff.txt",
-                previous / "check.log",
-                manager,
-            ]
-        if role == "cutoff":
-            return [task, plan]
         if role == "audit":
-            return [
-                task,
-                self.run_dir / "tasks.json",
-                self.run_dir / "final-check.log",
-                self.run_dir / "final-diff.txt",
-                *sorted(
-                    path
-                    for path in self.run_dir.rglob("*")
-                    if path.is_file()
-                    and path.suffix in {".md", ".json", ".txt", ".log"}
-                    and path.name not in {"state.json", "result.json"}
-                ),
-            ]
-        return [task]
+            return [task, *self.whole_ledger()]
+        names = ROLE_EVIDENCE.get(role, ())
+        if role in ATTEMPT_ROLES and self.state.get("fanout"):
+            names = FANOUT_ATTEMPT_EVIDENCE
+        rounds = {"now": f"round-{round_no:02d}", "prev": f"round-{round_no - 1:02d}", "first": "round-01"}
+        return [task, *(self.run_dir / name.format(**rounds) for name in names)]
+
+    def whole_ledger(self) -> list[Path]:
+        return sorted(
+            path
+            for path in self.run_dir.rglob("*")
+            if path.is_file()
+            and path.suffix in {".md", ".json", ".txt", ".log"}
+            and path.name not in {"state.json", "result.json"}
+        )
 
     def role_evidence_sha256(self, round_no: int, role: str) -> str:
         digest = hashlib.sha256()
@@ -993,15 +1010,17 @@ class Orchestrator:
             digest.update(b"\0")
         return digest.hexdigest()
 
+    def role_text(self, round_no: int, role: str, extra_context: str = "") -> str:
+        parts = [role_prompt(role), self.role_context(round_no, role), extra_context]
+        return "\n\n".join(part for part in parts if part)
+
     def role_prompt_sha256(
         self,
         round_no: int,
         role: str,
         extra_context: str = "",
     ) -> str:
-        prompt = role_prompt(role) + "\n\n" + self.role_context(round_no, role)
-        if extra_context:
-            prompt += "\n\n" + extra_context
+        prompt = self.role_text(round_no, role, extra_context)
         evidence = self.role_evidence_sha256(round_no, role)
         return hashlib.sha256((prompt + "\n\nEVIDENCE\n" + evidence).encode()).hexdigest()
 
@@ -1089,8 +1108,7 @@ class Orchestrator:
                 f"{repro_line}"
                 f"{informed}"
                 "Do not delegate to another agent.\n\n"
-                "The task, as the person wrote it:\n\n"
-                f"{self.state['task_text'].rstrip()}\n"
+                "The task, as the person wrote it, is the attached task.md.\n"
             )
         if role == "survey":
             return (
@@ -1206,7 +1224,7 @@ class Orchestrator:
             improvement = ""
             if (
                 self.state.get("improve")
-                and round_no < int(self.state.get("max_rounds") or 0)
+                and round_no < self.round_limit()
             ):
                 improvement = (
                     "\nImprovement mode is active. The check may already pass. "
@@ -1266,7 +1284,6 @@ class Orchestrator:
             "ANTHROPIC_API_KEY",
             "ANTHROPIC_AUTH_TOKEN",
             "ANTHROPIC_OAUTH_TOKEN",
-            "ANTHROPIC_BASE_URL",
             "TEAM_SOLVE_TEST_FAKE_PI_LOG",
             "TEAM_SOLVE_TEST_FIX",
         )
@@ -1296,7 +1313,6 @@ class Orchestrator:
                 "TMPDIR": str(tmp),
                 "PI_CODING_AGENT_DIR": str(pi_agent),
                 "PI_OFFLINE": "1",
-                "PI_TELEMETRY": "0",
                 "TEAM_SOLVE_ROLE": role,
                 "TEAM_SOLVE_WORKSPACE": str(self.workspace),
                 "TEAM_SOLVE_RUN_DIR": str(self.run_dir),
@@ -1308,358 +1324,275 @@ class Orchestrator:
             env["TEAM_SOLVE_REPRO"] = str(self.repro_path)
         return env
 
+    def supervise(
+        self,
+        argv: list[str],
+        *,
+        env: dict[str, str],
+        stdout: Any,
+        stderr: Any,
+        timeout_seconds: float,
+        output_limit: int | None = None,
+    ) -> Finished:
+        """Run one child in its own session until it ends, its time or output runs
+        out, or the run is stopped. Nothing it started outlives it."""
+        mark = uuid.uuid4().hex
+
+        def start(command: list[str]) -> subprocess.Popen[bytes]:
+            return subprocess.Popen(
+                command,
+                cwd=self.workspace,
+                env={**env, PROCESS_MARK: mark},
+                stdin=subprocess.DEVNULL,
+                stdout=stdout,
+                stderr=stderr,
+                start_new_session=True,
+            )
+
+        started = time.time()
+        try:
+            proc = start(argv)
+        except OSError as exc:
+            if exc.errno != errno.ENOEXEC:
+                raise
+            proc = start(["/bin/sh", *argv])  # no #! line: run it as a shell would
+        self.register_process(proc)
+        timed_out = too_much_output = False
+        try:
+            while True:
+                try:
+                    code = proc.wait(timeout=POLL_SEC)
+                    break
+                except subprocess.TimeoutExpired:
+                    pass
+                if self.stop_requested:
+                    raise TeamStopped("stopped by operator")
+                if self.cancel_requested.is_set():
+                    raise TeamSolveError("cancelled after a sibling role failed")
+                timed_out = time.time() - started > timeout_seconds
+                too_much_output = output_limit is not None and os.fstat(stdout.fileno()).st_size > output_limit
+                if timed_out or too_much_output:
+                    self.terminate_process(proc)
+                    code = proc.wait()
+                    break
+                self.refresh_process_inventory()
+        finally:
+            if proc.poll() is None:
+                self.terminate_process(proc)
+            stop_marked_processes(mark)
+            self.unregister_process(proc)
+        return Finished(code, time.time() - started, timed_out, too_much_output)
+
+    def role_command(self, round_no: int, role: str, attempt: int, spec: tuple[str, str, str], prompt: str) -> list[str]:
+        model, thinking, tools = spec
+        attached: list[str] = []
+        if role in NO_TOOL_ROLES:
+            attached = [f"@{self.context_path(round_no, role)}"]
+        elif role in ATTEMPT_ROLES:
+            # A file, because a long task does not fit into one argument.
+            attached = [f"@{self.run_dir / 'task.md'}"]
+        return [
+            self.pi_bin,
+            "--mode",
+            "json",
+            "--no-session",
+            "--no-extensions",
+            "--no-skills",
+            "--no-context-files",
+            "--no-prompt-templates",
+            "--no-mcp",
+            "--no-approve",
+            "--model",
+            model,
+            "--thinking",
+            thinking,
+            *(
+                ["--no-tools", "--append-system-prompt", NO_TOOLS_SYSTEM]
+                if tools == NO_TOOLS
+                else ["--tools", tools]
+            ),
+            "--name",
+            f"team-{self.state['run_id']}-{round_no}-{role}-{attempt}",
+            "--",
+            *attached,
+            prompt,
+        ]
+
+    def record_role(self, record: dict[str, Any], **changes: Any) -> None:
+        """Save the role's record; a `usage` in the changes also counts towards the run's."""
+        record.update(changes)
+        with self.state_lock:
+            self.state.setdefault("roles", {})[self.role_key(record["round"], record["role"])] = dict(record)
+            totals = self.state.setdefault("usage", {})
+            for name, value in changes.get("usage", {}).items():
+                totals[name] = round(float(totals.get(name, 0)) + float(value), 9)
+        self.save()
+
     def run_role(self, round_no: int, role: str, extra_context: str = "") -> str:
+        """The role's answer: a finished one from the ledger, else from a fresh pi process."""
         if self.cancel_requested.is_set():
             raise TeamSolveError(f"{role} cancelled after a sibling role failed")
         self.require_budget()
         profile = self.state.get("resolved_profile") or self.state.get("profile")
         if profile not in ROLE_TIERS:
             profile = "coding" if role == "router" else "general"
-        model, thinking, tools = role_spec(
-            profile,
-            role,
-            multi_day=bool(self.state.get("multi_day")),
-        )
-        round_dir = self.run_dir / f"round-{round_no:02d}"
-        round_dir.mkdir(parents=True, exist_ok=True)
-        output_path = self.role_done_path(round_no, role)
-        attempts = int(self.state.get("role_retries", 1)) + 1
-        prompt = role_prompt(role) + "\n\n" + self.role_context(round_no, role)
-        if extra_context:
-            prompt += "\n\n" + extra_context
-        evidence_sha256 = self.role_evidence_sha256(round_no, role)
+        spec = role_spec(profile, role, multi_day=bool(self.state.get("multi_day")))
+        model, thinking, tools = spec
+        (self.run_dir / f"round-{round_no:02d}").mkdir(parents=True, exist_ok=True)
+        prompt = self.role_text(round_no, role, extra_context)
         prompt_sha256 = self.role_prompt_sha256(round_no, role, extra_context)
-        cached = self.prior_role(
-            round_no,
-            role,
-            prompt_sha256,
-            model=model,
-            thinking=thinking,
-        )
+        cached = self.prior_role(round_no, role, prompt_sha256, model=model, thinking=thinking)
         if cached is not None:
             log(f"  [{role}] already complete; skipped")
             return cached
 
-        role_record = {
-            "status": "running",
+        record = {
             "role": role,
             "round": round_no,
             "model": model,
             "thinking": thinking,
             "tools": tools or "none",
             "prompt_sha256": prompt_sha256,
-            "evidence_sha256": evidence_sha256,
+            "evidence_sha256": self.role_evidence_sha256(round_no, role),
             "started_at": utc_now(),
         }
-        key = self.role_key(round_no, role)
-        with self.state_lock:
-            self.state.setdefault("roles", {})[key] = role_record
-        self.save()
-
-        last_reason = ""
-        for attempt in range(1, attempts + 1):
+        attempts = int(self.state.get("role_retries", 1)) + 1
+        attempt = outages = 0
+        while attempt < attempts:
+            attempt += 1
             self.require_budget()
-            attempt_timeout = self.bounded_timeout(self.role_timeout)
-            if attempt_timeout <= 0:
-                self.require_budget()
-            log_path = round_dir / f"{role}.attempt-{attempt}.jsonl"
-            err_path = round_dir / f"{role}.attempt-{attempt}.stderr.log"
-            role_record.update(
-                {
-                    "status": "running",
-                    "reason": "",
-                    "attempt": attempt,
-                    "attempt_started_at": utc_now(),
-                    "log": os.path.relpath(log_path, self.run_dir),
-                    "stderr": os.path.relpath(err_path, self.run_dir),
-                }
-            )
-            with self.state_lock:
-                self.state.setdefault("roles", {})[key] = dict(role_record)
-            self.save()
             log(f"  [{role}] {model} {thinking} attempt {attempt}/{attempts}")
-            cmd = [
-                self.pi_bin,
-                "--mode",
-                "json",
-                "--no-session",
-                "--no-extensions",
-                "--no-skills",
-                "--no-context-files",
-                "--no-prompt-templates",
-                "--no-mcp",
-                "--no-approve",
-                "--model",
-                model,
-                "--thinking",
-                thinking,
-                *(
-                    ["--no-tools", "--append-system-prompt", NO_TOOLS_SYSTEM]
-                    if tools == NO_TOOLS
-                    else ["--tools", tools]
-                ),
-                "--name",
-                f"team-{self.state['run_id']}-{round_no}-{role}-{attempt}",
-                "--",
-                *([f"@{self.context_path(round_no, role)}"] if role in NO_TOOL_ROLES else []),
-                prompt,
-            ]
-            env = self.role_environment(round_no, role)
-            started = time.time()
-            with log_path.open("wb") as out, err_path.open("wb") as err:
-                try:
-                    proc = subprocess.Popen(
-                        cmd,
-                        cwd=self.workspace,
-                        env=env,
-                        stdin=subprocess.DEVNULL,
-                        stdout=out,
-                        stderr=err,
-                        start_new_session=True,
-                    )
-                except OSError as exc:
-                    last_reason = f"could not start pi: {exc}"
-                    break
-                self.register_process(proc)
-                timed_out = False
-                try:
-                    while proc.poll() is None:
-                        if self.stop_requested:
-                            self.terminate_process(proc)
-                            raise TeamStopped("stopped by operator")
-                        if self.cancel_requested.is_set():
-                            self.terminate_process(proc)
-                            raise TeamSolveError(f"{role} cancelled after a sibling role failed")
-                        if time.time() - started > attempt_timeout:
-                            timed_out = True
-                            self.terminate_process(proc)
-                            break
-                        self.refresh_process_inventory()
-                        time.sleep(0.2)
-                    rc = proc.wait()
-                finally:
-                    self.unregister_process(proc)
+            answer = self.attempt_role(record, attempt, self.role_command(round_no, role, attempt, spec, prompt))
+            if not answer.reason:
+                log(f"  [{role}] done in {answer.seconds:.0f}s")
+                return answer.text
+            log(f"  [{role}] failed: {answer.reason}")
+            if PROVIDER_REFUSAL.search(answer.provider_error):
+                raise ProviderRefused(f"the provider refused {role}: {answer.reason}")
+            if not answer.started:
+                break
+            if PROVIDER_OUTAGE.search(answer.provider_error):
+                # Not the role's failure: wait for the provider, inside the budget.
+                wait = min(OUTAGE_WAIT_MAX_SEC, OUTAGE_WAIT_SEC * 2**outages)
+                log(f"  [{role}] waiting {wait}s for the provider")
+                self.pause(wait)
+                outages += 1
+                attempt -= 1
+        raise TeamSolveError(f"{role} failed: {answer.reason}")
 
-            seconds = time.time() - started
-            parsed = parse_pi_events(log_path)
-            reason = ""
-            cutoff_summary = ""
-            if timed_out:
-                reason = f"timed out after {attempt_timeout:.0f}s"
-            elif self.stop_requested:
-                raise TeamStopped("stopped by operator")
-            elif rc != 0:
-                reason = f"pi exited {rc}: {tail(err_path, 8)}"
-            elif parsed["aborted"]:
-                reason = "pi reported an aborted run"
-            elif parsed["error"]:
-                reason = parsed["error"]
-            elif not parsed["settled"]:
-                reason = "pi stream ended without agent_settled"
-            elif (
-                parsed["last_stop"] == "length"
-                and role in CUTOFF_SUMMARIZABLE_ROLES
-            ):
-                parts = []
-                if parsed["reasoning"]:
-                    parts.append("## Partial reasoning\n" + parsed["reasoning"])
-                if parsed["text"]:
-                    parts.append("## Partial text\n" + parsed["text"])
-                partial = "\n\n".join(parts).strip() or "(no partial text or reasoning was emitted)"
-                if len(partial) > 12000:
-                    partial = partial[:4500] + "\n\n[middle omitted]\n\n" + partial[-7000:]
-                cutoff_dir = self.run_dir / f"round-{round_no:02d}"
-                partial_path = cutoff_dir / f"{role}.cutoff.md"
-                atomic_text(partial_path, partial.rstrip() + "\n")
-                try:
-                    cutoff_summary = self.run_role(
-                        round_no,
-                        "cutoff",
-                        extra_context=(
-                            f"The cut-off worker role was {role}.\n"
-                            f"The original task was: {self.state.get('next_task') or '(read tasks.json)'}\n\n"
-                            f"{partial}"
-                        ),
-                    ).strip()
-                except TeamStopped:
-                    raise
-                except TeamSolveError as exc:
-                    reason = f"cut-off attempt could not be summarized: {exc}"
-                else:
-                    with self.state_lock:
-                        self.state["cutoff_count"] = int(self.state.get("cutoff_count") or 0) + 1
-                    log(f"  [{role}] cut off at the output limit; summarized for the manager")
-            elif parsed["last_stop"] != "stop":
-                reason = (
-                    f"assistant did not finish cleanly (stopReason={parsed['last_stop'] or 'missing'}): "
-                    f"{parsed['last_error'] or 'no detail'}"
+    def attempt_role(self, record: dict[str, Any], attempt: int, command: list[str]) -> RoleAnswer:
+        """One pi process for the role, recorded in the ledger whatever comes of it."""
+        round_no, role = record["round"], record["role"]
+        round_dir = self.run_dir / f"round-{round_no:02d}"
+        log_path = round_dir / f"{role}.attempt-{attempt}.jsonl"
+        err_path = round_dir / f"{role}.attempt-{attempt}.stderr.log"
+        self.record_role(
+            record,
+            status="running",
+            reason="",
+            attempt=attempt,
+            attempt_started_at=utc_now(),
+            log=os.path.relpath(log_path, self.run_dir),
+            stderr=os.path.relpath(err_path, self.run_dir),
+        )
+        timeout_seconds = self.bounded_timeout(self.role_timeout)
+        with log_path.open("wb") as out, err_path.open("wb") as err:
+            try:
+                finished = self.supervise(
+                    command,
+                    env=self.role_environment(round_no, role),
+                    stdout=out,
+                    stderr=err,
+                    timeout_seconds=timeout_seconds,
                 )
-            elif role in REQUIRED_OUTPUT_ROLES and not parsed["text"].strip():
-                reason = "role returned no text"
+            except OSError as exc:
+                answer = RoleAnswer(reason=f"could not start pi: {exc}", started=False)
+                self.record_role(record, status="failed", reason=answer.reason)
+                return answer
+        parsed = parse_pi_events(log_path)
+        answer = RoleAnswer(text=parsed["text"], seconds=finished.seconds)
+        if finished.timed_out:
+            answer.reason = f"timed out after {timeout_seconds:.0f}s"
+        else:
+            answer.reason = role_failure(role, finished.code, parsed, err_path)
+            if answer.reason:
+                answer.provider_error = parsed["error"] or parsed["last_error"] or (answer.reason if finished.code else "")
+        ledger_text = parsed["text"].rstrip() + "\n"
+        cut_off = not answer.reason and parsed["last_stop"] == "length"
+        if cut_off:
+            try:
+                ledger_text += f"\n## Cut-off summary\n{self.summarize_cutoff(round_no, role, parsed)}\n"
+            except (TeamStopped, ProviderRefused):
+                raise
+            except TeamSolveError as exc:
+                answer.reason = f"cut-off attempt could not be summarized: {exc}"
+        ended = {"seconds": round(finished.seconds, 3), "usage": parsed["usage"], "finished_at": utc_now()}
+        if answer.reason:
+            self.record_role(record, status="failed", reason=answer.reason, **ended)
+            return answer
+        atomic_text(self.role_done_path(round_no, role), ledger_text)
+        self.record_role(
+            record,
+            status="done",
+            cutoff_summarized=cut_off,
+            output_sha256=hashlib.sha256(ledger_text.encode()).hexdigest(),
+            **ended,
+        )
+        return answer
 
-            usage = parsed["usage"]
-            common = {
-                "seconds": round(seconds, 3),
-                "attempt": attempt,
-                "log": os.path.relpath(log_path, self.run_dir),
-                "stderr": os.path.relpath(err_path, self.run_dir),
-                "usage": usage,
-                "finished_at": utc_now(),
-            }
-            if not reason:
-                if cutoff_summary:
-                    output_text = (
-                        parsed["text"].rstrip()
-                        + "\n\n## Cut-off summary\n"
-                        + cutoff_summary.rstrip()
-                        + "\n"
-                    )
-                else:
-                    output_text = parsed["text"].rstrip() + "\n"
-                atomic_text(output_path, output_text)
-                role_record.update(common)
-                role_record.update(
-                    {
-                        "status": "done",
-                        "reason": "",
-                        "cutoff_summarized": bool(cutoff_summary),
-                        "output_sha256": hashlib.sha256(output_text.encode()).hexdigest(),
-                    }
-                )
-            else:
-                role_record.update(common)
-                role_record.update({"status": "failed", "reason": reason})
-            with self.state_lock:
-                self.state.setdefault("roles", {})[key] = dict(role_record)
-                totals = self.state.setdefault("usage", {})
-                for name, value in usage.items():
-                    totals[name] = round(float(totals.get(name, 0)) + float(value), 9)
-            self.save()
-            if not reason:
-                log(f"  [{role}] done in {seconds:.0f}s")
-                return parsed["text"]
-            last_reason = reason
-            log(f"  [{role}] failed: {reason}")
-
-        role_record["status"] = "failed"
-        role_record["reason"] = last_reason
+    def summarize_cutoff(self, round_no: int, role: str, parsed: dict[str, Any]) -> str:
+        """What a worker cut off at its output limit got done, for the next manager."""
+        parts = [f"## Partial {kind}\n{parsed[kind]}" for kind in ("reasoning", "text") if parsed[kind]]
+        partial = "\n\n".join(parts).strip() or "(no partial text or reasoning was emitted)"
+        if len(partial) > 12000:
+            partial = partial[:4500] + "\n\n[middle omitted]\n\n" + partial[-7000:]
+        atomic_text(self.run_dir / f"round-{round_no:02d}" / f"{role}.cutoff.md", partial.rstrip() + "\n")
+        summary = self.run_role(
+            round_no,
+            "cutoff",
+            extra_context=(
+                f"The cut-off worker role was {role}.\n"
+                f"The original task was: {self.state.get('next_task') or '(read tasks.json)'}\n\n"
+                f"{partial}"
+            ),
+        ).strip()
         with self.state_lock:
-            self.state.setdefault("roles", {})[key] = dict(role_record)
-        self.save()
-        raise TeamSolveError(f"{role} failed: {last_reason}")
+            self.state["cutoff_count"] = int(self.state.get("cutoff_count") or 0) + 1
+        log(f"  [{role}] cut off at the output limit; summarized for the manager")
+        return summary
+
+    def pause(self, seconds: float) -> None:
+        until = time.time() + seconds
+        while time.time() < until:
+            if self.stop_requested:
+                raise TeamStopped("stopped by operator")
+            if self.cancel_requested.is_set():
+                raise TeamSolveError("cancelled after a sibling role failed")
+            self.require_budget()
+            time.sleep(0.2)
 
     def capture_diff(self, destination: Path) -> None:
-        destination.parent.mkdir(parents=True, exist_ok=True)
-        parts = [
-            f"captured_at: {utc_now()}",
-            f"workspace: {self.workspace}",
-        ]
-        git = subprocess.run(
-            ["git", "-C", str(self.workspace), "rev-parse", "--is-inside-work-tree"],
-            capture_output=True,
-            text=True,
-            timeout=20,
-        )
-        base = self.base_snapshot() if self.state.get("git") else None
-        if base is not None:
-            now = self.git.tree_now()
-            stat = self.git.git("diff", "--stat", "--no-renames", "--relative", base.tree, now, *self.git.pathspec())
-            parts.append(f"\n## changes since the run started (stat)\n{stat}")
-            parts.append(f"\n## changes since the run started\n{self.diff_since_base(limit=1_000_000)}")
-        elif git.returncode != 0 or git.stdout.strip() != "true":
+        """Every change since the run started; since the last commit when there is no base."""
+        parts = [f"captured_at: {utc_now()}", f"workspace: {self.workspace}"]
+        if not self.git.available:
             parts.append("workspace is not a git repository; no diff snapshot available")
         else:
-            parts.append(f"\n## status\n{filtered_git_status(self.workspace)}")
-            excludes = git_excludes()
-            commands = [
-                (
-                    "diff stat",
-                    [
-                        "git",
-                        "-C",
-                        str(self.workspace),
-                        "diff",
-                        "--no-ext-diff",
-                        "--no-textconv",
-                        "--stat",
-                        "--",
-                        ".",
-                        *excludes,
-                    ],
-                ),
-                (
-                    "diff",
-                    [
-                        "git",
-                        "-C",
-                        str(self.workspace),
-                        "diff",
-                        "--no-ext-diff",
-                        "--no-textconv",
-                        "--binary",
-                        "--",
-                        ".",
-                        *excludes,
-                    ],
-                ),
-            ]
-            for label, command in commands:
-                try:
-                    result = subprocess.run(command, capture_output=True, text=True, timeout=30)
-                except (OSError, subprocess.TimeoutExpired) as exc:
-                    parts.append(f"\n## {label}\nERROR: {exc}")
-                    continue
-                text = (result.stdout + result.stderr).replace(".team-solve/", "<team-solve>/")
-                parts.append(f"\n## {label} (exit {result.returncode})\n{text[:1_000_000]}")
-                if len(text) > 1_000_000:
-                    parts.append(f"\n[truncated {len(text) - 1_000_000} characters]")
-
+            base = self.base_snapshot()
+            since = "since the run started" if base else "since the last commit"
             try:
-                untracked = subprocess.run(
-                    ["git", "-C", str(self.workspace), "ls-files", "--others", "--exclude-standard", "-z"],
-                    capture_output=True,
-                    timeout=30,
-                )
-            except (OSError, subprocess.TimeoutExpired) as exc:
-                parts.append(f"\n## untracked files\nERROR: {exc}")
-            else:
-                names = [
-                    name
-                    for name in untracked.stdout.decode("utf-8", errors="surrogateescape").split("\0")
-                    if name and not name.startswith(f"{STATE_DIR}/") and not sensitive_path(name)
-                ]
-                parts.append(f"\n## untracked files\n{len(names)} file(s)")
-                for name in names:
-                    try:
-                        result = subprocess.run(
-                            [
-                                "git",
-                                "-C",
-                                str(self.workspace),
-                                "diff",
-                                "--no-index",
-                                "--no-textconv",
-                                "--binary",
-                                "--",
-                                os.devnull,
-                                name,
-                            ],
-                            capture_output=True,
-                            text=True,
-                            errors="replace",
-                            timeout=30,
-                        )
-                    except (OSError, subprocess.TimeoutExpired) as exc:
-                        parts.append(f"\n### {name}\nERROR: {exc}")
-                        continue
-                    text = (result.stdout + result.stderr).replace(".team-solve/", "<team-solve>/")
-                    parts.append(f"\n### {name}\n{text[:1_000_000]}")
-                    if len(text) > 1_000_000:
-                        parts.append(f"\n[truncated {len(text) - 1_000_000} characters]")
-        content = "\n".join(parts).rstrip() + "\n"
-        if len(content) > 2_000_000:
-            content = content[:2_000_000] + f"\n[global diff truncated at 2,000,000 characters]\n"
-        atomic_text(destination, content)
+                old = base.tree if base else self.git.head_tree()
+                now = self.git.tree_now()
+                parts.append(f"\n## changes {since} (stat)\n{self.git.diff(old, now, stat=True)}")
+                parts.append(f"\n## changes {since}\n{self.bounded_diff(old, now, limit=1_000_000)}")
+            except HarnessError as exc:
+                parts.append(f"(diff unavailable: {exc})")
+        atomic_text(destination, "\n".join(parts).rstrip() + "\n")
+
+    def bounded_diff(self, old: str, new: str, *, limit: int) -> str:
+        text = self.git.diff(old, new).replace(f"{STATE_DIR}/", "<team-solve>/")
+        if len(text) > limit:
+            return text[:limit] + f"\n[diff truncated at {limit:,} characters of {len(text):,}]\n"
+        return text or "(no change since the run started)\n"
 
     def run_process(
         self,
@@ -1667,37 +1600,25 @@ class Orchestrator:
         out: Any,
         timeout_seconds: float,
     ) -> tuple[int, bool]:
-        """Run one command with its output in `out`; (exit, timed_out). Stop-aware."""
+        """Run one check with its output in `out`; (exit, timed_out)."""
+        # It runs project and model-written code, and its output goes into prompts.
+        env = {key: value for key, value in os.environ.items() if key not in MODEL_CREDENTIALS}
         try:
-            proc = subprocess.Popen(
+            finished = self.supervise(
                 argv,
-                cwd=self.workspace,
-                stdin=subprocess.DEVNULL,
+                env=env,
                 stdout=out,
                 stderr=subprocess.STDOUT,
-                start_new_session=True,
+                timeout_seconds=timeout_seconds,
+                output_limit=MAX_CHECK_LOG_BYTES,
             )
         except OSError as exc:
             out.write(f"could not start {argv[0]}: {exc}\n".encode())
             return 127, False
-        self.register_process(proc)
-        started = time.time()
-        timed_out = False
-        try:
-            while proc.poll() is None:
-                if self.stop_requested:
-                    self.terminate_process(proc)
-                    raise TeamStopped("stopped by operator")
-                if time.time() - started > timeout_seconds:
-                    timed_out = True
-                    self.terminate_process(proc)
-                    break
-                self.refresh_process_inventory()
-                time.sleep(0.2)
-            rc = proc.wait()
-        finally:
-            self.unregister_process(proc)
-        return (124 if timed_out else rc), timed_out
+        if finished.too_much_output:
+            out.write(f"\n[stopped: more than {MAX_CHECK_LOG_BYTES:,} bytes of output]\n".encode())
+            return EXIT_LOG_LIMIT, False
+        return (124 if finished.timed_out else finished.code), finished.timed_out
 
     def check_seconds(self) -> float:
         self.require_budget()
@@ -1757,13 +1678,21 @@ class Orchestrator:
     def repro_path(self) -> Path:
         return self.run_dir / "repro"
 
+    def write_repro(self) -> None:
+        """The reproduction as it was proven: every later role could have edited the file."""
+        body = self.state["repro"].get("body")
+        if body is None:
+            return  # a run saved before the body was kept
+        self.repro_path.write_bytes(body.encode("latin-1"))
+        self.repro_path.chmod(0o755)
+
     def repro_active(self) -> bool:
         repro = self.state.get("repro") or {}
-        return bool(repro.get("active")) and os.access(self.repro_path, os.X_OK)
+        return bool(repro.get("active"))
 
     def baseline_log_text(self) -> str:
         baseline = self.state.get("baseline_check") or {}
-        path = self.run_dir / str(baseline.get("log") or "round-00/baseline-check.log")
+        path = self.run_dir / str(baseline.get("log") or BASELINE_LOG)
         return path.read_text(encoding="utf-8", errors="replace") if path.exists() else ""
 
     def scope_changed(self) -> bool:
@@ -1806,7 +1735,14 @@ class Orchestrator:
             before = listed_failures(baseline_text)
             after = listed_failures(text)
             touched = self.scope_changed()
-            if before is not None and after is not None:
+            unfinished = result["timed_out"] or result["exit"] == EXIT_LOG_LIMIT
+            if unfinished or (before is not None and after is None):
+                notes.append(
+                    "the check did not finish" if unfinished
+                    else "the check lists its failing tests on the tree as found, and no longer does: "
+                    "the change broke the run itself"
+                )
+            elif before is not None and after is not None:
                 added = sorted(set(after) - set(before))
                 if added:
                     passed = False
@@ -1846,6 +1782,7 @@ class Orchestrator:
                     f"\nreproduction: {self.repro_path} (it fails on the tree as the run found it)\n".encode()
                 )
                 out.flush()
+                self.write_repro()
                 repro_exit, _ = self.run_process([str(self.repro_path)], out, self.check_seconds())
             result["repro_exit"] = repro_exit
             if repro_exit == 0:
@@ -1907,6 +1844,15 @@ class Orchestrator:
             raise TeamSolveError(f"could not restore snapshot {name}: {exc}") from exc
         if changed:
             log(f"  [tree] restored {name}")
+        if self.git.replaced_ref:
+            note = f"restoring {name} replaced files no snapshot held; a copy is at {self.git.replaced_ref}"
+            # Later ones are mostly what checks leave behind; the first can be
+            # the operator's edits from before a resume.
+            if self.restored:
+                log(f"  [tree] {note}")
+            else:
+                self.warn(note)
+        self.restored = True
         return changed
 
     def guard_head(self) -> None:
@@ -1914,12 +1860,37 @@ class Orchestrator:
         if not self.git_ready():
             return
         try:
-            note = self.git.guard_head(str(info.get("head_ref") or ""), str(info.get("head_sha") or ""))
+            note = self.git.guard_head(
+                str(info.get("head_ref") or ""), str(info.get("head_sha") or ""), info.get("heads") or ()
+            )
         except HarnessError as exc:
             self.warn(str(exc))
             return
         if note:
             self.warn(note)
+
+    def adopt_head(self) -> None:
+        """Between two processes of a run, HEAD moves only by the operator's hand: keep it."""
+        info = self.state.get("git") or {}
+        if not self.git_ready():
+            return
+        now = (self.git.head_ref(), self.git.head_sha())
+        if now != (info.get("head_ref"), info.get("head_sha")):
+            self.warn(f"HEAD moved while the run was stopped; {now[0]} {now[1][:12]} is the run's HEAD from here")
+            info.update(head_ref=now[0], head_sha=now[1], heads=self.git.local_heads())
+            self.save()
+
+    def rebase(self) -> None:
+        """The tree as it is now becomes the tree as found."""
+        snapshot = self.git.snapshot("base")
+        self.state["git"].update(base_tree=snapshot.tree, base_commit=snapshot.commit)
+
+    def absorb_operator_edits(self, role: str) -> None:
+        """survey and cases cannot write, so a change under them is the operator's: it joins the base."""
+        if not self.git_ready() or not self.has_changes():
+            return
+        self.rebase()
+        self.warn(f"the workspace changed while {role} ran; the change is part of the tree as found now")
 
     def changes_since_base(self) -> list[Change]:
         base = self.base_snapshot()
@@ -1952,13 +1923,9 @@ class Orchestrator:
         if base is None:
             return "(no git snapshot of the tree as found: the change cannot be shown as a diff)\n"
         try:
-            text = self.git.diff(base.tree, self.git.tree_now())
+            return self.bounded_diff(base.tree, self.git.tree_now(), limit=limit)
         except HarnessError as exc:
             return f"(diff unavailable: {exc})\n"
-        text = text.replace(f"{STATE_DIR}/", "<team-solve>/")
-        if len(text) > limit:
-            text = text[:limit] + f"\n[diff truncated at {limit:,} characters of {len(text):,}]\n"
-        return text or "(no change since the run started)\n"
 
     def has_changes(self) -> bool:
         if not self.git_ready():
@@ -1976,6 +1943,16 @@ class Orchestrator:
         self.save()
         return record
 
+    def step(self, name: str, run: Callable[[], Any]) -> Any:
+        """One part of the direct or team path. A resume takes a finished part's
+        value from state.json and does not run it again."""
+        done = self.stage(name)
+        if done:
+            return done.get("value")
+        value = run()
+        self.mark(name, value=value)
+        return value
+
     def try_role(self, round_no: int, role: str, extra_context: str = "") -> str | None:
         """A role whose failure is one failed attempt, not the end of the run.
 
@@ -1985,7 +1962,7 @@ class Orchestrator:
         """
         try:
             return self.run_role(round_no, role, extra_context)
-        except TeamStopped:
+        except (TeamStopped, ProviderRefused):
             raise
         except TeamSolveError as exc:
             if self.budget_problem():
@@ -2006,7 +1983,7 @@ class Orchestrator:
                 )
                 for future in done:
                     error = future.exception()
-                    if isinstance(error, TeamStopped) or (
+                    if isinstance(error, (TeamStopped, ProviderRefused)) or (
                         isinstance(error, TeamSolveError) and self.budget_problem()
                     ):
                         self.cancel_requested.set()
@@ -2032,7 +2009,8 @@ class Orchestrator:
             return
         info: dict[str, Any] = {"available": self.git.available, "shadow": self.git.shadow}
         if self.git.shadow:
-            log(f"[team-solve] not a git repository: {state_home(self.workspace) / 'shadow.git'} tracks the run")
+            shadow = state_home(self.workspace) / "shadow.git"
+            log(f"[team-solve] no git repository tracks the workspace: {shadow} tracks the run")
         if self.git.available:
             try:
                 snapshot = self.git.snapshot("base")
@@ -2041,7 +2019,14 @@ class Orchestrator:
                     base_commit=snapshot.commit,
                     head_ref=self.git.head_ref(),
                     head_sha=self.git.head_sha(),
+                    heads=self.git.local_heads(),
                 )
+                submodules = self.git.submodules()
+                if submodules:
+                    self.warn(
+                        f"submodules are not snapshotted: an edit inside {', '.join(submodules[:5])} "
+                        "is not rolled back between attempts, and the review does not see it"
+                    )
             except HarnessError as exc:
                 info["available"] = False
                 self.warn(f"no git snapshot of the tree as found ({exc}); the keep net is off")
@@ -2060,10 +2045,7 @@ class Orchestrator:
         self.set_phase("survey", 1)
         text = self.try_role(1, "survey")
         atomic_text(self.run_dir / "survey.md", (text or "(no survey)\n").rstrip() + "\n")
-        self.guard_head()
-        if self.git_ready() and self.has_changes():
-            self.warn("survey changed project files; they were put back")
-            self.restore_candidate("base")
+        self.absorb_operator_edits("survey")
         self.mark("survey", written=text is not None)
 
     def stage_plan(self) -> None:
@@ -2172,8 +2154,8 @@ class Orchestrator:
             self.mark("settled-baseline", ran=False)
             return
         self.set_phase("baseline", 1)
-        baseline = self.run_check(self.run_dir / "round-00" / "baseline-check.log")
-        if baseline["exit"] in (126, 127):
+        baseline = self.run_check(self.run_dir / BASELINE_LOG)
+        if baseline["exit"] in CANNOT_RUN_EXITS:
             self.warn(
                 f"the planner's check `{self.state['check']}` cannot run here (exit {baseline['exit']}); "
                 "the judge decides instead"
@@ -2225,8 +2207,13 @@ class Orchestrator:
             with log_path.open("wb") as out:
                 exit_code, _ = self.run_process([str(self.repro_path)], out, self.check_seconds())
             repro["baseline_exit"] = exit_code
-            if exit_code != 0:
+            if exit_code in CANNOT_RUN_EXITS:
+                os.replace(self.repro_path, self.run_dir / "repro.unproven")
+                repro["reason"] = f"cannot run here (exit {exit_code}); set aside"
+                self.warn("the reproduction cannot run here; it was set aside as repro.unproven")
+            elif exit_code != 0:
                 repro["active"] = True
+                repro["body"] = self.repro_path.read_bytes().decode("latin-1")
                 repro["reason"] = f"fails on the tree as found (exit {exit_code})"
             else:
                 os.replace(self.repro_path, self.run_dir / "repro.unproven")
@@ -2261,10 +2248,7 @@ class Orchestrator:
             self.set_phase("cases", 1)
             text = self.try_role(1, "cases")
             atomic_text(self.run_dir / "cases.md", (text or "(no case list)\n").rstrip() + "\n")
-            self.guard_head()
-            if self.git_ready() and self.has_changes():
-                self.warn("cases changed project files; they were put back")
-                self.restore_candidate("base")
+            self.absorb_operator_edits("cases")
             self.mark("cases", written=text is not None)
         if not self.stage("paths"):
             self.set_phase("paths", 1)
@@ -2281,11 +2265,12 @@ class Orchestrator:
                     continue
                 with (self.run_dir / "round-01" / f"path-{check.name}-base.log").open("wb") as out:
                     exit_code, _ = self.run_process([str(check)], out, self.check_seconds())
-                if exit_code == 0:
+                if exit_code == 0 or exit_code in CANNOT_RUN_EXITS:
                     rejected = paths_dir / "rejected"
                     rejected.mkdir(exist_ok=True)
                     os.replace(check, rejected / check.name)
-                    self.warn(f"path check {check.name} passes on the tree as found: set aside")
+                    why = "passes on the tree as found" if exit_code == 0 else f"cannot run here (exit {exit_code})"
+                    self.warn(f"path check {check.name} {why}: set aside")
                     continue
                 kept.append(check.name)
             log(f"[team-solve] path checks: {', '.join(kept) or 'none'}")
@@ -2332,7 +2317,7 @@ class Orchestrator:
         patch_bytes = 0
         changed = True
         if snapshot is not None and base is not None:
-            changed = snapshot.tree != base.tree
+            changed = bool(self.git.changes(base.tree, snapshot.tree))
             patch_bytes = len(self.git.diff(base.tree, snapshot.tree, binary=True).encode())
         has_check = os.access(check, os.X_OK)
         self.mark(name, changed=changed, check=has_check, patch_bytes=patch_bytes)
@@ -2388,6 +2373,9 @@ class Orchestrator:
                 self.save()
             if cache[base_key] == 0:
                 matrix.append(f"{label}: passes on the tree as found: proves nothing")
+                continue
+            if cache[base_key] in CANNOT_RUN_EXITS:
+                matrix.append(f"{label}: cannot run here (exit {cache[base_key]}): proves nothing")
                 continue
             outcomes: list[bool] = []
             for letter in letters:
@@ -2521,7 +2509,7 @@ class Orchestrator:
                 self.save()
                 return profile
             reason = "router returned an invalid profile"
-        except TeamStopped:
+        except (TeamStopped, ProviderRefused):
             raise
         except TeamSolveError as exc:
             if self.budget_problem():
@@ -2651,6 +2639,7 @@ class Orchestrator:
         verdict = parse_verdict(text)
         wrong = bool(re.search(r"(?mi)^\s*reproduction:\s*wrong\s*$", text))
         if wrong and self.repro_active():
+            self.write_repro()
             os.replace(self.repro_path, self.run_dir / "repro.rejected")
             repro = self.state.setdefault("repro", {})
             repro.update(active=False, rejected=True, reason="the judge ruled it misreads the Prompt")
@@ -2711,11 +2700,7 @@ class Orchestrator:
             return int(done.get("round") or round_no)
         if not self.state.get("fanout") or not self.git_ready():
             return round_no
-        review_failed = (self.state.get("last_review") or {}).get("rule") == "FAIL"
-        final = self.final_evaluate(round_no)
-        kept = str(self.state.get("keep") or "").startswith("kept:")
-        check_failed = kept and final.get("passed") is False
-        why = "review" if review_failed else "check" if check_failed else ""
+        why = self.step("fallback:why", lambda: self.fallback_reason(round_no))
         ranking = list((self.stage("pick") or {}).get("ranking") or [])
         if not why or len(ranking) < 2:
             self.mark("fallback", fired=False, why=why or "nothing failed", round=round_no)
@@ -2723,7 +2708,7 @@ class Orchestrator:
         candidate = ranking[1]
         fallback_round = round_no + 2
         self.set_phase("fallback", fallback_round)
-        self.save_candidate("pre-fallback")
+        self.step("fallback:save", lambda: bool(self.save_candidate("pre-fallback")))
         self.restore_candidate(f"attempt-{candidate}")
         self.state.pop("final_check", None)
         result = self.final_evaluate(fallback_round)
@@ -2743,6 +2728,12 @@ class Orchestrator:
         self.mark("fallback", fired=True, why=why, attempt=candidate, kept=False, round=round_no)
         return round_no
 
+    def fallback_reason(self, round_no: int) -> str:
+        if (self.state.get("last_review") or {}).get("rule") == "FAIL":
+            return "review"
+        kept = str(self.state.get("keep") or "").startswith("kept:")
+        return "check" if kept and self.final_evaluate(round_no).get("passed") is False else ""
+
     def direct_path(self) -> int:
         """The picked attempt passed: review it, repair on a FAIL, keep only what proves better.
 
@@ -2752,40 +2743,56 @@ class Orchestrator:
         against the attempt. Otherwise the attempt goes back and the repair is
         saved aside.
         """
+        if self.step("direct:accept", self.accept_direct):
+            return 1
+        self.step("direct:fix", self.fix_direct)
+        fixed = self.step("direct:recheck", self.recheck_fix)
+        verdict = self.step("direct:judge-fix", lambda: self.judge(2))
+        self.keep_better(fixed, verdict)
+        return 2
+
+    def accept_direct(self) -> bool:
+        """Whether the direct attempt stands as it is."""
         round_dir = self.run_dir / "round-01"
-        test0 = self.stage("test-0") or {}
+        check_passed = (self.stage("test-0") or {}).get("check_passed")
         result = self.state.get("last_check") or {}
         verdict = self.review(1, round_dir / "direct-check.log", round_dir / "direct-scope.txt", result)
-        reviewed = "PASS" if verdict == "PASS" or (verdict is None and test0.get("check_passed") is True) else "FAIL"
         self.state["direct_review"] = verdict
-        undecided = test0.get("check_passed") is None
-        if reviewed == "PASS":
-            if not undecided:
-                self.write_keep("kept: the direct attempt, untouched (the review passed it)")
-                return 1
-            # Nothing ran that could decide: the judge's word is the check.
-            judged = self.judge(1)
-            self.state["direct_judge"] = judged
-            if judged != "FAIL":
-                self.write_keep(f"kept: the direct attempt, untouched (the review passed it, judge {judged or 'none'})")
-                return 1
+        if verdict != "PASS" and not (verdict is None and check_passed is True):
+            return False
+        if check_passed is not None:
+            self.write_keep("kept: the direct attempt, untouched (the review passed it)")
+            return True
+        # Nothing ran that could decide: the judge's word is the check.
+        judged = self.judge(1)
+        self.state["direct_judge"] = judged
+        if judged == "FAIL":
             log("[team-solve] the judge failed the direct attempt; one repair follows")
+            return False
+        self.write_keep(f"kept: the direct attempt, untouched (the review passed it, judge {judged or 'none'})")
+        return True
+
+    def fix_direct(self) -> None:
         self.set_phase("fix", 2)
         (self.run_dir / "round-02").mkdir(parents=True, exist_ok=True)
         self.try_role(2, "fix")
         self.guard_head()
+
+    def recheck_fix(self) -> dict[str, Any]:
         fixed = self.recheck(2)
         self.capture_diff(self.run_dir / "round-02" / "diff.txt")
-        verdict = self.judge(2)
-        if fixed["passed"] is False:
-            # A judge PASS cannot carry a failing check.
-            verdict = verdict if verdict == "FAIL" else None
+        self.save_candidate("fix")
+        return fixed
+
+    def keep_better(self, fixed: dict[str, Any], verdict: str | None) -> None:
+        if fixed["passed"] is False and verdict != "FAIL":
+            verdict = None  # A judge PASS cannot carry a failing check.
         proven = proven_by(fixed["passed"], verdict)
         repro_ok = self.repro_active() and fixed.get("repro_exit") == 0
         # Where no command decides, the judge is what tells the two apart: it
         # passed the repair, and the review or the judge failed the attempt.
+        undecided = (self.stage("test-0") or {}).get("check_passed") is None
         judged_apart = undecided and fixed["passed"] is None and verdict == "PASS"
-        self.save_candidate("fix")
         if proven and (repro_ok or judged_apart):
             self.write_keep(
                 "kept: the repair ("
@@ -2793,127 +2800,141 @@ class Orchestrator:
                 + f", judge {verdict or 'none'}; the direct attempt passed test-0, "
                 + ("the judge failed it)" if self.state.get("direct_judge") == "FAIL" else "the review failed it)")
             )
-        else:
-            self.restore_candidate("direct")
-            why = f"check {'passes' if fixed['passed'] else 'fails'}, judge {verdict or 'none'}"
-            if proven:
-                why += ", and no reproduction to tell them apart"
-            self.write_keep(
-                "put back: the direct attempt, which passed test-0 (the repair after the review did "
-                f"not prove better: {why}; it is saved at {self.snapshot_ref('fix')})"
-            )
-        return 2
+            return
+        self.restore_candidate("direct")
+        why = f"check {'passes' if fixed['passed'] else 'fails'}, judge {verdict or 'none'}"
+        if proven:
+            why += ", and no reproduction to tell them apart"
+        self.write_keep(
+            "put back: the direct attempt, which passed test-0 (the repair after the review did "
+            f"not prove better: {why}; it is saved at {self.snapshot_ref('fix')})"
+        )
+
+    def round_limit(self) -> int:
+        return int(self.state.get("round_limit") or self.state["max_rounds"])
 
     def team_path(self) -> int:
+        self.step("ideate", self.ideate)
+        self.step("diverge", self.diverge)
+        round_no = int(self.state.get("team_round") or 1)
+        while not self.team_round(round_no) and round_no < self.round_limit():
+            round_no += 1
+            self.state["team_round"] = round_no
+            self.save()
+        self.keep_team(round_no)
+        return round_no
+
+    def ideate(self) -> None:
         self.set_phase("ideate", 1)
         self.write_context(1, "ideate-a")
         self.try_parallel(1, ("ideate-a", "ideate-b"))
-        if (
-            self.state.get("fanout")
-            and (self.stage("pick") or {}).get("picked")
-            and len((self.stage("pick") or {}).get("ranking") or []) > 1
-        ):
-            self.set_phase("diverge", 1)
-            self.write_context(1, "diverge")
-            self.try_role(1, "diverge")
 
-        rounds = int(self.state["max_rounds"])
-        round_no = 1
-        while round_no <= rounds:
-            self.require_budget()
-            tasks = reconcile_tasks(
-                self.load_tasks(),
-                self.load_tasks(),
-                self.state.get("next_task") or "",
+    def diverge(self) -> None:
+        pick = self.stage("pick") or {}
+        if not self.state.get("fanout") or not pick.get("picked") or len(pick.get("ranking") or []) < 2:
+            return
+        self.set_phase("diverge", 1)
+        self.write_context(1, "diverge")
+        self.try_role(1, "diverge")
+
+    def team_round(self, round_no: int) -> bool:
+        """One round, each part a step; True when the team's work is finished."""
+        self.require_budget()
+        prefix = f"round-{round_no:02d}"
+        round_dir = self.run_dir / prefix
+        self.step(f"{prefix}:work", lambda: self.work(round_no))
+        check = self.step(f"{prefix}:check", lambda: self.check_round(round_no))
+        self.step(f"{prefix}:triage", lambda: self.triage(round_no))
+        reviewed = self.step(
+            f"{prefix}:review",
+            lambda: self.review(round_no, round_dir / "check.log", round_dir / "scope.txt", check),
+        )
+        passed = check["passed"] is True
+        if check["passed"] is None and reviewed == "PASS" and self.has_changes():
+            # Nothing ran that could decide: a round the review passes goes
+            # to the judge, and a judged PASS is a proven state the keep
+            # net can put back if a later round breaks it.
+            passed = self.step(f"{prefix}:judge", lambda: self.judge_round(round_no))
+        return self.step(f"{prefix}:manage", lambda: self.manage(round_no, check["passed"], passed))
+
+    def work(self, round_no: int) -> None:
+        tasks = reconcile_tasks(self.load_tasks(), self.load_tasks(), self.state.get("next_task") or "")
+        self.save_tasks(tasks)
+        atomic_json(self.run_dir / f"round-{round_no:02d}" / "tasks-before.json", tasks)
+        role = "solve" if round_no == 1 else "repair"
+        self.set_phase(role, round_no)
+        self.try_role(round_no, role)
+        self.guard_head()
+
+    def check_round(self, round_no: int) -> dict[str, Any]:
+        self.set_phase("verify", round_no)
+        check = self.recheck(round_no)
+        if check["passed"] is True:
+            self.save_proven(f"round-{round_no:02d}")
+        self.capture_diff(self.run_dir / f"round-{round_no:02d}" / "diff.txt")
+        return check
+
+    def judge_round(self, round_no: int) -> bool:
+        if self.judge(round_no) != "PASS":
+            return False
+        self.save_proven(f"round-{round_no:02d}")
+        return True
+
+    def triage(self, round_no: int) -> None:
+        self.set_phase("triage", round_no)
+        self.try_role(round_no, "triage")
+
+    def save_proven(self, name: str) -> None:
+        self.save_candidate(name)
+        proven = self.state.setdefault("proven", [])
+        if name not in proven:
+            proven.append(name)
+        self.save()
+
+    def manage(self, round_no: int, check_passed: bool | None, passed: bool) -> bool:
+        """The manager's task list and next task; True when no round should follow."""
+        self.set_phase("manage", round_no)
+        self.state.pop("next_task", None)
+        manager = self.try_role(round_no, "manager")
+        if manager is None:
+            manager = "STATUS: CONTINUE\n"
+        done = field_value(manager, "STATUS").upper() == "DONE"
+        next_task = field_value(manager, "NEXT_TASK")
+        previous_tasks = self.load_tasks()
+        curated = parse_task_items(manager)
+        tasks = reconcile_tasks(previous_tasks, curated, next_task)
+        if not next_task:
+            pending = [task for task in tasks if task.get("status") != "done"]
+            if pending:
+                next_task = str(pending[0].get("description") or "")
+        self.save_tasks(reconcile_tasks(previous_tasks, curated, next_task))
+        if next_task:
+            self.state["next_task"] = next_task
+        improving = bool(self.state.get("improve"))
+        last = round_no >= self.round_limit()
+        if done and ((passed and (not improving or last)) or check_passed is None):
+            return True
+        if done and not passed:
+            log("[team-solve] manager said DONE while the check failed; continuing")
+        if done and passed and improving:
+            log("[team-solve] continuing improvement after a passing check")
+        if last or next_task:
+            return False
+        if not passed:
+            next_task = (
+                "Fix the failing verification command at its root cause, "
+                "or switch to a different approach from the proposals."
+                if check_passed is False
+                else "Address the required next action in the review."
             )
-            self.save_tasks(tasks)
-            round_dir = self.run_dir / f"round-{round_no:02d}"
-            atomic_json(round_dir / "tasks-before.json", tasks)
-            if round_no == 1:
-                self.set_phase("solve", round_no)
-                self.try_role(round_no, "solve")
-            else:
-                self.set_phase("repair", round_no)
-                self.try_role(round_no, "repair")
-            self.guard_head()
-
-            self.set_phase("verify", round_no)
-            check = self.recheck(round_no)
-            passed = check["passed"] is True
-            if passed:
-                self.save_candidate(f"round-{round_no:02d}")
-                proven = self.state.setdefault("proven", [])
-                if f"round-{round_no:02d}" not in proven:
-                    proven.append(f"round-{round_no:02d}")
-                self.save()
-
-            self.capture_diff(round_dir / "diff.txt")
-            self.set_phase("triage", round_no)
-            self.try_role(round_no, "triage")
-            reviewed = self.review(round_no, round_dir / "check.log", round_dir / "scope.txt", check)
-            if check["passed"] is None and reviewed == "PASS" and self.has_changes():
-                # Nothing ran that could decide: a round the review passes goes
-                # to the judge, and a judged PASS is a proven state the keep
-                # net can put back if a later round breaks it.
-                if self.judge(round_no) == "PASS":
-                    passed = True
-                    self.save_candidate(f"round-{round_no:02d}")
-                    proven = self.state.setdefault("proven", [])
-                    if f"round-{round_no:02d}" not in proven:
-                        proven.append(f"round-{round_no:02d}")
-                    self.save()
-            self.set_phase("manage", round_no)
-            self.state.pop("next_task", None)
-            manager = self.try_role(round_no, "manager")
-            if manager is None:
-                manager = "STATUS: CONTINUE\n"
-            status = field_value(manager, "STATUS").upper()
-            next_task = field_value(manager, "NEXT_TASK")
-            previous_tasks = self.load_tasks()
-            curated = parse_task_items(manager)
-            tasks = reconcile_tasks(previous_tasks, curated, next_task)
-            if not next_task:
-                pending = [task for task in tasks if task.get("status") != "done"]
-                if pending:
-                    next_task = str(pending[0].get("description") or "")
-            tasks = reconcile_tasks(previous_tasks, curated, next_task)
-            self.save_tasks(tasks)
-            if next_task:
-                self.state["next_task"] = next_task
-            improving = bool(self.state.get("improve"))
-            if passed and status == "DONE" and (not improving or round_no >= rounds):
-                break
-            if check["passed"] is None and status == "DONE":
-                break
-            if not passed and status == "DONE":
-                log("[team-solve] manager said DONE while the check failed; continuing")
-            if improving and passed and status == "DONE":
-                log("[team-solve] continuing improvement after a passing check")
-            if round_no >= rounds:
-                break
-            if not passed and not next_task:
-                next_task = (
-                    "Fix the failing verification command at its root cause, "
-                    "or switch to a different approach from the proposals."
-                    if check["passed"] is False
-                    else "Address the required next action in the review."
-                )
-                self.state["next_task"] = next_task
-                self.save_tasks(
-                    reconcile_tasks(
-                        self.load_tasks(),
-                        self.load_tasks(),
-                        next_task,
-                    )
-                )
-            if self.state.get("improve") and not next_task:
-                self.state["next_task"] = (
-                    "Address the highest-value item in review.md without weakening "
-                    "the verification command or its tests."
-                )
-            round_no += 1
-        self.keep_team(round_no)
-        return round_no
+            self.state["next_task"] = next_task
+            self.save_tasks(reconcile_tasks(self.load_tasks(), self.load_tasks(), next_task))
+        elif improving:
+            self.state["next_task"] = (
+                "Address the highest-value item in review.md without weakening "
+                "the verification command or its tests."
+            )
+        return False
 
     def keep_team(self, round_no: int) -> None:
         """Never end worse than a state the check already proved.
@@ -2962,6 +2983,26 @@ class Orchestrator:
             f"{'passes' if restored['passed'] else 'fails'}, judge {second or 'none'}"
         )
 
+    def keep_proven(self) -> None:
+        """The run ends mid-round: leave the latest state the check passed, not the half-done work."""
+        snapshots = self.state.get("snapshots") or {}
+        test0 = self.stage("test-0") or {}
+        proven = list(self.state.get("proven") or [])
+        if test0.get("passed") and test0.get("check_passed") is True:
+            proven.insert(0, "direct")
+        if self.stage("path"):
+            # keep has decided; only a fallback under way has replaced its choice.
+            proven = ["pre-fallback"] if self.stage("fallback:save") and not self.stage("fallback") else []
+        if not proven or not self.git_ready() or snapshots[proven[-1]]["tree"] == self.git.tree_now():
+            return
+        self.save_candidate("team-final")
+        self.restore_candidate(proven[-1])
+        self.state["unfinished"] = self.git.tree_now()
+        self.write_keep(
+            f"put back: {proven[-1]}, which was kept or had passed the check (the run ended mid-round; "
+            f"the unfinished work is saved at {self.snapshot_ref('team-final')})"
+        )
+
     def final_evaluate(self, round_no: int) -> dict[str, Any]:
         """The authoritative final check, reused when keep already ran it on this tree.
 
@@ -3002,6 +3043,42 @@ class Orchestrator:
         write_result(self.run_dir, self.workspace, self.state)
         report_finished(self)
 
+    def run_path(self, test0: dict[str, Any]) -> int:
+        if self.state.pop("unfinished", None) == (self.git.tree_now() if self.git_ready() else ""):
+            # The budget ended mid-round and keep_proven() set the round's work aside.
+            self.restore_candidate("team-final")
+        done = self.stage("path")
+        if done:
+            last_round = int(done["round"])
+        else:
+            direct = bool(test0.get("passed")) and not self.state.get("improve")
+            self.state["path"] = path = "direct" if direct else "team"
+            self.save()
+            last_round = self.direct_path() if direct else self.team_path()
+            self.mark("path", path=path, round=last_round)
+        return self.fallback(last_round)
+
+    def reopen(self) -> None:
+        """A finished run that did not hold goes on with new rounds, not only a new audit."""
+        stages = self.state.get("stages") or {}
+        if "path" not in stages:
+            return
+        last = int((stages.get("fallback") or stages["path"]).get("round") or 1)
+        finished_tree = (self.state.get("final_check") or {}).get("tree")
+        for name in [name for name in stages if name == "path" or name.startswith("fallback")]:
+            stages.pop(name)
+        for key in ("final_check", "judge", "keep"):
+            self.state.pop(key, None)
+        stages["test-0"] = {**(stages.get("test-0") or {}), "passed": False, "reason": "the run was reopened"}
+        self.state["team_round"] = last + 1
+        self.state["round_limit"] = last + int(self.state["max_rounds"])
+        if self.git_ready() and finished_tree != self.git.tree_now():
+            # The operator worked on since: an old candidate would revert that.
+            self.state["proven"] = []
+            stages["pick"] = {**(stages.get("pick") or {}), "ranking": []}
+            self.rebase()
+        self.save()
+
     def execute(self) -> int:
         if EARLY_STOP_REQUESTED:
             raise TeamStopped("stopped by operator")
@@ -3013,12 +3090,13 @@ class Orchestrator:
             return 0 if self.state.get("status") == "solved" else 1
 
         self.stage_base()
+        self.adopt_head()
         if "check_source" not in self.state:
             # A run saved before prompt-only runs had the operator's check.
             self.state["check_source"] = "operator" if self.state.get("check") else ""
             self.state["check_kind"] = "command" if self.state.get("check") else ""
             self.save()
-        baseline_path = self.run_dir / "round-00" / "baseline-check.log"
+        baseline_path = self.run_dir / BASELINE_LOG
         baseline = self.state.get("baseline_check")
         if not baseline and self.state.get("check_source") == "operator":
             baseline = self.run_check(baseline_path)
@@ -3056,27 +3134,26 @@ class Orchestrator:
         # The path and its keep decision are one stage: replaying them on
         # resume would recheck a tree keep already restored and overwrite the
         # snapshots it saved aside.
-        done = self.stage("path")
-        if done:
-            last_round = int(done["round"])
-        elif test0.get("passed") and not self.state.get("improve"):
-            self.state["path"] = "direct"
-            self.save()
-            last_round = self.direct_path()
-            self.mark("path", path="direct", round=last_round)
-        else:
-            self.state["path"] = "team"
-            self.save()
-            last_round = self.team_path()
-            self.mark("path", path="team", round=last_round)
-        last_round = self.fallback(last_round)
+        try:
+            last_round = self.run_path(test0)
+        except TeamStopped:
+            self.guard_head()
+            raise
+        except TeamSolveError as exc:
+            if self.budget_problem() or isinstance(exc, ProviderRefused):
+                self.guard_head()
+                self.keep_proven()
+            raise
 
         self.set_phase("final-check", last_round)
         self.capture_diff(self.run_dir / "final-diff.txt")
         final_check = self.final_evaluate(last_round)
 
         self.set_phase("audit", last_round)
-        self.try_role(last_round, "audit")
+        try:
+            self.try_role(last_round, "audit")
+        except ProviderRefused as exc:
+            self.warn(f"no audit: {exc}")
 
         survivors = stop_tracked_processes(self.state)
         if survivors:
@@ -3237,7 +3314,7 @@ class Orchestrator:
                 "# The operator's verification command\n\n"
                 f"`{self.state['check']}`\n\nOn the tree as found it exited {baseline.get('exit', '?')}; "
                 "the tail of what it printed:\n\n```\n"
-                + tail(self.run_dir / "round-00" / "baseline-check.log", 80)
+                + tail(self.run_dir / BASELINE_LOG, 80)
                 + "\n```\n"
             ]
         else:
@@ -3418,6 +3495,28 @@ def parse_pi_events(path: Path) -> dict[str, Any]:
     }
 
 
+def role_failure(role: str, code: int, parsed: dict[str, Any], err_path: Path) -> str:
+    """Why a finished pi process is no answer, or "". A cut-off worker is one: it gets summarized."""
+    if code != 0:
+        return f"pi exited {code}: {tail(err_path, 8)}"
+    if parsed["aborted"]:
+        return "pi reported an aborted run"
+    if parsed["error"]:
+        return parsed["error"]
+    if not parsed["settled"]:
+        return "pi stream ended without agent_settled"
+    if parsed["last_stop"] == "length" and role in CUTOFF_SUMMARIZABLE_ROLES:
+        return ""
+    if parsed["last_stop"] != "stop":
+        return (
+            f"assistant did not finish cleanly (stopReason={parsed['last_stop'] or 'missing'}): "
+            f"{parsed['last_error'] or 'no detail'}"
+        )
+    if role in REQUIRED_OUTPUT_ROLES and not parsed["text"].strip():
+        return "role returned no text"
+    return ""
+
+
 def heuristic_profile(task: str, check: str) -> str:
     text = f"{task}\n{check}".lower()
     if re.search(r"\b(research|investigat|survey|compare|analysis|literature)\w*", text):
@@ -3554,8 +3653,8 @@ def task_lines(tasks: list[dict[str, Any]], maximum: int = 20) -> str:
 
 
 def field_value(text: str, name: str) -> str:
-    match = re.search(rf"(?m)^\s*{re.escape(name)}\s*:\s*(.+?)\s*$", text)
-    return match.group(1).strip() if match else ""
+    match = re.search(rf"(?m)^[ \t]*\**{re.escape(name)}\**[ \t]*:[ \t]*(.*)$", text)
+    return re.sub(r"^\*\*\s*|\s*\*\*$", "", match.group(1).strip()) if match else ""
 
 
 def markdown_sections(text: str) -> dict[str, str]:
@@ -3874,6 +3973,7 @@ def initial_config(args: argparse.Namespace, workspace: Path) -> dict[str, Any]:
         "check_timeout_sec": check_timeout,
         "role_retries": role_retries,
         "multi_day": multi_day,
+        "multi_day_requested": multi_day,
         "improve": bool(args.improve),
         "created_at": utc_now(),
         "started_epoch": time.time(),
@@ -3893,7 +3993,6 @@ def config_matches(state: dict[str, Any], config: dict[str, Any]) -> bool:
         "profile",
         "max_rounds",
         "improve",
-        "multi_day",
         "attempts",
         "fanout",
         "baseline_failures",
@@ -3905,6 +4004,7 @@ def config_matches(state: dict[str, Any], config: dict[str, Any]) -> bool:
         all(state.get(key) == config.get(key) for key in keys)
         and (operator or None) == (config.get("check") or None)
         and (state.get("until") or None) == (config.get("until") or None)
+        and state.get("multi_day_requested", state.get("multi_day")) == config.get("multi_day")
     )
 
 
@@ -4018,6 +4118,9 @@ def cmd_run(args: argparse.Namespace) -> int:
         raise TeamSolveError(problem)
     config = initial_config(args, workspace)
     if getattr(args, "preflight", False):
+        problem = lock_problem(workspace)
+        if problem:
+            raise TeamSolveError(problem)
         # The pi extension runs this synchronously before it detaches a run, so
         # a refusal reaches the session instead of only launcher.log.
         print(f"preflight ok: {workspace}")
@@ -4043,6 +4146,19 @@ def cmd_run(args: argparse.Namespace) -> int:
         return orchestrator.execute()
 
 
+def resume_problem(state: dict[str, Any]) -> str | None:
+    active = active_problem(state)
+    if active:
+        return active
+    if int(state.get("version") or 1) < STATE_VERSION and state.get("status") != "solved":
+        return (
+            f"run {state.get('run_id')} was made by an older team-solve (state version "
+            f"{state.get('version') or 1}) and has no snapshot of the tree as found; "
+            "start a new run with /team-solve run ... --fresh"
+        )
+    return None
+
+
 def cmd_resume(args: argparse.Namespace) -> int:
     workspace = Path(args.dir).expanduser().resolve()
     if not workspace.is_dir():
@@ -4050,22 +4166,24 @@ def cmd_resume(args: argparse.Namespace) -> int:
     problem = backend_problem()
     if problem:
         raise TeamSolveError(problem)
-    if not current_path(workspace).exists():
+    existing = load_current(workspace)
+    if not existing:
         raise TeamSolveError(f"no previous team-solve run in {workspace}")
+    if args.preflight:
+        problem = lock_problem(workspace) or resume_problem(existing[1])
+        if problem:
+            raise TeamSolveError(problem)
+        print(f"preflight ok: {workspace}")
+        return 0
     with claim_run_lock(workspace):
         existing = load_current(workspace)
         if not existing:
             raise TeamSolveError(f"no previous team-solve run in {workspace}")
         run_dir, state = existing
-        active = active_problem(state)
-        if active:
-            raise TeamSolveError(active)
-        if int(state.get("version") or 1) < STATE_VERSION and state.get("status") != "solved":
-            raise TeamSolveError(
-                f"run {state.get('run_id')} was made by an older team-solve (state version "
-                f"{state.get('version') or 1}) and has no snapshot of the tree as found; "
-                "start a new run with /team-solve run ... --fresh"
-            )
+        problem = resume_problem(state)
+        if problem:
+            raise TeamSolveError(problem)
+        reopen = bool(state.get("finished")) and state.get("status") == "failed"
         if state.get("finished") and state.get("status") == "solved" and not state.get("check"):
             # Judged, not checked: no command to rerun, and re-judging is a new run.
             print_status(workspace, state)
@@ -4078,10 +4196,15 @@ def cmd_resume(args: argparse.Namespace) -> int:
                 activate=False,
                 enforce_budget=False,
             )
+            checker.install_signals()
+            # stop finds the recheck through the saved pid.
+            state.update(pid=os.getpid(), pid_start_ticks=proc_start_ticks(os.getpid()),
+                         owns_process_group=os.getpgrp() == os.getpid())
+            checker.save()
             rechecked = checker.evaluate(run_dir / "resume-check.log", record=False)
             state["last_check"] = rechecked
-            state["final_check"] = rechecked
             if rechecked["passed"] is True:
+                state["final_check"] = {**rechecked, "tree": (state.get("final_check") or {}).get("tree")}
                 state["summary"] = "verification command still passes after resume recheck"
                 state["finished_at"] = utc_now()
                 checker.save()
@@ -4092,6 +4215,7 @@ def cmd_resume(args: argparse.Namespace) -> int:
             state["finished"] = False
             state["finished_at"] = utc_now()
             state["summary"] = "resume recheck failed; reopening the team run"
+            reopen = True
             state.setdefault("warnings", []).append(
                 f"resume recheck exited {rechecked['exit']}; prior solved state was reopened"
             )
@@ -4118,6 +4242,8 @@ def cmd_resume(args: argparse.Namespace) -> int:
             if result_path.exists():
                 result_path.unlink()
             orchestrator = Orchestrator(workspace, run_dir, state)
+        if reopen:
+            orchestrator.reopen()
         return orchestrator.execute()
 
 
@@ -4126,7 +4252,8 @@ def print_status(workspace: Path, state: dict[str, Any]) -> None:
     live = pid_alive(pid, state.get("pid_start_ticks"))
     print(f"run       {state.get('run_id')}")
     print(f"status    {state.get('status')}" + (" (process alive)" if live else ""))
-    print(f"phase     {state.get('phase')}  round {state.get('current_round', 0)}/{state.get('max_rounds')}")
+    limit = state.get("round_limit") or state.get("max_rounds")
+    print(f"phase     {state.get('phase')}  round {state.get('current_round', 0)}/{limit}")
     profile = state.get("resolved_profile") or state.get("profile")
     print(f"profile   {profile}  {state.get('route_reason', '')}".rstrip())
     print(f"horizon   {'multi-day' if state.get('multi_day') else 'session'}")
@@ -4208,26 +4335,26 @@ def role_log_path(run_dir: Path, record: dict[str, Any], key: str) -> Path:
 
 def latest_role_record(
     state: dict[str, Any],
-    role: str,
+    *roles: str,
 ) -> tuple[str, dict[str, Any]] | None:
-    records = [
-        (key, value)
-        for key, value in (state.get("roles") or {}).items()
-        if value.get("role") == role
-    ]
-    return max(records, key=role_record_sort_key) if records else None
+    """The newest record of one of `roles`, a running one first."""
+    records = [(key, value) for key, value in (state.get("roles") or {}).items() if value.get("role") in roles]
+    running = [item for item in records if item[1].get("status") == "running"]
+    return max(running or records, key=role_record_sort_key, default=None)
 
 
-def latest_running_role(
-    state: dict[str, Any],
-    roles: set[str],
-) -> tuple[str, dict[str, Any]] | None:
-    records = [
-        (key, value)
-        for key, value in (state.get("roles") or {}).items()
-        if value.get("role") in roles and value.get("status") == "running"
-    ]
-    return max(records, key=role_record_sort_key) if records else None
+def named_log(run_dir: Path, state: dict[str, Any], name: str) -> Path | None:
+    """The log a phase or --role name stands for (PHASE_ROLES); None when there is none yet."""
+    if name in LAST_CHECK_PHASES:
+        last = (state.get("last_check") or {}).get("log")
+        return run_dir / str(last) if last else None
+    if name in PHASE_FILES:
+        return run_dir / PHASE_FILES[name]
+    selected = latest_role_record(state, *PHASE_ROLES.get(name, (name,)))
+    if selected:
+        return role_log_path(run_dir, selected[1], selected[0])
+    # Before the first role there is only the baseline check.
+    return run_dir / BASELINE_LOG if name in ("preflight", "created") else None
 
 
 def cmd_status(args: argparse.Namespace) -> int:
@@ -4253,76 +4380,10 @@ def cmd_logs(args: argparse.Namespace) -> int:
     if not existing:
         raise TeamSolveError(f"no team-solve run in {workspace}")
     run_dir, state = existing
-    if args.role:
-        mapped_role = "manager" if args.role == "manage" else args.role
-        if mapped_role in ("check", "verify"):
-            round_no = int(state.get("current_round") or 0)
-            path = (
-                run_dir / f"round-{round_no:02d}" / "check.log"
-                if round_no
-                else run_dir / "final-check.log"
-            )
-        elif mapped_role == "final-check":
-            path = run_dir / "final-check.log"
-        elif mapped_role == "baseline":
-            path = run_dir / "round-00" / "baseline-check.log"
-        else:
-            selected = latest_role_record(state, mapped_role)
-            if not selected:
-                raise TeamSolveError(f"no logs for role {args.role!r}")
-            key, record = selected
-            path = role_log_path(run_dir, record, key)
-    else:
-        role = str(state.get("phase") or "")
-        if role in ("check", "verify"):
-            round_no = int(state.get("current_round") or 0)
-            path = (
-                run_dir / f"round-{round_no:02d}" / "check.log"
-                if round_no
-                else run_dir / "final-check.log"
-            )
-        elif role == "final-check":
-            path = run_dir / "final-check.log"
-        elif role in ("preflight", "created"):
-            selected = latest_running_role(state, {"router"})
-            if selected:
-                key, record = selected
-                path = role_log_path(run_dir, record, key)
-            else:
-                path = run_dir / "round-00" / "baseline-check.log"
-        elif role == "ideate":
-            selected = (
-                latest_running_role(state, {"ideate-a", "ideate-b"})
-                or latest_role_record(state, "ideate-b")
-                or latest_role_record(state, "ideate-a")
-            )
-            if selected:
-                key, record = selected
-                path = role_log_path(run_dir, record, key)
-            else:
-                path = run_dir / "launcher.log"
-        elif role == "attempts":
-            records = [
-                (key, value)
-                for key, value in (state.get("roles") or {}).items()
-                if value.get("role") in ATTEMPT_ROLES
-            ]
-            if records:
-                key, record = max(records, key=role_record_sort_key)
-                path = role_log_path(run_dir, record, key)
-            else:
-                path = run_dir / "launcher.log"
-        elif role in ("pick", "test-0", "keep"):
-            last = (state.get("last_check") or {}).get("log")
-            path = run_dir / str(last) if last else run_dir / "launcher.log"
-        else:
-            mapped_role = "manager" if role == "manage" else role
-            selected = latest_role_record(state, mapped_role)
-            if selected:
-                key, record = selected
-                path = role_log_path(run_dir, record, key)
-            else:
-                path = run_dir / "launcher.log"
+    path = named_log(run_dir, state, args.role or str(state.get("phase") or ""))
+    if path is None and args.role:
+        raise TeamSolveError(f"no logs for role {args.role!r}")
+    path = path or state_home(workspace) / "launcher.log"
     print(str(path))
     print(tail(path, args.lines))
     return 0
@@ -4354,6 +4415,7 @@ def cmd_check(args: argparse.Namespace) -> int:
             activate=False,
             enforce_budget=False,
         )
+        orchestrator.install_signals()
         result = orchestrator.run_check(run_dir / "manual-check.log", record=False)
         print(f"exit {result['exit']}")
         print(tail(run_dir / "manual-check.log", args.lines))
@@ -4372,11 +4434,15 @@ def cmd_stop(args: argparse.Namespace) -> int:
     survivors: set[int] = set()
     active_records = dict(state.get("active_processes") or {})
     if was_alive:
-        survivors = stop_process_tree(
-            pid,
-            bool(state.get("owns_process_group")),
-            grace=10,
-        )
+        # The orchestrator alone first. It stops its role or check itself, and a
+        # git command it is in finishes: killed halfway, `git apply` leaves a
+        # half-restored tree.
+        try:
+            os.kill(pid, signal.SIGTERM)
+        except OSError:
+            pass
+        if wait_for_processes({pid}, STOP_WAIT_SEC):
+            survivors = stop_process_tree(pid, bool(state.get("owns_process_group")), grace=5)
 
     survivors |= stop_tracked_processes({"active_processes": active_records})
     if survivors:
@@ -4577,7 +4643,7 @@ COMMAND_HELP = """\
                             before the run counts only the failures the change adds
 
 /team-solve resume [--max-hours H]
-    Continue the current durable run from its completed role markers.
+    Continue the current durable run where it stopped; a failed one gets new rounds.
 
 /team-solve status
     Show phase, round, models, check status, usage, and role outcomes.
@@ -4598,14 +4664,17 @@ Ground truth is the verification command when there is one, run beside a
 reproduction when the task describes a defect. A model cannot mark a failing
 check as done; the independent judge can fail a passing one. With no command,
 the review and a fresh judge must both pass the work, and status says "judged,
-not checked". The run never ends on a tree worse than one already proven.
+not checked". The run never ends on a tree worse than one already proven;
+stop alone leaves the tree as it is.
 Runs continue after leaving pi; use status/resume/stop here.
 """
 
 
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(prog="team-solve", description=__doc__)
-    sub = parser.add_subparsers(dest="cmd", required=True)
+    parser = argparse.ArgumentParser(prog="team-solve", description=__doc__, allow_abbrev=False)
+    sub = parser.add_subparsers(
+        dest="cmd", required=True, parser_class=lambda **kw: argparse.ArgumentParser(allow_abbrev=False, **kw)
+    )
 
     run = sub.add_parser("run", help="start or resume a run")
     run.add_argument("goal", nargs="*", help="task statement; quote it as one argument")
@@ -4615,6 +4684,11 @@ def build_parser() -> argparse.ArgumentParser:
     resume = sub.add_parser("resume", help="resume the current run")
     resume.add_argument("--dir", default=".")
     resume.add_argument("--max-hours", type=float)
+    resume.add_argument(
+        "--preflight",
+        action="store_true",
+        help="check that the run can be resumed, then exit without resuming it",
+    )
     resume.set_defaults(func=cmd_resume)
 
     status = sub.add_parser("status", help="show run status")

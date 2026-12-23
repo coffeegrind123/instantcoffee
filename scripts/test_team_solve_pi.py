@@ -6,6 +6,7 @@ from __future__ import annotations
 import importlib.util
 import json
 import os
+import shutil
 import signal
 import stat
 import subprocess
@@ -13,6 +14,7 @@ import sys
 import tempfile
 import time
 import unittest
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from contextlib import redirect_stderr
 from io import StringIO
 from pathlib import Path
@@ -21,6 +23,11 @@ from unittest.mock import patch
 
 REPO = Path(__file__).resolve().parent.parent
 SCRIPT = REPO / "scripts" / "team-solve" / "team_solve.py"
+# Generous: these bound a hang, and the shards share a machine with other work.
+RUN_TIMEOUT = 120
+WAIT_TIMEOUT = 60
+JOBS_ENV = "TEST_JOBS"
+DEFAULT_JOBS = 6
 PROMPTS = REPO / "scripts" / "team-solve" / "prompts.py"
 HARNESS = REPO / "scripts" / "team-solve" / "harness.py"
 
@@ -46,7 +53,13 @@ record = {
 }
 workspace = pathlib.Path.cwd()
 if role in ("ideate-a", "ideate-b"):
-    time.sleep(0.2)
+    # Each waits for its sibling, so that parallel ideators overlap on a loaded machine too.
+    meeting = pathlib.Path(os.environ["TEAM_SOLVE_TEST_FAKE_PI_LOG"] + "." + role)
+    meeting.touch()
+    sibling = meeting.with_name(meeting.name[:-1] + ("b" if role.endswith("a") else "a"))
+    deadline = time.time() + 5
+    while not sibling.exists() and time.time() < deadline:
+        time.sleep(0.02)
 sleep_roles = {
     item.strip()
     for item in os.environ.get("TEAM_SOLVE_TEST_SLEEP_ROLES", "").split(",")
@@ -244,8 +257,8 @@ class TeamSolvePi(unittest.TestCase):
             "ANTHROPIC_API_KEY": "test-key-not-real",
             "TEAM_SOLVE_PI_BIN": str(self.fake_pi),
             "TEAM_SOLVE_TEST_FAKE_PI_LOG": str(self.record),
-            "TEAM_SOLVE_ROLE_TIMEOUT": "10s",
-            "TEAM_SOLVE_CHECK_TIMEOUT": "5s",
+            "TEAM_SOLVE_ROLE_TIMEOUT": "60s",
+            "TEAM_SOLVE_CHECK_TIMEOUT": "30s",
             "TEAM_SOLVE_MAX_HOURS": "1",
             "TEAM_SOLVE_DEFAULT_PROFILE": "auto",
             "TEAM_SOLVE_TEST_FIX": "1",
@@ -274,7 +287,7 @@ class TeamSolvePi(unittest.TestCase):
             env=self.env,
             capture_output=True,
             text=True,
-            timeout=30,
+            timeout=RUN_TIMEOUT,
         )
 
     def start_team(self, *args: str) -> subprocess.Popen[str]:
@@ -288,7 +301,7 @@ class TeamSolvePi(unittest.TestCase):
             start_new_session=True,
         )
 
-    def wait_for(self, predicate, timeout: float = 15) -> None:
+    def wait_for(self, predicate, timeout: float = WAIT_TIMEOUT) -> None:
         deadline = time.time() + timeout
         while time.time() < deadline:
             if predicate():
@@ -505,7 +518,7 @@ class TeamSolvePi(unittest.TestCase):
                 env=self.env,
                 capture_output=True,
                 text=True,
-                timeout=10,
+                timeout=RUN_TIMEOUT,
             )
             self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
             self.assertIn("workspace is not a directory", result.stderr)
@@ -572,7 +585,7 @@ class TeamSolvePi(unittest.TestCase):
         finally:
             if run_process.poll() is None:
                 os.killpg(run_process.pid, signal.SIGKILL)
-        stdout, stderr = run_process.communicate(timeout=20)
+        stdout, stderr = run_process.communicate(timeout=RUN_TIMEOUT)
         self.assertIn(run_process.returncode, (0, 130, -signal.SIGTERM, -signal.SIGKILL), stdout + stderr)
 
         pids = [
@@ -643,7 +656,7 @@ class TeamSolvePi(unittest.TestCase):
 
             self.wait_for(inventory_complete)
             os.kill(run_process.pid, signal.SIGKILL)
-            run_process.communicate(timeout=10)
+            run_process.communicate(timeout=RUN_TIMEOUT)
 
             resume = self.run_team("resume")
             self.assertEqual(resume.returncode, 2, resume.stdout + resume.stderr)
@@ -659,7 +672,7 @@ class TeamSolvePi(unittest.TestCase):
         finally:
             if run_process.poll() is None:
                 os.kill(run_process.pid, signal.SIGKILL)
-                run_process.communicate(timeout=10)
+                run_process.communicate(timeout=RUN_TIMEOUT)
 
     def test_a_failed_ideator_is_one_failed_attempt_not_the_end_of_the_run(self) -> None:
         self.env["TEAM_SOLVE_TEST_FAIL_ROLE"] = "ideate-a"
@@ -1252,6 +1265,348 @@ class TeamSolvePi(unittest.TestCase):
         self.assertEqual(resumed.returncode, 2, resumed.stdout + resumed.stderr)
         self.assertIn("older team-solve", resumed.stderr)
 
+    # ── what a run must never do to the operator's work ──────────────────
+
+    CHECK = ("--check", "test -f fixed.txt", "--profile", "coding")
+    ROLE_COMMIT = "git -c user.name=r -c user.email=r@x commit -qm role"
+
+    def seed(self, **files: str) -> str:
+        (self.workspace / "base.txt").write_text("base\n")
+        for name, text in files.items():
+            (self.workspace / name).write_text(text)
+        return self.commit_all()
+
+    def team_refs_holding(self, text: str, path: str = "base.txt") -> list[str]:
+        refs = self.git("for-each-ref", "--format=%(refname)", "refs/team-solve").split()
+        return [
+            ref for ref in refs
+            if text in subprocess.run(
+                ["git", "show", f"{ref}:{path}"], cwd=self.workspace, capture_output=True, text=True
+            ).stdout
+        ]
+
+    def start_until(self, role: str, *args: str) -> tuple[subprocess.Popen[str], int]:
+        """Start a run and return once `role` hangs; the hang is off for later runs."""
+        pids = self.root / "pids"
+        self.env.update(TEAM_SOLVE_TEST_SLEEP_ROLES=role, TEAM_SOLVE_TEST_PIDS=str(pids))
+        process = self.start_team(*args)
+        record = pids / f"{role}.json"
+        self.wait_for(lambda: record.exists() and record.read_text().endswith("}"))
+        self.env.pop("TEAM_SOLVE_TEST_SLEEP_ROLES")
+        return process, int(json.loads(record.read_text())["pid"])
+
+    def stop_during(self, role: str, *args: str) -> None:
+        process, _ = self.start_until(role, *args)
+        self.assertEqual(self.run_team("stop").returncode, 0)
+        process.communicate(timeout=RUN_TIMEOUT)
+
+    def test_a_role_that_empties_gitignore_does_not_cost_the_ignored_files(self) -> None:
+        self.seed(**{".gitignore": "data/\n"})
+        (self.workspace / "data").mkdir()
+        (self.workspace / "data" / "db").write_text("precious\n")
+        self.env.update(TEAM_SOLVE_TEST_FIX_ROLES="attempt-b", TEAM_SOLVE_TEST_SHELL_ATTEMPT_A=": > .gitignore")
+        self.run_team("run", "create fixed.txt", *self.CHECK)
+        self.assertEqual(self.state()["status"], "solved")
+        self.assertEqual((self.workspace / "data" / "db").read_text(), "precious\n")
+
+    def test_resume_keeps_a_copy_of_edits_made_while_stopped(self) -> None:
+        self.seed()
+        self.stop_during("attempt-b", "run", "create fixed.txt", *self.CHECK, "--rounds", "1")
+        (self.workspace / "base.txt").write_text("operator edit\n")
+        self.run_team("resume")
+        refs = self.team_refs_holding("operator edit")
+        self.assertTrue(refs)
+        self.assertTrue(any(ref in warning for ref in refs for warning in self.state()["warnings"]), refs)
+
+    def test_an_edit_during_a_read_only_role_joins_the_base(self) -> None:
+        self.seed()
+        go = self.root / "go"
+        self.env.update(
+            TEAM_SOLVE_TEST_FIX_ROLES="attempt-a",
+            TEAM_SOLVE_TEST_SHELL_SURVEY=f"touch {go}; while [ -e {go} ]; do sleep .1; done",
+        )
+        process = self.start_team("run", "create fixed.txt", *self.CHECK, "--fanout", "--rounds", "1")
+        self.wait_for(go.exists)
+        (self.workspace / "base.txt").write_text("operator edit\n")
+        go.unlink()
+        process.communicate(timeout=RUN_TIMEOUT)
+        self.assertEqual(self.state()["status"], "solved")
+        self.assertEqual((self.workspace / "base.txt").read_text(), "operator edit\n")
+        self.assertNotIn("operator edit", (self.current_run() / "final-diff.txt").read_text())
+
+    def test_resume_leaves_the_operators_commit(self) -> None:
+        self.seed()
+        self.stop_during("solve", "run", "create fixed.txt", *self.CHECK, "--rounds", "1")
+        (self.workspace / "mine.txt").write_text("mine\n")
+        self.git("add", "mine.txt")
+        self.git("commit", "-qm", "operator commit")
+        head = self.git("rev-parse", "HEAD")
+        self.run_team("resume")
+        self.assertEqual(self.git("rev-parse", "HEAD"), head)
+        self.assertTrue(any("HEAD moved while the run was stopped" in w for w in self.state()["warnings"]))
+
+    def test_a_role_commit_on_its_own_branch_keeps_everyones_work_in_the_tree(self) -> None:
+        self.seed()
+        (self.workspace / "base.txt").write_text("uncommitted\n")
+        self.env["TEAM_SOLVE_TEST_SHELL_SOLVE"] = f"git checkout -qb fix; git add base.txt fixed.txt; {self.ROLE_COMMIT}"
+        self.run_team("run", "create fixed.txt", *self.CHECK, "--attempts", "0", "--rounds", "1")
+        self.assertEqual((self.workspace / "base.txt").read_text(), "uncommitted\n")
+        self.assertEqual(self.state()["status"], "solved")
+
+    def test_a_role_that_commits_everything_does_not_end_the_run(self) -> None:
+        self.seed()
+        self.env.update(
+            TEAM_SOLVE_TEST_FIX_ROLES="attempt-a",
+            TEAM_SOLVE_TEST_SHELL_ATTEMPT_A=f"git add -A; {self.ROLE_COMMIT}",
+        )
+        self.run_team("run", "create fixed.txt", *self.CHECK)
+        self.assertEqual(self.state()["status"], "solved", self.state().get("summary"))
+
+    def test_the_ledger_is_ignored_by_the_project(self) -> None:
+        self.run_team("run", "--check", "true", "--profile", "coding")
+        self.assertNotIn(".team-solve", self.git("status", "--porcelain"))
+
+    def test_an_expired_budget_leaves_the_proven_round_and_resume_takes_the_work_back(self) -> None:
+        self.env.update(
+            TEAM_SOLVE_TEST_MANAGER_CONTINUE="1",
+            TEAM_SOLVE_TEST_SHELL_REPAIR=f"rm -f fixed.txt; echo half > half.txt; touch {self.root}/half; sleep 120",
+        )
+        process = self.start_team("run", "create fixed.txt", *self.CHECK, "--rounds", "2", "--attempts", "0")
+        self.wait_for((self.root / "half").exists)
+        self.run_team("stop")
+        process.communicate(timeout=RUN_TIMEOUT)
+        # Not a short --max-hours: how far a run gets in it depends on the machine.
+        path = self.current_run() / "state.json"
+        state = json.loads(path.read_text())
+        state["started_epoch"] = time.time() - state["max_hours"] * 3600 + 8
+        path.write_text(json.dumps(state))
+        self.run_team("resume")
+        state = self.state()
+        self.assertEqual((state["status"], state["proven"]), ("error", ["round-01"]))
+        self.assertTrue((self.workspace / "fixed.txt").exists())
+        self.assertFalse((self.workspace / "half.txt").exists())
+        self.assertIn("put back: round-01", state["keep"])
+
+        self.env["TEAM_SOLVE_TEST_SHELL_REPAIR"] = f"cp half.txt {self.root}/seen; touch fixed.txt"
+        self.run_team("resume", "--max-hours", "1")
+        self.assertTrue((self.root / "seen").exists())
+        self.assertEqual(self.state()["status"], "solved")
+
+    def test_stop_lets_a_git_command_finish(self) -> None:
+        self.seed()
+        shim = self.root / "bin" / "git"
+        shim.parent.mkdir()
+        real = shutil.which("git")
+        write_executable(shim, f"""#!/bin/sh
+case " $* " in *" apply "*) touch {self.root}/applying; sleep 2; {real} "$@"; rc=$?; touch {self.root}/applied; exit $rc;; esac
+exec {real} "$@"
+""")
+        self.env["PATH"] = f"{shim.parent}:{self.env['PATH']}"
+        self.env["TEAM_SOLVE_TEST_SHELL_ATTEMPT_A"] = "echo a > a.txt"
+        process = self.start_team("run", "create fixed.txt", *self.CHECK)
+        self.wait_for((self.root / "applying").exists)
+        self.assertEqual(self.run_team("stop").returncode, 0)
+        process.communicate(timeout=RUN_TIMEOUT)
+        self.assertTrue((self.root / "applied").exists())
+        self.assertEqual(self.state()["status"], "stopped")
+
+    # ── what decides a run ───────────────────────────────────────────────
+
+    def test_a_role_cannot_rewrite_the_reproduction(self) -> None:
+        self.env.update(
+            TEAM_SOLVE_TEST_FIX_ROLES="none",
+            TEAM_SOLVE_TEST_REPRO="test -f fixed.txt",
+            TEAM_SOLVE_TEST_SHELL_ATTEMPT_A=(
+                'echo x > other.txt; printf "#!/bin/sh\\nexit 0\\n" > "$TEAM_SOLVE_RUN_DIR/repro"'
+            ),
+        )
+        self.run_team(
+            "run", "create fixed.txt", "--check", "true", "--profile", "coding", "--attempts", "1", "--rounds", "1"
+        )
+        self.assertEqual(self.state()["status"], "failed")
+
+    def test_a_reproduction_without_an_interpreter_line_runs(self) -> None:
+        self.env.update(
+            TEAM_SOLVE_TEST_FIX_ROLES="attempt-a",
+            TEAM_SOLVE_TEST_PLAN_REPRODUCE="yes",
+            TEAM_SOLVE_TEST_SHELL_REPRODUCE='echo "test -f fixed.txt" > "$TEAM_SOLVE_REPRO"; chmod +x "$TEAM_SOLVE_REPRO"',
+        )
+        self.run_team("run", "create fixed.txt", *self.CHECK)
+        self.assertEqual(self.state()["repro"]["baseline_exit"], 1)
+        self.assertEqual(self.state()["status"], "solved")
+
+    def test_a_reproduction_that_cannot_run_is_set_aside(self) -> None:
+        self.env.update(
+            TEAM_SOLVE_TEST_FIX_ROLES="attempt-a",
+            TEAM_SOLVE_TEST_PLAN_REPRODUCE="yes",
+            TEAM_SOLVE_TEST_REPRO="no-such-command-here",
+        )
+        self.run_team("run", "create fixed.txt", *self.CHECK)
+        self.assertFalse(self.state()["repro"]["active"])
+        self.assertEqual(self.state()["status"], "solved")
+
+    def unfinished_check(self, check: str) -> None:
+        self.env["TEAM_SOLVE_TEST_FIX_ROLES"] = "attempt-a"
+        self.run_team(
+            "run", "create fixed.txt", "--check", check, "--profile", "coding",
+            "--baseline-failures", "allow", "--attempts", "1", "--rounds", "1",
+        )
+        self.assertEqual(self.state()["status"], "failed", self.state()["summary"])
+
+    def test_a_change_that_crashes_the_test_run_is_not_undetermined(self) -> None:
+        self.unfinished_check(
+            "if [ -f fixed.txt ]; then echo Segmentation fault; exit 139; fi; "
+            "echo 'FAILED tests/t.py::old - x'; echo '1 failed, 9 passed in 0.10s'; exit 1"
+        )
+
+    def test_a_check_that_times_out_is_not_undetermined(self) -> None:
+        self.env["TEAM_SOLVE_CHECK_TIMEOUT"] = "2s"
+        self.unfinished_check("if [ -f fixed.txt ]; then sleep 60; fi; echo boom; exit 1")
+
+    def test_model_credentials_do_not_reach_a_check(self) -> None:
+        self.env["TEAM_SOLVE_TEST_FIX_ROLES"] = "attempt-a"
+        self.run_team("run", "create fixed.txt", "--check", "env; test -f fixed.txt", "--profile", "coding")
+        self.assertEqual(self.state()["status"], "solved")
+        self.assertIn("PATH=", (self.current_run() / "final-check.log").read_text())
+        leaks = [
+            str(path) for path in self.current_run().rglob("*")
+            if path.is_file() and "test-key-not-real" in path.read_text(errors="replace")
+        ]
+        self.assertEqual(leaks, [])
+
+    # ── stop, resume, and what outlives a role ───────────────────────────
+
+    def test_run_resumes_a_crashed_run_whose_horizon_the_router_settled(self) -> None:
+        args = ("run", "create fixed.txt", "--check", "test -f fixed.txt", "--rounds", "1")
+        process, child = self.start_until("attempt-b", *args)
+        first = self.current_run()
+        process.kill()
+        process.communicate(timeout=RUN_TIMEOUT)
+        os.kill(child, signal.SIGKILL)
+        self.wait_for(lambda: not self.process_alive(child))
+        self.run_team(*args)
+        self.assertEqual(self.current_run(), first)
+
+    def test_resume_goes_on_in_the_round_it_stopped_in(self) -> None:
+        self.env.update(TEAM_SOLVE_TEST_FIX="0", TEAM_SOLVE_TEST_MANAGER_CONTINUE="1")
+        self.stop_during("repair", "run", "create fixed.txt", *self.CHECK, "--rounds", "2", "--attempts", "0")
+        before = len(self.records())
+        self.run_team("resume")
+        self.assertEqual(
+            [record["role"] for record in self.records()[before:]],
+            ["repair", "triage", "review", "manager", "judge", "audit"],
+        )
+
+    def test_resume_during_the_fix_does_not_review_the_repair_as_the_attempt(self) -> None:
+        self.env.update(TEAM_SOLVE_TEST_FIX_ROLES="attempt-a", TEAM_SOLVE_TEST_REVIEW="FAIL")
+        self.stop_during("fix", "run", "create fixed.txt", *self.CHECK)
+        (self.workspace / "half.txt").write_text("half a repair\n")
+        self.env["TEAM_SOLVE_TEST_REVIEW"] = "PASS"
+        self.run_team("resume")
+        self.assertEqual(sum(record["role"] == "review" for record in self.records()), 1)
+        self.assertTrue(self.state()["keep"].startswith("put back: the direct attempt"), self.state()["keep"])
+        self.assertFalse((self.workspace / "half.txt").exists())
+
+    def test_resume_of_a_failed_run_does_more_rounds(self) -> None:
+        self.env.update(TEAM_SOLVE_TEST_FIX="0", TEAM_SOLVE_TEST_MANAGER_CONTINUE="1")
+        self.run_team("run", "create fixed.txt", *self.CHECK, "--rounds", "1", "--attempts", "0")
+        self.assertEqual(self.state()["status"], "failed")
+        self.env.update(TEAM_SOLVE_TEST_FIX="1", TEAM_SOLVE_TEST_FIX_ROLES="repair")
+        self.run_team("resume", "--max-hours", "1")
+        self.assertEqual(self.state()["status"], "solved")
+        self.assertIn("02:repair", self.state()["roles"])
+
+    def test_a_reopened_run_works_on_from_the_operators_tree(self) -> None:
+        self.seed()
+        self.run_team("run", "create fixed.txt", *self.CHECK, "--rounds", "1", "--attempts", "0")
+        self.assertEqual(self.state()["status"], "solved")
+        (self.workspace / "fixed.txt").unlink()
+        (self.workspace / "base.txt").write_text("later work\n")
+        self.env["TEAM_SOLVE_TEST_FIX"] = "0"
+        self.run_team("resume")
+        state = self.state()
+        self.assertEqual(state["status"], "failed")
+        self.assertIn("02:repair", state["roles"])
+        self.assertEqual((self.workspace / "base.txt").read_text(), "later work\n")
+
+    def test_what_a_role_leaves_running_is_stopped_with_it(self) -> None:
+        self.seed()
+        self.env.update(
+            TEAM_SOLVE_TEST_FIX_ROLES="attempt-b",
+            TEAM_SOLVE_TEST_SHELL_ATTEMPT_A=(
+                "setsid sh -c 'for i in $(seq 600); do echo x > late.txt; sleep .1; done' >/dev/null 2>&1 &"
+            ),
+        )
+        self.run_team("run", "create fixed.txt", *self.CHECK)
+        self.assertEqual(self.state()["status"], "solved", self.state().get("summary"))
+        self.assertFalse((self.workspace / "late.txt").exists())
+
+    def test_a_check_ends_with_the_command_that_runs_it(self) -> None:
+        self.run_team("run", "--check", "true", "--profile", "coding")
+        pid_file = self.root / "check-pid"
+        process = self.start_team("check", "--check", f"echo $$ > {pid_file}; sleep 100; true")
+        self.wait_for(lambda: pid_file.exists() and pid_file.read_text().strip())
+        process.terminate()
+        process.communicate(timeout=RUN_TIMEOUT)
+        self.wait_for(lambda: not self.process_alive(int(pid_file.read_text())), timeout=5)
+
+    def test_stop_reaches_the_recheck_of_a_solved_run(self) -> None:
+        slow = self.root / "slow"
+        self.run_team("run", "--check", f"[ -e {slow} ] && touch {slow}.on && sleep 100; true", "--profile", "coding")
+        slow.touch()
+        process = self.start_team("resume")
+        self.wait_for(Path(f"{slow}.on").exists)
+        stopped = self.run_team("stop")
+        process.communicate(timeout=RUN_TIMEOUT)
+        self.assertEqual(stopped.returncode, 0, stopped.stdout + stopped.stderr)
+        self.assertEqual(self.state()["status"], "solved")
+
+    def test_preflight_refuses_what_resume_and_run_would(self) -> None:
+        refused = self.run_team("resume", "--preflight")
+        self.assertEqual(refused.returncode, 2)
+        self.assertIn("no previous team-solve run", refused.stderr)
+        self.assertFalse((self.workspace / ".team-solve").exists())
+        args = ("run", "create fixed.txt", *self.CHECK)
+        process, _ = self.start_until("attempt-a", *args)
+        for command in (("resume",), args):
+            busy = self.run_team(*command, "--preflight")
+            self.assertEqual(busy.returncode, 2, busy.stdout + busy.stderr)
+            self.assertIn("another team-solve process owns", busy.stderr)
+        self.run_team("stop")
+        process.communicate(timeout=RUN_TIMEOUT)
+        self.assertEqual(self.run_team("resume", "--preflight").returncode, 0)
+
+    # ── limits ───────────────────────────────────────────────────────────
+
+    def test_a_task_longer_than_one_argument_reaches_the_attempts(self) -> None:
+        (self.workspace / "task.txt").write_text("create fixed.txt\n" + "x" * 140_000)
+        self.env["TEAM_SOLVE_TEST_FIX_ROLES"] = "attempt-a"
+        self.run_team("run", "--task-file", "task.txt", *self.CHECK)
+        self.assertEqual(self.state()["stages"]["pick"]["picked"], "a")
+        attempt = next(record for record in self.records() if record["role"] == "attempt-a")
+        self.assertEqual([Path(path).name for path in attempt["attached"]], ["task.md"])
+
+    def test_submodules_are_named_as_outside_the_snapshots(self) -> None:
+        library = self.root / "library"
+        library.mkdir()
+        for command in (("init", "-q"), ("commit", "-qm", "x", "--allow-empty")):
+            subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@x", *command], cwd=library, check=True)
+        self.git("-c", "protocol.file.allow=always", "submodule", "add", "-q", str(library), "lib")
+        self.seed()
+        self.env["TEAM_SOLVE_TEST_FIX_ROLES"] = "attempt-a"
+        self.run_team("run", "create fixed.txt", *self.CHECK)
+        self.assertTrue(any("submodules are not snapshotted" in w and "lib" in w for w in self.state()["warnings"]))
+
+    def test_logs_find_the_direct_check_and_the_launcher_log(self) -> None:
+        self.env["TEAM_SOLVE_TEST_FIX_ROLES"] = "attempt-a"
+        self.run_team("run", "create fixed.txt", "--check", "echo printed; test -f fixed.txt", "--profile", "coding")
+        self.assertIn("printed", self.run_team("logs", "--role", "check").stdout)
+        launcher = self.workspace / ".team-solve" / "launcher.log"
+        launcher.write_text("launched\n")
+        path = self.current_run() / "state.json"
+        path.write_text(json.dumps({**json.loads(path.read_text()), "phase": "ideate", "roles": {}}))
+        self.assertIn("launched", self.run_team("logs").stdout)
+
 
 class TeamSolveUnits(unittest.TestCase):
     @classmethod
@@ -1723,6 +2078,87 @@ class TeamSolveUnits(unittest.TestCase):
         self.assertEqual(code, 2)
         self.assertIn("refusing to start a team run inside role 'solve'", stderr.getvalue())
 
+    def run_in_process(self, fake_pi: str, *args: str) -> tuple[dict, int, str]:
+        """main() in this process, so that a test can shorten the module's waits."""
+        with tempfile.TemporaryDirectory(prefix="team-solve-in-process-") as tmp:
+            workspace = Path(tmp) / "workspace"
+            workspace.mkdir()
+            subprocess.run(["git", "init", "-q"], cwd=workspace, check=True)
+            binary = Path(tmp) / "fake-pi"
+            write_executable(binary, fake_pi)
+            stderr = StringIO()
+            env = {
+                "STACK_BACKEND": "anthropic", "ANTHROPIC_API_KEY": "test-key-not-real",
+                "TEAM_SOLVE_PI_BIN": str(binary), "TEAM_SOLVE_TEST_CALLS": str(Path(tmp) / "calls"),
+            }
+            with patch.dict(os.environ, env, clear=False), redirect_stderr(stderr):
+                code = self.module.main(["run", "--dir", str(workspace), "--profile", "coding", *args])
+            run_dir = self.module.current_run_dir(workspace)
+            state = json.loads((run_dir / "state.json").read_text())
+            calls = Path(tmp) / "calls"
+            state["pi_calls"] = calls.read_text().count("x") if calls.exists() else 0
+            baseline = run_dir / "round-00" / "baseline-check.log"
+            state["baseline_tail"] = baseline.read_bytes()[-200:].decode(errors="replace") if baseline.exists() else ""
+        return state, code, stderr.getvalue()
+
+    @staticmethod
+    def failing_pi(error: str, calls: int) -> str:
+        """A pi whose provider fails the first `calls` processes with `error`."""
+        def lines(*events: dict) -> str:
+            return "\n".join(f"echo '{json.dumps(event)}'" for event in events)
+        settled = {"type": "agent_settled", "aborted": False}
+        good = {"type": "message_end", "message": {
+            "role": "assistant", "content": [{"type": "text", "text": "verdict: PASS"}], "stopReason": "stop"}}
+        bad = {"type": "auto_retry_end", "success": False, "attempt": 3, "finalError": error}
+        return (
+            '#!/bin/sh\necho x >> "$TEAM_SOLVE_TEST_CALLS"\n'
+            f'if [ $(wc -l < "$TEAM_SOLVE_TEST_CALLS") -le {calls} ]; then\n{lines(bad, settled)}\nexit 0\nfi\n'
+            f'[ "$TEAM_SOLVE_ROLE" = attempt-a ] && touch fixed.txt\n{lines(good, settled)}\n'
+        )
+
+    def test_a_provider_outage_is_waited_out(self) -> None:
+        with patch.object(self.module, "OUTAGE_WAIT_SEC", 0.01, create=True):
+            state, code, stderr = self.run_in_process(
+                self.failing_pi("429 rate_limit_error", 6), "create fixed.txt",
+                "--check", "test -f fixed.txt", "--attempts", "1",
+            )
+        self.assertEqual((code, state["status"]), (0, "solved"), stderr)
+        self.assertEqual(state["roles"]["01:plan"]["status"], "done")
+
+    def test_a_refusal_no_wait_can_lift_ends_the_run_at_once(self) -> None:
+        for error in (
+            "400 Your credit balance is too low to access the Anthropic API",
+            '429 {"type":"rate_limit_error","message":"billing: monthly spend reached"}',
+            '401 {"type":"authentication_error","message":"invalid x-api-key"}',
+        ):
+            with self.subTest(error=error):
+                state, code, _ = self.run_in_process(
+                    self.failing_pi(error, 1000), "create fixed.txt", "--check", "test -f fixed.txt",
+                )
+                self.assertEqual((code, state["status"], state["pi_calls"]), (2, "error", 1))
+                self.assertIn("the provider refused", state["summary"])
+
+    def test_a_check_log_has_a_limit(self) -> None:
+        with patch.object(self.module, "MAX_CHECK_LOG_BYTES", 100_000, create=True):
+            state, _, _ = self.run_in_process(
+                self.failing_pi("", 0), "--check", "head -c 40000000 /dev/zero; sleep 2; exit 3",
+                "--attempts", "0", "--rounds", "1",
+            )
+        self.assertEqual(state["baseline_check"]["exit"], 125)
+        self.assertIn("stopped: more than", state["baseline_tail"])
+
+    def test_options_cannot_be_abbreviated(self) -> None:
+        with redirect_stderr(StringIO()), self.assertRaises(SystemExit):
+            self.module.build_parser().parse_args(["run", "goal", "--dir", "/a", "--di", "/b"])
+
+    def test_field_value_reads_one_line_with_or_without_bold(self) -> None:
+        field = self.module.field_value
+        self.assertEqual(field("NEXT_TASK:\nWHY: because\n", "NEXT_TASK"), "")
+        self.assertEqual(field("**STATUS:** DONE\n", "STATUS"), "DONE")
+        self.assertEqual(field("**STATUS**: DONE\n", "STATUS"), "DONE")
+        self.assertEqual(field("STATUS: **DONE**\n", "STATUS"), "DONE")
+        self.assertEqual(field("NEXT_TASK: handle *args\n", "NEXT_TASK"), "handle *args")
+
 
 def load_harness():
     spec = importlib.util.spec_from_file_location("team_solve_harness_under_test", HARNESS)
@@ -1925,6 +2361,221 @@ class HarnessUnits(unittest.TestCase):
         self.assertEqual(state["contract"]["filled"], ["Deliverable", "Reproduce", "Scope", "Done when"])
         self.assertIn("(inferred)", (run_dir / "contract.md").read_text())
 
+    # ── restore against what a role can do to the repository ─────────────
+
+    def workspace(self, path: Path | None = None, shadow: Path | None = None):
+        return self.h.GitWorkspace(path or self.repo, self.module.git_excludes(), "r1", shadow)
+
+    def holding(self, text: str, path: str) -> list[str]:
+        refs = self.git("for-each-ref", "--format=%(refname)", "refs/team-solve").split()
+        return [
+            ref for ref in refs
+            if text in subprocess.run(["git", "show", f"{ref}:{path}"], cwd=self.repo, capture_output=True, text=True).stdout
+        ]
+
+    def test_restore_never_deletes_or_reverts_an_ignored_file(self) -> None:
+        (self.repo / ".gitignore").write_text("data/\n")
+        self.git("add", "-A")
+        self.git("commit", "-qm", "ignore")
+        (self.repo / "data").mkdir()
+        (self.repo / "data" / "db").write_text("one\n")
+        g = self.workspace()
+        base = g.snapshot("base")
+        (self.repo / ".gitignore").write_text("")
+        self.git("add", "-A")  # the role stages it too
+        attempt = g.snapshot("attempt-a")
+        g.restore(base)
+        self.assertEqual((self.repo / "data" / "db").read_text(), "one\n")
+        # The application goes on writing before the attempt comes back.
+        (self.repo / "data" / "db").write_text("two\n")
+        (self.repo / "data" / "new").write_text("new\n")
+        g.restore(attempt)
+        self.assertEqual((self.repo / "data" / "db").read_text(), "two\n")
+        self.assertTrue((self.repo / "data" / "new").exists())
+        g.restore(base)
+        self.assertEqual((self.repo / "data" / "db").read_text(), "two\n")
+        self.assertTrue((self.repo / "data" / "new").exists())
+
+    def test_restore_when_a_role_ignores_an_untracked_file(self) -> None:
+        (self.repo / "notes.txt").write_text("notes\n")
+        g = self.workspace()
+        base = g.snapshot("base")
+        (self.repo / ".gitignore").write_text("notes.txt\n")
+        g.restore(base)
+        self.assertEqual((self.repo / "notes.txt").read_text(), "notes\n")
+        self.assertFalse((self.repo / ".gitignore").exists())
+
+    def test_restore_keeps_what_no_snapshot_holds(self) -> None:
+        g = self.workspace()
+        base = g.snapshot("base")
+        (self.repo / "top.txt").write_text("unsaved\n")
+        g.restore(base)
+        self.assertEqual(self.holding("unsaved", "top.txt"), [g.replaced_ref])
+        (self.repo / "top.txt").write_text("saved\n")
+        g.snapshot("attempt-a")
+        g.restore(base)
+        self.assertIsNone(g.replaced_ref)
+
+    def test_restore_ignores_the_operators_diff_settings(self) -> None:
+        config = Path(self.temp.name) / "gitconfig"
+        for text in ("[diff]\nnoprefix = true\n", "[diff]\nmnemonicPrefix = true\n", "[color]\nui = always\n"):
+            with self.subTest(text=text), patch.dict(os.environ, {"GIT_CONFIG_GLOBAL": str(config)}):
+                config.write_text(text)
+                g = self.workspace()
+                base = g.snapshot("base")
+                (self.repo / "sub" / "a.txt").write_text("changed\n")
+                (self.repo / "new.txt").write_text("new\n")
+                g.restore(base)
+                self.assertEqual((self.repo / "sub" / "a.txt").read_text(), "a\n")
+                self.assertFalse((self.repo / "new.txt").exists())
+
+    def test_restore_after_a_role_staged_excluded_files(self) -> None:
+        g = self.workspace()
+        base = g.snapshot("base")
+        (self.repo / ".team-solve").mkdir()
+        (self.repo / ".team-solve" / "state.json").write_text("{}\n")
+        (self.repo / "token.pem").write_text("key\n")
+        (self.repo / "top.txt").write_text("role\n")
+        self.git("add", "-A")
+        g.restore(base)
+        self.assertEqual((self.repo / "top.txt").read_text(), "top\n")
+        self.assertTrue((self.repo / "token.pem").exists())
+
+    def test_restore_beside_a_repository_a_role_made(self) -> None:
+        for commit in (True, False):
+            with self.subTest(commit=commit):
+                g = self.workspace()
+                base = g.snapshot("base")
+                nested = self.repo / f"vendor-{commit}"
+                nested.mkdir()
+                self.git("init", "-q", cwd=nested)
+                (nested / "f").write_text("f\n")
+                if commit:
+                    self.git("add", "-A", cwd=nested)
+                    self.git("commit", "-qm", "x", cwd=nested)
+                (self.repo / "top.txt").write_text("role\n")
+                g.snapshot("attempt-a")
+                g.restore(base)
+                self.assertEqual((self.repo / "top.txt").read_text(), "top\n")
+                self.assertTrue((nested / "f").exists())
+
+    def test_restore_after_a_commit_inside_a_submodule(self) -> None:
+        library = Path(self.temp.name) / "library"
+        library.mkdir()
+        self.git("init", "-q", cwd=library)
+        self.git("commit", "-qm", "x", "--allow-empty", cwd=library)
+        self.git("-c", "protocol.file.allow=always", "submodule", "add", "-q", str(library), "lib")
+        self.git("commit", "-qm", "lib")
+        g = self.workspace()
+        self.assertEqual(g.submodules(), ["lib"])
+        base = g.snapshot("base")
+        self.git("commit", "-qm", "role", "--allow-empty", cwd=self.repo / "lib")
+        (self.repo / "top.txt").write_text("role\n")
+        g.restore(base)
+        self.assertEqual((self.repo / "top.txt").read_text(), "top\n")
+
+    def test_a_source_file_with_a_secret_sounding_name_is_restored(self) -> None:
+        (self.repo / "credentials.py").write_text("before\n")
+        g = self.workspace()
+        base = g.snapshot("base")
+        (self.repo / "credentials.py").write_text("role\n")
+        self.assertEqual([change.path for change in g.changes(base.tree, g.tree_now())], ["credentials.py"])
+        g.restore(base)
+        self.assertEqual((self.repo / "credentials.py").read_text(), "before\n")
+
+    def test_snapshots_and_prompts_leave_out_the_same_secrets(self) -> None:
+        secrets = [
+            ".env", ".env.local", "id_rsa", "id_ed25519", "Credentials.json", "prod.PEM", "app-secret.YAML",
+            "credentials", "server.key", "store.p12",
+        ]
+        for directory in (self.repo, self.ws):
+            for name in secrets:
+                (directory / name).write_text("KEY\n")
+        tree = self.workspace().snapshot("base").tree
+        stored = {Path(name).name for name in self.git("ls-tree", "-r", "--name-only", tree).split()}
+        self.assertEqual(stored & set(secrets), set())
+        self.assertEqual([name for name in secrets if not self.module.sensitive_path(name)], [])
+        self.assertFalse(self.module.sensitive_path("src/secret_utils.py"))
+
+    def test_a_workspace_its_repository_ignores_gets_a_shadow_repository(self) -> None:
+        (self.repo / ".gitignore").write_text("project/\n")
+        project = self.repo / "project"
+        project.mkdir()
+        (project / "f.txt").write_text("before\n")
+        g = self.workspace(project, project / ".team-solve" / "shadow.git")
+        self.assertTrue(g.shadow)
+        base = g.snapshot("base")
+        (project / "f.txt").write_text("role\n")
+        g.restore(base)
+        self.assertEqual((project / "f.txt").read_text(), "before\n")
+
+    def test_changes_and_diffs_take_any_name_and_encoding(self) -> None:
+        path = self.repo / "sub" / "tests" / "test_café.py"
+        path.write_text("x\n")
+        g = self.workspace()
+        base = g.snapshot("base")
+        path.write_bytes(b"# caf\xe9\n")
+        now = g.tree_now()
+        name = g.changes(base.tree, now)[0].path
+        self.assertEqual(name, "sub/tests/test_café.py")
+        self.assertTrue(g.existed(base.tree, name))
+        self.assertIn("+# caf\ufffd", g.diff(base.tree, now))
+
+    def test_guard_head_takes_a_new_branch_back_with_its_work_but_not_an_older_one(self) -> None:
+        self.git("checkout", "-qb", "develop")
+        (self.repo / "develop.txt").write_text("develop\n")
+        self.git("add", "-A")
+        self.git("commit", "-qm", "develop")
+        self.git("checkout", "-q", "-")
+        g = self.workspace()
+        ref, sha, heads = g.head_ref(), g.head_sha(), g.local_heads()
+        self.git("checkout", "-q", "develop")
+        g.guard_head(ref, sha, heads)
+        self.assertEqual((g.head_ref(), (self.repo / "develop.txt").exists()), (ref, False))
+        self.git("checkout", "-qb", "fix")
+        (self.repo / "top.txt").write_text("role\n")
+        self.git("commit", "-qam", "role")
+        g.guard_head(ref, sha, heads)
+        self.assertEqual((g.head_ref(), g.head_sha()), (ref, sha))
+        self.assertEqual((self.repo / "top.txt").read_text(), "role\n")
+
+
+def test_ids(suite: unittest.TestSuite) -> list[str]:
+    ids: list[str] = []
+    for item in suite:
+        ids.extend(test_ids(item) if isinstance(item, unittest.TestSuite) else [item.id()])
+    return ids
+
+
+def run_one(test_id: str) -> tuple[str, bool, str]:
+    result = subprocess.run(
+        [sys.executable, "-m", "unittest", test_id],
+        cwd=Path(__file__).parent,
+        capture_output=True,
+        text=True,
+    )
+    return test_id, result.returncode == 0, result.stdout + result.stderr
+
+
+def run_all(jobs: int) -> int:
+    """Every test in its own process, `jobs` at a time: nearly all of the time is
+    spent waiting for child processes."""
+    started = time.time()
+    ids = test_ids(unittest.defaultTestLoader.loadTestsFromName(Path(__file__).stem))
+    failed: list[str] = []
+    with ThreadPoolExecutor(max_workers=jobs) as pool:
+        for future in as_completed([pool.submit(run_one, test_id) for test_id in ids]):
+            test_id, passed, output = future.result()
+            print(f"{'ok  ' if passed else 'FAIL'} {test_id.split('.', 1)[1]}", flush=True)
+            if not passed:
+                failed.append(test_id)
+                print(output, flush=True)
+    print(f"\nRan {len(ids)} tests in {time.time() - started:.0f}s with {jobs} jobs: "
+          + (f"{len(failed)} FAILED\n  " + "\n  ".join(failed) if failed else "OK"))
+    return 1 if failed or not ids else 0
+
 
 if __name__ == "__main__":
-    unittest.main()
+    if len(sys.argv) > 1:
+        unittest.main()  # named tests and unittest's own options: serial, in this process
+    sys.exit(run_all(int(os.environ.get(JOBS_ENV) or DEFAULT_JOBS)))

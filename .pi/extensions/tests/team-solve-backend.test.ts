@@ -75,6 +75,11 @@ describe("team-solve argv", () => {
 		assert.deepEqual(preflightArgs(invocation.args), [
 			"run", "--preflight", "--dir", "/work/task", "fix it", "--check", "true",
 		]);
+		const resume = buildTeamSolveInvocation(["resume", "--max-hours", "2"], "/work/task");
+		assert.ok("args" in resume);
+		assert.deepEqual(preflightArgs(resume.args), [
+			"resume", "--preflight", "--dir", "/work/task", "--max-hours", "2",
+		]);
 	});
 
 	test("run with nothing to do asks for a task", () => {
@@ -179,5 +184,17 @@ describe("extension boundary", () => {
 		assert.match(source, /splitStackArgs/);
 		assert.match(source, /detached:\s*true/);
 		assert.match(source, /PI_TEAM_SOLVE_ACTIVE !== "1"/);
+	});
+
+	test("nothing is detached before its preflight, and stop has time to finish", () => {
+		const source = readFileSync(new URL("../team-solve.ts", import.meta.url), "utf8");
+		const starts = source.split("startDetached(invocation.args").slice(0, -1);
+		assert.equal(starts.length, 2);
+		for (const [index, action] of ["run", "resume"].entries()) {
+			assert.match(starts[index], new RegExp(`preflight\\("${action}", [^;]*\\{\\s*return;\\s*\\}\\s*$`));
+		}
+		const timeout = /const STOP_TIMEOUT_MS = ([\d_]+);/.exec(source);
+		assert.ok(timeout && Number(timeout[1].replaceAll("_", "")) >= 60_000);
+		assert.match(source, /runSync\("stop", [^)]*STOP_TIMEOUT_MS/);
 	});
 });
