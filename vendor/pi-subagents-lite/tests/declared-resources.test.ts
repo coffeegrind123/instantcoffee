@@ -62,7 +62,7 @@ describe("declaredResources", () => {
   it("is what makes the additionalExtensionPaths guard reachable", () => {
     // The guard in createResourceLoader is `extensions === false ? [] : …`.
     // Before the fix this predicate saw `true` for every hidden agent, so the
-    // subagent extra-extension list (pi-loop-mode, rtk-pi) was always loaded.
+    // subagent extra-extension list (pi-loop-mode among them) was always loaded.
     const before = GENERAL_PURPOSE_RESOLVED.extensions === false;
     const after = declaredResources({ extensions: false, skills: false }, GENERAL_PURPOSE_RESOLVED).extensions === false;
 
@@ -95,8 +95,8 @@ describe("declaredResources", () => {
   });
 
   it("keeps a whitelist array rather than collapsing it to a boolean", () => {
-    const out = declaredResources({ extensions: ["rtk"], skills: ["loop-skill"] }, GENERAL_PURPOSE_RESOLVED);
-    assert.deepEqual(out.extensions, ["rtk"]);
+    const out = declaredResources({ extensions: ["some-extension"], skills: ["loop-skill"] }, GENERAL_PURPOSE_RESOLVED);
+    assert.deepEqual(out.extensions, ["some-extension"]);
     assert.deepEqual(out.skills, ["loop-skill"]);
   });
 });

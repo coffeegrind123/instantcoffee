@@ -119,8 +119,7 @@ export function steerReport(ok: boolean, shortId: string, verb: "steer" | "conti
  * in is `runAgentImpl` BEFORE the session exists, and that window is seconds
  * long on this box — a `SettingsManager`, the system-prompt sources, `detectEnv`
  * (two git subprocesses over a 9p mount), and `reloadAndMap()`, which runs every
- * extension factory including rtk's shell-out to `rtk --version` on a 2s
- * timeout. A run that dies anywhere in it — an unresolvable model, a throwing
+ * extension factory. A run that dies anywhere in it — an unresolvable model, a throwing
  * factory, a worktree that went away — never reaches `onSessionCreated`, so the
  * flush never happens.
  *

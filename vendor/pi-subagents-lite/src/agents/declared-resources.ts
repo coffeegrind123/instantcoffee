@@ -24,8 +24,7 @@
  * skills" was built with general-purpose's declarations, and
  * `createResourceLoader`'s `extensions === false ? [] : subagentExtraExtensionPaths()`
  * — written specifically to stop this — could never fire. Every judge call
- * therefore loaded and bound `vendor/pi-loop-mode` and `vendor/rtk-pi`, the
- * second of which runs `rtk --version` as a subprocess on load, on the one llama
+ * therefore loaded and bound every extra extension on the list, on the one llama
  * slot the parent is blocked on. `tools: false` was unaffected, because that is
  * read from `getAgentConfig` directly, which is why the judge genuinely had no
  * tools and the problem stayed invisible.

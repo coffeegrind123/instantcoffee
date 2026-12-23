@@ -21,9 +21,9 @@
  *
  * So `result.code === 0` is TRUE for a probe that never answered, and a
  * code-first test reads a wedged git as a success returning the empty string.
- * That is AA2 (the loop's goal check), AB3 (rtk's version probe) and the defect
- * `git-failure.ts` was extracted for — three findings about one property of one
- * host function.
+ * That is AA2 (the loop's goal check) and the defect `git-failure.ts` was
+ * extracted for — two findings about one property of one host function. pi 1.6
+ * reports 143 instead of 0, which code-first reads as "git not found".
  *
  * `git-failure.ts` fixed the two call sites it was lifted out of and nothing
  * enumerated the rest. Three more in this package tested `code` first for

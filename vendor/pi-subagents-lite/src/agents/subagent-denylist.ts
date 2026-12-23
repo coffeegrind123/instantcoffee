@@ -10,9 +10,8 @@
  * - `extractExtensionName()` derives the name from the path. For
  *   `vendor/prinny-channel/extensions/index.ts` the segment after `extensions`
  *   is `index.ts`, so it takes the basename and the name is **`index`** —
- *   identical to `vendor/pi-loop-mode/extensions/index.ts` and
- *   `vendor/rtk-pi/extensions/index.ts`. Excluding `index` would remove all
- *   three; excluding `prinny` would match nothing.
+ *   identical to `vendor/pi-loop-mode/extensions/index.ts`. Excluding `index`
+ *   would remove both; excluding `prinny` would match nothing.
  * - `resolvePackageShortName()` would give a real name, but only when the
  *   package's `pi.extensions` manifest lists the entry file. prinny's says
  *   `["extensions"]` — the directory — so the resolve fails and returns
@@ -71,12 +70,7 @@
  * nothing. `browser-guard` stays for the same reason: it registers no tools and
  * only ever rewrites the text of a browser call that already failed.
  *
- * `rtk-pi` is not denied either; it is the opposite problem. A child cannot see
- * it at all, because this stack loads it by `-e` from `vendor/` and a child
- * discovers rather than inherits. It is put back deliberately — see
- * `defaultExtraExtensionPaths` below.
- *
- * `pi-loop-mode` was put back the same way and no longer is, for a reason that
+ * `pi-loop-mode` is not denied either, only never handed over, for a reason that
  * is neither denial nor discovery: its state is module-global, so a child's copy
  * drove the operator's loop. `defaultExtraExtensionPaths` has the measurements.
  * What keeps a looping child safe, if one is ever loaded again, is the turn
@@ -144,9 +138,9 @@ export function isDeniedSkillName(name: unknown): boolean {
  * That is the right default, and it is why the denial above is belt-and-braces
  * rather than the only thing between a subagent and Matrix.
  *
- * So this list puts back what a child should have had — `rtk-pi`, and see
- * `defaultExtraExtensionPaths` for why that one and why `pi-loop-mode` is no
- * longer with it. `SUBAGENT_EXTRA_EXTENSIONS` replaces the list entirely — comma
+ * So the list is empty by default, except for the browser when the parent has it
+ * natively; `defaultExtraExtensionPaths` says why `pi-loop-mode` is not on it.
+ * `SUBAGENT_EXTRA_EXTENSIONS` replaces the list entirely — comma
  * or colon separated absolute paths, or the empty string for none. It is not
  * free: an extension costs schema in the child's window, and a bigger child
  * prefix is precisely what evicts the parent's from the one slot.
@@ -178,13 +172,7 @@ export function subagentExtraExtensionPaths(
 }
 
 /**
- * What a subagent gets by default, resolved relative to this checkout.
- *
- * - **rtk-pi.** Measured absent and it should not be: a subagent handed `bash`
- *   ran `git status --short` unrewritten, so its output reached the child's
- *   window uncompressed. The child is the session that can least afford it —
- *   its whole value is coming back with a small answer. It has no module-level
- *   state, so a second instance in a child is genuinely independent.
+ * What a subagent gets by default: nothing, or the browser's own two files.
  *
  * **`pi-loop-mode` used to be here, and was removed.** The intent was right — a
  * bounded loop belongs in a window that is not the operator's — but that package
@@ -209,26 +197,22 @@ export function subagentExtraExtensionPaths(
  * someone tried: the denial above filters this list too.
  */
 function defaultExtraExtensionPaths(env: NodeJS.ProcessEnv): string[] {
-  // vendor/pi-subagents-lite/src/agents → up four is the repo root.
-  const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "..", "..");
-  const paths = [path.join(repoRoot, "vendor", "rtk-pi", "extensions", "index.ts")];
   // The browser, when the parent has it natively (pi-local.sh exports
   // BROWSER_MCP_NATIVE). Its registration and its guard travel together: a
   // child's browser output is fenced as untrusted web content like the
   // parent's, which it never was while the browser came from pi-mcp-adapter.
   // pi's built-in mcp + codemode come with it — child-builtins.ts.
-  if (env.BROWSER_MCP_NATIVE === "1") {
-    // From the real repo, not from wherever this file loaded: pi-local.sh may
-    // load vendor/ from a local copy, and a child working in the repo also
-    // discovers the repo's .pi/extensions. Two paths to one extension register
-    // it twice and fail the child's load; one path is deduplicated.
-    const dotPi = env.PI_STACK_REPO_ROOT || repoRoot;
-    paths.push(
-      path.join(dotPi, ".pi", "extensions", "browser-mcp.ts"),
-      path.join(dotPi, ".pi", "extensions", "browser-guard.ts"),
-    );
+  if (env.BROWSER_MCP_NATIVE !== "1") {
+    return [];
   }
-  return paths;
+  // From the real repo, not from wherever this file loaded: pi-local.sh may
+  // load vendor/ from a local copy, and a child working in the repo also
+  // discovers the repo's .pi/extensions. Two paths to one extension register
+  // it twice and fail the child's load; one path is deduplicated.
+  // vendor/pi-subagents-lite/src/agents → up four is the repo root.
+  const ownRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "..", "..");
+  const extensions = path.join(env.PI_STACK_REPO_ROOT || ownRoot, ".pi", "extensions");
+  return [path.join(extensions, "browser-mcp.ts"), path.join(extensions, "browser-guard.ts")];
 }
 
 /**

@@ -3,9 +3,8 @@
  *
  * The rule under test is "a subagent cannot reach Matrix". It is enforced on
  * path rather than on name because, measured against this checkout, the name is
- * not usable: `vendor/prinny-channel/extensions/index.ts`,
- * `vendor/pi-loop-mode/extensions/index.ts` and
- * `vendor/rtk-pi/extensions/index.ts` all reduce to the name `index`, and
+ * not usable: `vendor/prinny-channel/extensions/index.ts` and
+ * `vendor/pi-loop-mode/extensions/index.ts` both reduce to the name `index`, and
  * prinny's `pi.extensions` manifest names a directory so the package-name
  * fallback returns undefined.
  */
@@ -24,10 +23,10 @@ import {
   withSkillDenial,
 } from "../src/agents/subagent-denylist.ts";
 
-const PRINNY = "/home/claudeuser/qwen3.8-forge/vendor/prinny-channel/extensions/index.ts";
-const LOOP = "/home/claudeuser/qwen3.8-forge/vendor/pi-loop-mode/extensions/index.ts";
-const RTK = "/home/claudeuser/qwen3.8-forge/vendor/rtk-pi/extensions/index.ts";
-const GUARD = "/home/claudeuser/qwen3.8-forge/.pi/extensions/compaction-guard/index.ts";
+const PRINNY = "/repo/vendor/prinny-channel/extensions/index.ts";
+const LOOP = "/repo/vendor/pi-loop-mode/extensions/index.ts";
+const OTHER = "/repo/vendor/other/extensions/index.ts";
+const GUARD = "/repo/.pi/extensions/compaction-guard/index.ts";
 
 describe("isDeniedExtensionPath", () => {
   it("denies the Matrix channel", () => {
@@ -38,7 +37,7 @@ describe("isDeniedExtensionPath", () => {
     // The control. If these were denied too, the filter would be matching
     // `index` — which is exactly the mistake this file exists to avoid.
     assert.equal(isDeniedExtensionPath(LOOP), false);
-    assert.equal(isDeniedExtensionPath(RTK), false);
+    assert.equal(isDeniedExtensionPath(OTHER), false);
   });
 
   it("keeps the compaction guard, which a subagent needs in its own window", () => {
@@ -141,11 +140,17 @@ describe("withSkillDenial", () => {
 describe("subagentExtraExtensionPaths", () => {
   const always = () => true;
 
-  it("gives a child rtk by default — it cannot inherit it", () => {
-    const out = subagentExtraExtensionPaths({} as NodeJS.ProcessEnv, always);
-    assert.equal(out.length, 1);
-    assert.ok(out.some((p) => p.includes("/vendor/rtk-pi/")), "rtk must be there");
-    assert.ok(out.every((p) => p.startsWith("/")), "paths must be absolute for pi's loader");
+  const BROWSER = { BROWSER_MCP_NATIVE: "1", PI_STACK_REPO_ROOT: "/repo" } as NodeJS.ProcessEnv;
+
+  it("is empty by default", () => {
+    assert.deepEqual(subagentExtraExtensionPaths({} as NodeJS.ProcessEnv, always), []);
+  });
+
+  it("is the browser and its guard, together, when the parent has it natively", () => {
+    assert.deepEqual(subagentExtraExtensionPaths(BROWSER, always), [
+      "/repo/.pi/extensions/browser-mcp.ts",
+      "/repo/.pi/extensions/browser-guard.ts",
+    ]);
   });
 
   it("does NOT hand a child pi-loop-mode", () => {
@@ -156,27 +161,27 @@ describe("subagentExtraExtensionPaths", () => {
     // ladder and received its next loop turn, and a child that compacted had its
     // conversation replaced by the operator's loop handoff. See that package's
     // factory guard. It goes back when its state is per-session.
-    const out = subagentExtraExtensionPaths({} as NodeJS.ProcessEnv, always);
+    const out = subagentExtraExtensionPaths(BROWSER, always);
     assert.ok(!out.some((p) => p.includes("/vendor/pi-loop-mode/")), "loop must not be handed to a child");
   });
 
   it("never includes the Matrix channel in the default set", () => {
-    const out = subagentExtraExtensionPaths({} as NodeJS.ProcessEnv, always);
+    const out = subagentExtraExtensionPaths(BROWSER, always);
     assert.ok(!out.some((p) => p.includes("prinny")));
   });
 
   it("drops a default whose file is not there, rather than passing a dead path", () => {
-    assert.deepEqual(subagentExtraExtensionPaths({} as NodeJS.ProcessEnv, () => false), []);
+    assert.deepEqual(subagentExtraExtensionPaths(BROWSER, () => false), []);
   });
 
   it("is replaced wholesale by the env var, comma or colon separated", () => {
     assert.deepEqual(
-      subagentExtraExtensionPaths({ SUBAGENT_EXTRA_EXTENSIONS: `${LOOP},${RTK}` } as NodeJS.ProcessEnv, always),
-      [LOOP, RTK],
+      subagentExtraExtensionPaths({ SUBAGENT_EXTRA_EXTENSIONS: `${LOOP},${OTHER}` } as NodeJS.ProcessEnv, always),
+      [LOOP, OTHER],
     );
     assert.deepEqual(
-      subagentExtraExtensionPaths({ SUBAGENT_EXTRA_EXTENSIONS: `${LOOP}:${RTK}` } as NodeJS.ProcessEnv, always),
-      [LOOP, RTK],
+      subagentExtraExtensionPaths({ SUBAGENT_EXTRA_EXTENSIONS: `${LOOP}:${OTHER}` } as NodeJS.ProcessEnv, always),
+      [LOOP, OTHER],
     );
   });
 

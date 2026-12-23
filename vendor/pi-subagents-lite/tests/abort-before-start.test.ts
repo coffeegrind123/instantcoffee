@@ -13,8 +13,7 @@
  *
  * `forwardAbortSignal` (`src/agents/agent-runner.ts`) had only the second, and it
  * is called at the top of `runTurnLoop` — i.e. AFTER the whole of a child's
- * setup: `reloadAndMap()` running every extension factory (one of which,
- * `vendor/rtk-pi`, shells out to a subprocess), `createAgentSession()`,
+ * setup: `reloadAndMap()` running every extension factory, `createAgentSession()`,
  * `bindExtensions()`, `setActiveToolsByName()`. Seconds, on a 9p mount. An abort
  * inside that window was dropped, and:
  *
