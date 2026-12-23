@@ -1,0 +1,15 @@
+Why: pi's extension bridge lists extension commands only; skills and prompts loaded by flags are missing from the menu.
+
+diff --git a/apps/host/index.ts b/apps/host/index.ts
+index aac66fdb..7056fa52 100644
+--- a/apps/host/index.ts
++++ b/apps/host/index.ts
+@@ -106,6 +106,8 @@ import { HerdrSidebarConfig, snapshotWithoutHiddenTokens } from "./herdr-host/he
+ import { closeCodexDaemonSources } from "./agents/codex/codex-daemon.ts";
+ import { defaultCodexHome } from "./agents/codex/codex-home.ts";
+ import { holdOpenCodeNative } from "./panes/opencode-native.ts";
++// registers pi's live command list (agents/pi/pi-native-catalog.ts)
++import "./agents/pi/pi-native-catalog.ts";
+ import { holdCommandHistory } from "./agents/claude/claude-command-history.ts";
+ import { holdFilePool } from "./platform/file-pool.ts";
+ import { handleRequest, type RequestServices, type ServerContext } from "./routes/dispatch.ts";

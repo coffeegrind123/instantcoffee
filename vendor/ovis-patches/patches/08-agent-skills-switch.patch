@@ -1,0 +1,15 @@
+Why: every start wrote Ovis's skills into ~/.agents and ~/.claude. OVIS_AGENT_SKILLS=0 leaves them to Settings.
+
+diff --git a/apps/host/index.ts b/apps/host/index.ts
+index 7056fa52..56b60586 100644
+--- a/apps/host/index.ts
++++ b/apps/host/index.ts
+@@ -1031,7 +1031,7 @@ async function startServing(): Promise<void> {
+   if (!profile) console.log(`Runtime: ${choice.runtime} (${choice.reason})`);
+   // the skills an agent in this PC's terminals drives Ovis with, current with this version from every start, an update's
+   // included, unless the person removed them; here, not in createServer, so tests never write to the home folder
+-  if (!profile) {
++  if (!profile && process.env["OVIS_AGENT_SKILLS"] !== "0") {
+     try { installAgentSkills({ home: homedir(), env: process.env, version: appBuild.version() }, { automatic: true }); }
+     catch (error) { console.error(`Agent skills: ${error instanceof Error ? error.message : String(error)}`); }
+   }

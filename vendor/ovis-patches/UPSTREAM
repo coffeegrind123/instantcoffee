@@ -1,0 +1,8 @@
+# What .github/workflows/ovis-bundle.yml builds. Sourced by bash.
+# The commit behind both v0.5.19 and remote-v64.
+OVIS_REPO=ovis-sh/ovis
+OVIS_COMMIT=4f89e4a9521010953ed981c41ba93e6733f4ded4
+OVIS_BUNDLE=64
+# Part of the release tag, which is never overwritten: raise it with every
+# change to this directory or the workflow, and set it to 1 for a new bundle.
+OVIS_REVISION=1

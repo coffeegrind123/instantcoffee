@@ -1,0 +1,17 @@
+Why: Chat sends to a new pi only while its branch is "fresh"; extensions here record `custom` entries at start, so the first message was refused. Such an entry is no conversation: pi never sends it to the model.
+
+diff --git a/apps/host/integrations/pi-ask.ts b/apps/host/integrations/pi-ask.ts
+index 8cfd235f..24fd4646 100644
+--- a/apps/host/integrations/pi-ask.ts
++++ b/apps/host/integrations/pi-ask.ts
+@@ -204,8 +204,8 @@ export function createPiAskBridge(options: PiAskBridgeOptions): PiAskBridge {
+     } catch { return null; }
+   };
+ 
+-  /** The entries pi itself records as a session starts (its model and thinking level), before anything is said. */
+-  const isSetupEntry = (entry: unknown): boolean => isRecord(entry) && (entry["type"] === "model_change" || entry["type"] === "thinking_level_change");
++  /** What a session holds before anything is said: pi's own model and thinking level, and extensions' `custom` records. */
++  const isSetupEntry = (entry: unknown): boolean => isRecord(entry) && (entry["type"] === "model_change" || entry["type"] === "thinking_level_change" || entry["type"] === "custom");
+ 
+   /** pi-ask's own rule, on the branch pi is on now: what it reopens on resume and what /tree changes. */
+   const branchState = () => {

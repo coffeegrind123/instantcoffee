@@ -28,16 +28,15 @@ export interface Row {
   source: "user" | "skill" | "plugin";
   origin?: "user";
   id: string;
-  forms?: { match: "bare" | "other"; interaction: "terminal" }[];
-  visibility?: "terminal";
+  forms?: { match: "bare" | "other"; interaction: "dialog" }[];
 }
 
 /**
  * Commands whose handler draws its own TUI component (`ctx.ui.custom`), which
  * Ovis cannot turn into a card the way it does pi's select/confirm/input. Sent
  * from the chat, `/agents` opened its menu unseen and the next messages were
- * typed into it (2026-11-01). Listed as terminal commands, Ovis says so and the
- * menu is used from its Terminal tab. scripts/test_ovis.py fails when a package
+ * typed into it (2026-11-01). Listed as opening a dialog, one Ovis then finds no
+ * card for, the send ends as "Runs in the terminal" with a button to open it. scripts/test_ovis.py fails when a package
  * that calls ui.custom registers a command missing here.
  */
 export const TERMINAL_COMMANDS: readonly string[] = [
@@ -70,7 +69,7 @@ export function piCatalogRows(catalog: unknown, pane: PaneLike, alive: (pid: num
       ...(source === "skill" ? { origin: "user" as const } : {}),
       id: typeof command.path === "string" && command.path ? command.path : `pi:${command.source}:${command.name}`,
       ...(source === "plugin" && TERMINAL_COMMANDS.includes(command.name)
-        ? { forms: [{ match: "bare" as const, interaction: "terminal" as const }, { match: "other" as const, interaction: "terminal" as const }], visibility: "terminal" as const }
+        ? { forms: [{ match: "bare" as const, interaction: "dialog" as const }, { match: "other" as const, interaction: "dialog" as const }] }
         : {}),
     });
   }

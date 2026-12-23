@@ -1,0 +1,23 @@
+Why: pi writes no session file before the first message, so a command run first was invisible; the stack's bridge keeps a preview of it until then. Reads only: sends still go by pi's own word.
+
+diff --git a/apps/host/panes/transcript-paths.ts b/apps/host/panes/transcript-paths.ts
+index cffa176d..1580c516 100644
+--- a/apps/host/panes/transcript-paths.ts
++++ b/apps/host/panes/transcript-paths.ts
+@@ -24,6 +24,7 @@ import { ompHeldOpen, ompPaneRoute, ompRouteOwns, ompRouteStore, ompRouteTranscr
+ import { forgetWindowsHeldFile } from "../platform/windows-held-file.ts";
+ import { opencodeDatabasePath, opencodeSessionId } from "../agents/opencode/opencode.ts";
+ import { PI_NPM_ENTRY, piTranscriptPath, unwrittenSession } from "../agents/pi/pi.ts";
++import { piSessionPreview } from "../agents/pi/pi-session-preview.ts";
+ import type { PiBranchSelection } from "../../../packages/protocol/pi-ask-bridge.ts";
+ import { cmdTranscriptPath } from "../agents/cmd/cmd.ts";
+ import { defaultDevinDbPath } from "../agents/devin/devin.ts";
+@@ -661,6 +662,8 @@ export async function resolveTranscript(pane: HerdrPane, cwd: string, codexHome?
+       return { source: "gemini-transcript", path: found.path };
+     }
+     if (agent === "pi") {
++      const preview = piSessionPreview(pane.agent_session);
++      if (preview !== null) return { source: "pi-transcript", path: preview.path, piAgentDir: null, piFile: preview.identity };
+       const found = await piTranscriptPath(paneId, undefined, {
+         requireBranch: true, ...(known === undefined ? {} : { processInfo: known }),
+       });

@@ -1,0 +1,173 @@
+name: Ovis bundle
+
+# Ovis (github.com/ovis-sh/ovis) with this stack's patches, built by Ovis's own
+# scripts and published as a release of this repo; Dockerfile.pi downloads it by
+# sha256. What is built, and the release tag, come from vendor/ovis-patches/UPSTREAM.
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'vendor/ovis-patches/**'
+      - '.github/workflows/ovis-bundle.yml'
+
+# A second run waits, then stops at the tag check.
+concurrency:
+  group: ovis-bundle
+
+permissions:
+  contents: read
+
+jobs:
+  plan:
+    runs-on: ubuntu-24.04
+    outputs:
+      repo: ${{ steps.read.outputs.repo }}
+      commit: ${{ steps.read.outputs.commit }}
+      bundle: ${{ steps.read.outputs.bundle }}
+      tag: ${{ steps.read.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - id: read
+        name: Read UPSTREAM, and refuse a tag that exists
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          source vendor/ovis-patches/UPSTREAM
+          [[ "$OVIS_COMMIT" =~ ^[0-9a-f]{40}$ && "$OVIS_BUNDLE" =~ ^[0-9]+$ && "$OVIS_REVISION" =~ ^[0-9]+$ ]]
+          tag="ovis-bundle-v${OVIS_BUNDLE}-${OVIS_REVISION}"
+          # The matching-refs route answers [] for none, so an API error cannot read as "free".
+          taken="$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/$tag" --jq "[.[] | select(.ref == \"refs/tags/$tag\")] | length")"
+          if [[ "$taken" != 0 ]]; then
+            echo "::error::$tag exists and is never overwritten; raise OVIS_REVISION in vendor/ovis-patches/UPSTREAM"
+            exit 1
+          fi
+          {
+            echo "repo=$OVIS_REPO"
+            echo "commit=$OVIS_COMMIT"
+            echo "bundle=$OVIS_BUNDLE"
+            echo "tag=$tag"
+          } >> "$GITHUB_OUTPUT"
+
+  # Runs Ovis's code and its packages' code, so it can read only.
+  build:
+    needs: plan
+    timeout-minutes: 40
+    strategy:
+      matrix:
+        include:
+          - { os: ubuntu-24.04, platform: linux-x64 }
+          - { os: ubuntu-24.04-arm, platform: linux-arm64 }
+    runs-on: ${{ matrix.os }}
+    env:
+      HERDR_BUNDLE_PTY_SIDECAR: ${{ github.workspace }}/ovis/pty-sidecar/ovis-pty-sidecar-${{ matrix.platform }}
+    defaults:
+      run:
+        working-directory: ovis
+    steps:
+      - uses: actions/checkout@v4
+        with: { path: stack, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ needs.plan.outputs.repo }}
+          ref: ${{ needs.plan.outputs.commit }}
+          path: ovis
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with: { node-version: "22" }
+      # The version Ovis's own bundle workflow uses at this commit.
+      - uses: oven-sh/setup-bun@v2
+        with: { bun-version: "1.5.0", no-cache: true }
+
+      - name: Apply the stack's patches
+        env:
+          BUNDLE: ${{ needs.plan.outputs.bundle }}
+        run: |
+          grep -q "REMOTE_BUNDLE_VERSION = \"$BUNDLE\"" packages/protocol/machines.ts \
+            || { echo "::error::this commit does not build bundle $BUNDLE"; exit 1; }
+          bash ../stack/vendor/ovis-patches/apply.sh "$PWD"
+
+      - run: bun install --frozen-lockfile
+      - run: bun run typecheck
+
+      # pi for the sessions the stack's tests read back. Latest, as the container runs.
+      - name: Install pi
+        run: npm install --prefix "$RUNNER_TEMP/pi" --ignore-scripts --no-audit --no-fund @earendil-works/pi-coding-agent
+      - name: The stack's tests, and Ovis's own for what the patches touch
+        env:
+          HERDR_TEST_MODE: unit
+        run: |
+          export PI_PACKAGE="$RUNNER_TEMP/pi/node_modules/@earendil-works/pi-coding-agent"
+          # *.contract.test.ts need a running herdr.
+          mapfile -t near < <(find ./apps/host/agents/pi ./apps/host/agents/common ./apps/host/integrations \
+            -name '*.test.ts' -not -name '*.contract.test.ts' | sort)
+          (( ${#near[@]} > 10 )) || { echo "::error::found only ${#near[@]} of Ovis's tests"; exit 1; }
+          bun test "${near[@]}" \
+            ./apps/host/instantcoffee.test.ts \
+            ./apps/web/src/components/instantcoffee-picker.test.ts \
+            ./apps/host/approvals/pi.test.ts \
+            ./apps/host/panes/agent-catalog-install.test.ts \
+            ./apps/host/panes/conversation-metadata.test.ts \
+            ./apps/host/panes/outcome.test.ts \
+            ./apps/host/routes/session-creation.test.ts \
+            ./apps/web/src/components/AgentPicker.test.tsx \
+            ./apps/web/src/components/AgentsSettings.test.tsx \
+            ./apps/web/src/components/NewSessionDialog.test.tsx \
+            ./apps/web/src/components/WorktreeDialog.test.tsx \
+            ./apps/web/src/lib/settings.test.ts
+
+      - run: bun run build
+      - name: Pinned herdr, and the licences of what is republished
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          bun ./scripts/remote-bundle-assets.ts
+          mkdir -p remote-bundles
+          herdr="$(sed -n 's/^export const BUNDLE_HERDR_VERSION = "\(.*\)";$/\1/p' scripts/remote-bundle-assets.ts)"
+          gh api -H 'Accept: application/vnd.github.raw' "repos/herdrdev/herdr/contents/LICENSE?ref=v$herdr" > remote-bundles/LICENSE-herdr
+          cp LICENSE remote-bundles/LICENSE-ovis
+      - run: bun scripts/pty-sidecar.ts build ${{ matrix.platform }} pty-sidecar
+      - run: bun run scripts/build-remote-bundle.ts
+      - run: bun run scripts/remote-bundle-smoke.ts
+      - name: Start it as this stack does
+        run: bash ../stack/vendor/ovis-patches/check-bundle.sh "$PWD/remote-bundles/herdr-web-ui-${{ matrix.platform }}.tgz"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bundle-${{ matrix.platform }}
+          path: |
+            ovis/remote-bundles/herdr-web-ui-${{ matrix.platform }}.tgz
+            ovis/remote-bundles/LICENSE-*
+          if-no-files-found: error
+
+  # The only job that can write, and it runs nothing it built.
+  release:
+    needs: [plan, build]
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { path: bundles, merge-multiple: true }
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ needs.plan.outputs.tag }}
+          UPSTREAM: ${{ needs.plan.outputs.repo }}@${{ needs.plan.outputs.commit }}
+        run: |
+          cd bundles
+          for plat in x64 arm64; do mv "herdr-web-ui-linux-$plat.tgz" "ovis-linux-$plat.tgz"; done
+          sha256sum ovis-linux-x64.tgz ovis-linux-arm64.tgz | tee SHA256SUMS
+          { echo '### Dockerfile.pi'; echo '```'
+            echo "ARG OVIS_BUNDLE_TAG=$TAG"
+            echo "ARG OVIS_SHA256_LINUX_X64=$(sha256sum ovis-linux-x64.tgz | cut -d' ' -f1)"
+            echo "ARG OVIS_SHA256_LINUX_ARM64=$(sha256sum ovis-linux-arm64.tgz | cut -d' ' -f1)"
+            echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          # Creating the ref fails when the tag exists; `gh release create` alone would reuse it.
+          gh api "repos/$GH_REPO/git/refs" -f "ref=refs/tags/$TAG" -f "sha=$GITHUB_SHA" > /dev/null
+          gh release create "$TAG" --verify-tag --latest=false --title "$TAG" \
+            --notes "Ovis built from $UPSTREAM with the patches in vendor/ovis-patches at $GITHUB_SHA, and herdr as Ovis pins it. MIT and Apache-2.0; see the licence files." \
+            ovis-linux-x64.tgz ovis-linux-arm64.tgz SHA256SUMS LICENSE-ovis LICENSE-herdr

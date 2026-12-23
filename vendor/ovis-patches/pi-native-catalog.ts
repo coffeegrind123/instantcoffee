@@ -1,11 +1,11 @@
 /**
  * instantcoffee: pi's live command list for Ovis (see pi-native-catalog-rows.ts
- * and .pi/extensions/ovis-bridge.ts). Copied into Ovis's server/ and imported
- * from server/index.ts by scripts/ovis_patch.py.
+ * and .pi/extensions/ovis-bridge.ts). Imported by apps/host/index.ts
+ * (patches/01-pi-command-catalog.patch).
  */
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { registerCatalogSource } from "./catalog-sources.ts";
+import { registerCatalogSource } from "../common/catalog-sources.ts";
 import { piCatalogRows } from "./pi-native-catalog-rows.ts";
 
 const DIR = process.env.OVIS_PI_CATALOG_DIR || "/tmp/ovis/catalog";

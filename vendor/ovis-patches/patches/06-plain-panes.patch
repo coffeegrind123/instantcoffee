@@ -1,0 +1,113 @@
+Why: herdr's shell here starts pi in every new pane. A pane Ovis types a command or an agent into, or one opened as a Shell, has to be a plain shell; a bare new tab still opens on pi.
+
+diff --git a/apps/host/core/agent-controller.ts b/apps/host/core/agent-controller.ts
+index 8a4dcf04..fbe0e444 100644
+--- a/apps/host/core/agent-controller.ts
++++ b/apps/host/core/agent-controller.ts
+@@ -10,7 +10,7 @@ import { paneContext, resolveAgent } from "../agents/common/pane-context.ts";
+ import { openCodeFlagVersion, openCodeInstalledVersion } from "../agents/opencode/opencode-service.ts";
+ import { SHELL_AGENTS, type ShellAgentLocator } from "../agents/shell-agents.ts";
+ import { withCheck } from "../herdr/channel.ts";
+-import { agentManifests, agentRename, HerdrError, paneProcessInfo, paneRead } from "../herdr/client.ts";
++import { agentManifests, agentRename, HerdrError, paneProcessInfo, paneRead, PLAIN_PANE } from "../herdr/client.ts";
+ import { hcMachine } from "../herdr-core/runtime.ts";
+ import { requestFault } from "../herdr/worded-errors.ts";
+ import { paneControl, terminalModelReason, type PaneLane } from "../pane-models/pane-control.ts";
+@@ -151,7 +151,7 @@ export class AgentController {
+     try {
+       const current = this.sessions.captureLifetime();
+       const checkRuntime = () => { if (!current()) throw new HerdrError("connect_failed", "herdr changed while opening the pane"); };
+-      const { workspace_id, pane_id } = await this.sessions.create(target, current);
++      const { workspace_id, pane_id } = await this.sessions.create(agent ? { ...target, env: { ...PLAIN_PANE, ...target.env } } : target, current);
+       const created = { workspace_id, pane_id };
+       checkRuntime();
+       if (!agent) return { ...created, agent_started: false };
+diff --git a/apps/host/herdr/client.ts b/apps/host/herdr/client.ts
+index eeb022c4..b8fad561 100644
+--- a/apps/host/herdr/client.ts
++++ b/apps/host/herdr/client.ts
+@@ -267,6 +267,9 @@ export interface WorkspaceCreateResult {
+   root_pane: PaneInfo;
+ }
+ 
++/** The environment of a pane that must start as a plain shell (scripts/ovis-shims/pane-shell reads it). */
++export const PLAIN_PANE: Readonly<Record<string, string>> = { OVIS_PANE_PLAIN: "1" };
++
+ export async function workspaceCreate(
+   options: { cwd?: string; label?: string; env?: Record<string, string>; move?: string },
+   socketPath?: string,
+diff --git a/apps/host/panes/agent-catalog-install.ts b/apps/host/panes/agent-catalog-install.ts
+index 75946a3c..a81b455d 100644
+--- a/apps/host/panes/agent-catalog-install.ts
++++ b/apps/host/panes/agent-catalog-install.ts
+@@ -9,7 +9,7 @@
+ import { homedir } from "node:os";
+ import { AGENT_CATALOG, catalogPlatform, commandProblems, type AgentCatalogEntry, type AgentTabStarted, type CatalogPlatform } from "../../../packages/protocol/agent-catalog.ts";
+ import { hcMachine } from "../herdr-core/runtime.ts";
+-import { paneProcessInfo, sessionSnapshot, tabClose, tabCreate, workspaceCreate } from "../herdr/client.ts";
++import { paneProcessInfo, PLAIN_PANE, sessionSnapshot, tabClose, tabCreate, workspaceCreate } from "../herdr/client.ts";
+ import { ovisWriter, admitted, inputController } from "../terminal/input-ledger.ts";
+ import { badRequest, conflictResponse, jsonResponse, readJsonObject, setRequestRoute } from "../platform/http.ts";
+ import { errorResponse } from "../herdr/worded-errors.ts";
+@@ -22,7 +22,7 @@ export const INSTALL_PATH = "/api/agent-catalog/install";
+ async function openTab(label: string, home: string): Promise<{ paneId: string; tabId: string; workspaceId: string }> {
+   const snapshot = await sessionSnapshot();
+   const workspace = snapshot.workspaces[0];
+-  const options = { cwd: home, label };
++  const options = { cwd: home, label, env: PLAIN_PANE };
+   const created = workspace ? await tabCreate({ ...options, workspaceId: workspace.workspace_id }) : await workspaceCreate(options);
+   return { paneId: created.root_pane.pane_id, tabId: created.tab.tab_id, workspaceId: created.tab.workspace_id };
+ }
+diff --git a/apps/host/routes/workspace-routes.ts b/apps/host/routes/workspace-routes.ts
+index d2056754..3b9b4725 100644
+--- a/apps/host/routes/workspace-routes.ts
++++ b/apps/host/routes/workspace-routes.ts
+@@ -17,7 +17,7 @@ import { agentFault, type AgentPayload } from "../panes/agent-launch.ts";
+ import { createDirectory, expandedDirectory, listDirectories } from "../services/files/directories.ts";
+ import { scopeToPolicy, type FileSafetyScope } from "../services/files/file-view.ts";
+ import { FileSafetyError } from "../services/files/fs-safety.ts";
+-import { HerdrError, paneClose, sessionSnapshot, tabCreate, tabMove, tabRename, workspaceCreate, workspaceMove, workspaceRename, worktreeCreate, worktreeList, worktreeOpen, worktreeRemove } from "../herdr/client.ts";
++import { HerdrError, paneClose, PLAIN_PANE, sessionSnapshot, tabCreate, tabMove, tabRename, workspaceCreate, workspaceMove, workspaceRename, worktreeCreate, worktreeList, worktreeOpen, worktreeRemove } from "../herdr/client.ts";
+ import { badRequest, conflictResponse, isJsonObject, jsonResponse, readJsonObject, setRequestRoute } from "../platform/http.ts";
+ import { errorResponse, wordedHeaders } from "../herdr/worded-errors.ts";
+ import { paneContext } from "../agents/common/pane-context.ts";
+@@ -302,7 +302,7 @@ export async function handleWorkspaceRequest(request: Request, url: URL, pathnam
+       const status = await githubCliStatus();
+       if (status.gh === "missing") return conflictResponse("gh_missing", "GitHub CLI (gh) is not installed on this PC");
+       // a shell tab with no agent and no first message, made as Usage's sign-in tabs are (services/usage/usage-login.ts)
+-      const options = { cwd: homedir(), label: "GitHub sign-in" };
++      const options = { cwd: homedir(), label: "GitHub sign-in", env: PLAIN_PANE };
+       const created = workspaceId === null ? await workspaceCreate(options) : await tabCreate({ ...options, workspaceId });
+       const paneId = created.root_pane.pane_id;
+       broadcastAll({ type: "session-changed" });
+@@ -370,7 +370,7 @@ export async function handleWorkspaceRequest(request: Request, url: URL, pathnam
+         ...(inWorkspace ? { workspaceId: payload.workspace_id as string } : {}),
+         ...(cwd === undefined || cwd === null ? {} : { cwd }),
+         ...(typeof payload.label === "string" ? { label: payload.label } : {}),
+-        ...(payload.env === undefined ? {} : { env: payload.env as Record<string, string> }),
++        ...(payload.env === undefined && inWorkspace ? {} : { env: { ...(inWorkspace ? {} : PLAIN_PANE), ...payload.env as Record<string, string> | undefined } }),
+       }, agent, typeof payload.first_message !== "string" ? undefined : {
+         text: payload.first_message, requester, ask: askFirstMessage, queue: queueFirstMessage,
+       });
+diff --git a/apps/host/services/usage/usage-login.ts b/apps/host/services/usage/usage-login.ts
+index 40a8cba5..632d52e3 100644
+--- a/apps/host/services/usage/usage-login.ts
++++ b/apps/host/services/usage/usage-login.ts
+@@ -5,7 +5,7 @@ import { basename, dirname, isAbsolute, join, resolve } from "node:path";
+ import type { UsageProviderId } from "../../../../packages/protocol/protocol.ts";
+ import type { UsageLoginFollowed, UsageLoginPrompt, UsageLoginStarted } from "../../../../packages/protocol/usage-login.ts";
+ import { knownUsageProviders } from "../../../../packages/protocol/usage.ts";
+-import { paneClose, paneProcessInfo, sessionSnapshot, tabCreate, workspaceCreate } from "../../herdr/client.ts";
++import { paneClose, PLAIN_PANE, paneProcessInfo, sessionSnapshot, tabCreate, workspaceCreate } from "../../herdr/client.ts";
+ import { ovisWriter, admitted, inputController } from "../../terminal/input-ledger.ts";
+ import { loginPrompt, screenText, type PromptProvider } from "./usage-login-prompt.ts";
+ import { homeBefore, loginAccount, type LoginAccount, type LoginTarget } from "./usage-login-account.ts";
+@@ -618,7 +618,7 @@ export class UsageLoginService {
+       const workspace = snapshot.workspaces[0];
+       const options = {
+         // a home given as a relative path was found from this server's directory, and means it there
+-        cwd: againHome !== null && !isAbsolute(againHome) ? process.cwd() : this.home, label: again ? `${id} sign-in again` : `${id} sign-in${separate && !asDefault ? ` · ${body["name"]}` : ""}`, env,
++        cwd: againHome !== null && !isAbsolute(againHome) ? process.cwd() : this.home, label: again ? `${id} sign-in again` : `${id} sign-in${separate && !asDefault ? ` · ${body["name"]}` : ""}`, env: { ...PLAIN_PANE, ...env },
+       };
+       const created = workspace ? await tabCreate({ ...options, workspaceId: workspace.workspace_id }) : await workspaceCreate(options);
+       const paneId = created.root_pane.pane_id;

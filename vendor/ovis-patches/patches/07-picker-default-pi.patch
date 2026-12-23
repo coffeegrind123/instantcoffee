@@ -1,0 +1,27 @@
+Why: until a browser has made a choice, the New workspace dialog starts on pi, not Shell.
+
+diff --git a/apps/web/src/components/AgentPicker.tsx b/apps/web/src/components/AgentPicker.tsx
+index 78990520..ad277778 100644
+--- a/apps/web/src/components/AgentPicker.tsx
++++ b/apps/web/src/components/AgentPicker.tsx
+@@ -14,7 +14,7 @@ const LAST_AGENT_KEY = "ovis:new-session-agent";
+ 
+ export function rememberedAgent(): string {
+   try {
+-    return window.localStorage.getItem(LAST_AGENT_KEY) ?? "";
++    return window.localStorage.getItem(LAST_AGENT_KEY) ?? "pi";
+   } catch {
+     return "";
+   }
+diff --git a/apps/web/src/components/NewSessionDialog.test.tsx b/apps/web/src/components/NewSessionDialog.test.tsx
+index 25ca307d..dbc0c5cb 100644
+--- a/apps/web/src/components/NewSessionDialog.test.tsx
++++ b/apps/web/src/components/NewSessionDialog.test.tsx
+@@ -109,6 +109,7 @@ describe("NewSessionDialog", () => {
+   it("renders UiDialog form markers, submits workspace creation, and closes only AgentPicker on Escape when picker is open", async () => {
+     let closed = 0;
+     const created: Array<[string, boolean]> = [];
++    page.window.localStorage.setItem("ovis:new-session-agent", "");
+     await page.render(
+       <SettingsProvider>
+         <MachineContext.Provider value="local">

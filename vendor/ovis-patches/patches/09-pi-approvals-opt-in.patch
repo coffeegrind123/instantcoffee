@@ -1,0 +1,45 @@
+Why: a pi started from Ovis asked before every shell command, unlike the same pi started anywhere else in this stack. The Settings switch still turns it on.
+
+diff --git a/apps/host/index.ts b/apps/host/index.ts
+index 56b60586..124893e9 100644
+--- a/apps/host/index.ts
++++ b/apps/host/index.ts
+@@ -410,8 +410,8 @@ export function createServer(
+     onCommand: (paneId, kind, command) => noteHookCommand(paneId, kind, command),
+     onContext: (paneId, context) => core.hookContextChanged(paneId, context),
+     onDelta: (paneId, _kind, delta) => publishConversationDelta(paneId, delta),
+-    // pi's approvals stay on until a browser turns the shared setting off
+-    wanted: (kind) => kind !== "pi" || preferences.get().settings.piApprovals !== false,
++    // pi's approvals stay off until a browser turns the shared setting on
++    wanted: (kind) => kind !== "pi" || preferences.get().settings.piApprovals === true,
+   });
+   const codexServers = new CodexServers(approvals);
+   // on herdr-core an agent pinned here is pinned in the Herdr app and its other clients too
+diff --git a/apps/web/src/lib/settings-model.ts b/apps/web/src/lib/settings-model.ts
+index 34bb1c1c..d3b17f37 100644
+--- a/apps/web/src/lib/settings-model.ts
++++ b/apps/web/src/lib/settings-model.ts
+@@ -398,7 +398,7 @@ export const DEFAULT_SETTINGS: Settings = {
+   claudeLaunchEffort: "",
+   codexLaunchModel: "",
+   codexLaunchEffort: "",
+-  piApprovals: true,
++  piApprovals: false,
+   agentPermissions: {},
+   agentModels: {},
+ };
+diff --git a/apps/web/src/lib/settings.test.ts b/apps/web/src/lib/settings.test.ts
+index ffc9f718..1c40cb37 100644
+--- a/apps/web/src/lib/settings.test.ts
++++ b/apps/web/src/lib/settings.test.ts
+@@ -629,8 +629,8 @@ it("accepts only booleans for switches and keeps device choices local", () => {
+       "suggestionChip", "alertSound", "wrapCode", "filesPanel", "reuseExternalLinkTab",
+     ]],
+     ["device", true, ["foldWork", "composerAttachLongPaste", "predictiveEchoUnderline", "paneClipboard", "alertsOn"]],
+-    ["shared", false, ["showQuickReplies", "showUsage"]],
+-    ["shared", true, ["autoSendQueued", "showPullRequests", "piApprovals"]],
++    ["shared", false, ["showQuickReplies", "showUsage", "piApprovals"]],
++    ["shared", true, ["autoSendQueued", "showPullRequests"]],
+   ] as const;
+   for (const [scope, initial, keys] of switches) {
+     for (const key of keys) {

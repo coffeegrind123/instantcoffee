@@ -33,10 +33,9 @@ describe("piCatalogRows", () => {
     ]);
   });
 
-  test("a command that draws its own TUI is a terminal command", () => {
+  test("a command that draws its own TUI opens a dialog, which Ovis ends in the terminal", () => {
     const rows = piCatalogRows({ ...catalog, commands: [{ name: "agents", source: "extension" }] }, pane, alive);
-    assert.equal(rows?.[0].visibility, "terminal");
-    assert.deepEqual(rows?.[0].forms?.map((f) => f.interaction), ["terminal", "terminal"]);
+    assert.deepEqual(rows?.[0].forms, [{ match: "bare", interaction: "dialog" }, { match: "other", interaction: "dialog" }]);
   });
 
   test("another pane's file is refused", () => {

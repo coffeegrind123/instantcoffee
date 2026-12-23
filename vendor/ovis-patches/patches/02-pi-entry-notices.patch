@@ -1,0 +1,23 @@
+Why: the chat shows only `custom_message` entries; this stack's reports and notices are `custom` entries, which pi never sends to the model.
+
+diff --git a/apps/host/agents/common/transcript-records.ts b/apps/host/agents/common/transcript-records.ts
+index 17c7b20a..6cb4224d 100644
+--- a/apps/host/agents/common/transcript-records.ts
++++ b/apps/host/agents/common/transcript-records.ts
+@@ -5,6 +5,7 @@ import { skillInvocationPrompt, skillPromptMessage } from "./skill-activity.ts";
+ import { trimOutput } from "./tool-output.ts";
+ import { inlineImageType, ompBlobDigest, ompBlobImageType } from "./codex-images.ts";
+ import { omoAnswerEntry, type OmoAskState, omoAskUpdates } from "./omo-ask.ts";
++import { piEntryNotice } from "../pi/pi-entry-notices.ts";
+ 
+ type Row = Record<string, unknown>;
+ export const record = (value: unknown): Row => value !== null && typeof value === "object" && !Array.isArray(value) ? value as Row : {};
+@@ -206,6 +207,8 @@ const GJC_IRC_MESSAGES = new Set(["irc:incoming", "irc:autoreply", "irc:relay"])
+  */
+ export function piNotice(value: unknown): Extract<ConversationPart, { kind: "notice" }> | null {
+   const entry = record(value);
++  const ours = piEntryNotice(entry);
++  if (ours !== undefined) return ours;
+   if (entry.type !== "custom_message" || entry.display === false || typeof entry.content !== "string") return null;
+   if ((entry.attribution === "agent" || entry.attribution === undefined) && typeof entry.customType === "string" && GJC_IRC_MESSAGES.has(entry.customType)) return null;
+   const text = entry.content.trim().replace(/^<system-notice>\s*/, "").replace(/\s*<\/system-notice>$/, "").trim();

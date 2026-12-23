@@ -1,0 +1,32 @@
+Why: pi records thinking "off" for a model whose effort the proxy applies; the bridge's `ovis-meta` entry names the real one and outranks it.
+
+diff --git a/apps/host/panes/conversation-metadata.ts b/apps/host/panes/conversation-metadata.ts
+index 5c6ec0e5..c854e5af 100644
+--- a/apps/host/panes/conversation-metadata.ts
++++ b/apps/host/panes/conversation-metadata.ts
+@@ -92,9 +92,12 @@ export function claudeSetting(value: unknown): { model?: string; effort?: string
+  */
+ export interface MetadataFold { piProvider: string | null }
+ 
++/** `stack_effort`: the effort came from `ovis-meta`, so a later fold over the same session keeps it. */
++type StackMetadata = ConversationMetadata & { stack_effort?: true };
++
+ /** Codex turn_context is a snapshot; omp/omo setting changes are separate events. */
+-export function parseConversationMetadata(text: string, source: ConversationResponse["source"], before?: ConversationMetadata, piAgentDir?: string | null, fold?: MetadataFold): ConversationMetadata {
+-  const metadata: ConversationMetadata = before ? { ...before } : { model: null, reasoning_effort: null };
++export function parseConversationMetadata(text: string, source: ConversationResponse["source"], before?: StackMetadata, piAgentDir?: string | null, fold?: MetadataFold): StackMetadata {
++  const metadata: StackMetadata = before ? { ...before } : { model: null, reasoning_effort: null };
+   // Agy's exported rows do not attest the selected model or reasoning effort.
+   if (source === "agy-transcript") return metadata;
+   // Kimi's loop names the model and thinking effort on every request.
+@@ -176,7 +179,9 @@ export function parseConversationMetadata(text: string, source: ConversationResp
+           if (piProvider === null) delete metadata.provider; else metadata.provider = piProvider;
+         }
+       }
+-      if (entry.type === "thinking_level_change") metadata.reasoning_effort = label(entry.thinkingLevel);
++      const stackEffort = source === "pi-transcript" && entry.type === "custom" && entry.customType === "ovis-meta" ? label(record(entry.data).reasoningEffort) : null;
++      if (stackEffort !== null) { metadata.reasoning_effort = stackEffort; metadata.stack_effort = true; }
++      if (entry.type === "thinking_level_change" && !metadata.stack_effort) metadata.reasoning_effort = label(entry.thinkingLevel);
+       const message = piMessage(entry) ?? {};
+       if (entry.type === "message" && message.role === "assistant" && label(message.model)) {
+         metadata.model = label(message.model);

@@ -6,10 +6,10 @@
  * a Matrix bridge's output and every ctx.ui.notify (saved by
  * .pi/extensions/ovis-bridge.ts) lived only on pi's screen.
  *
- * Pure (no Ovis imports): scripts/ovis_patch.py copies it into Ovis's server/
- * and its piNotice calls it; this stack's CI tests it with plain node, and
+ * Pure (no Ovis imports): the bundle build (ovis-bundle.yml) puts it beside Ovis's
+ * pi reader, whose piNotice calls it; this stack's CI tests it with plain node, and
  * scripts/test_ovis.py fails when an extension in the repo registers an entry
- * renderer for a type not listed in NOTICE_TYPES, so a new one cannot stay
+ * renderer for a type not listed in FORMATS, so a new one cannot stay
  * invisible in Ovis by accident.
  */
 
@@ -57,13 +57,14 @@ const FORMATS: Record<string, (data: unknown) => string> = {
   "prinny-output": (data) => text(data),
 };
 
-export const NOTICE_TYPES: readonly string[] = Object.keys(FORMATS);
+/** Whether an entry of this type is one this stack answers a command with. */
+export const isNoticeType = (customType: unknown): boolean => typeof customType === "string" && Object.hasOwn(FORMATS, customType);
 
 /** A notice for one of this stack's entries; undefined when the entry is not one (Ovis's own rules apply). */
 export function piEntryNotice(value: unknown): Notice | null | undefined {
   const entry = row(value);
   if (entry.type !== "custom" || typeof entry.customType !== "string") return undefined;
-  const format = FORMATS[entry.customType];
+  const format = Object.hasOwn(FORMATS, entry.customType) ? FORMATS[entry.customType] : undefined;
   if (!format) return undefined;
   const said = format(entry.data).trim();
   return said ? { kind: "notice", text: said, source: entry.customType } : null;

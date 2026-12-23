@@ -1,0 +1,29 @@
+Why: a command that answers with one of this stack's entries read "No result seen"; pi marks no command start, so an entry written after the send and before the next one is its result.
+
+diff --git a/apps/host/panes/outcome.ts b/apps/host/panes/outcome.ts
+index 543a0300..8d17ebca 100644
+--- a/apps/host/panes/outcome.ts
++++ b/apps/host/panes/outcome.ts
+@@ -1,4 +1,5 @@
+ import type { CommandForm, CommandOutcome, SlashCommand } from "../../../packages/protocol/protocol.ts";
++import { isNoticeType } from "../agents/pi/pi-entry-notices.ts";
+ import { skillSyntax } from "../../../packages/protocol/skill-syntax.ts";
+ import { withoutClaudeSidePanel } from "../dialogs/claude.ts";
+ import { cleanLine, type DialogReader, type ParsedPrompt } from "../dialogs/shared.ts";
+@@ -117,7 +118,7 @@ export function commandTranscriptRecords(text: string, start = 0): CommandTransc
+     try {
+       const entry = object(JSON.parse(line));
+       if (["system", "user", "message", "response_item", "event_msg", "model_change", "thinking_level_change", "compaction", "compacted"].includes(String(entry.type))
+-        || (entry.type === "custom" && entry.customType === "context_clear")) {
++        || (entry.type === "custom" && (entry.customType === "context_clear" || isNoticeType(entry.customType)))) {
+         records.push({ offset, entry });
+       } else if (entry.type === "custom_message" && entry.customType === "skill-prompt") {
+         const { name, args } = object(entry.details);
+@@ -302,6 +303,7 @@ function transcriptEvidence(sent: CommandSend, records: readonly CommandTranscri
+     const name = invocation.name.toLocaleLowerCase();
+     const argument = invocation.argument.split(/\s+/u)[0] ?? "";
+     if (used.has(offset)) continue;
++    if (sent.agent === "pi" && entry.type === "custom" && isNoticeType(entry.customType)) return evidence;
+     if (["pi", "omp", "gjc", "omo"].includes(sent.agent) && PI_EVIDENCE_TYPES.has(String(entry.type))) {
+       if (entry.type === "model_change" && ["model", "models", "switch"].includes(name) && argument) {
+         const model = typeof entry.model === "string" ? entry.model : entry.modelId;
