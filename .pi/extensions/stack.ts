@@ -23,7 +23,7 @@
  * prefill collapsed; it should not be able to restart llama mid-task.
  */
 
-import type { ExtensionAPI, ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
+import type { AgentToolResult, ExtensionAPI, ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
 import { Box, Text } from "@earendil-works/pi-tui";
 import { Type } from "typebox";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
@@ -35,6 +35,7 @@ import {
 	STACK_SUBCOMMANDS,
 	envDisplayValue,
 	isSecretKey,
+	launchKeysIn,
 	isStackSubcommand,
 	localCommandUnavailable,
 	modeBackend,
@@ -126,6 +127,13 @@ function parseEnvFileKeys(path: string): Set<string> {
 }
 
 class StackEnv {
+	/**
+	 * Keys pi-local.sh exported from these same files for pi's extensions
+	 * (stack_export in scripts/lib.sh). Not an operator's override: read as one,
+	 * `/stack set` refused them and told the operator to remove an export that
+	 * was never made.
+	 */
+	private static launcherExports = new Set((process.env.PI_STACK_LAUNCH_EXPORTS ?? "").split(","));
 	private merged = new Map<string, string>();
 	private fromEnvFile = new Map<string, string>();
 	private fromLocalFile = new Map<string, string>();
@@ -153,17 +161,21 @@ class StackEnv {
 		// Optional documented keys matter when their only value is exported —
 		// notably ANTHROPIC_API_KEY, which should never be written to .env.
 		for (const k of parseEnvFileKeys(join(root, ".env.local.example"))) {
-			if (Object.prototype.hasOwnProperty.call(process.env, k)) this.visibleKeys.add(k);
+			if (StackEnv.exported(k)) this.visibleKeys.add(k);
 		}
 	}
 
+	private static exported(key: string): boolean {
+		return Object.prototype.hasOwnProperty.call(process.env, key) && !StackEnv.launcherExports.has(key);
+	}
+
 	get(key: string, fallback = ""): string {
-		if (Object.prototype.hasOwnProperty.call(process.env, key)) return process.env[key] ?? "";
+		if (StackEnv.exported(key)) return process.env[key] ?? "";
 		return this.merged.get(key) ?? fallback;
 	}
 
 	precedenceSource(key: string): string | null {
-		if (Object.prototype.hasOwnProperty.call(process.env, key)) return "the environment";
+		if (StackEnv.exported(key)) return "the environment";
 		if (this.fromLocalFile.has(key)) return ".env.local";
 		return null;
 	}
@@ -234,53 +246,17 @@ function readCompose(root: string): ComposeInfo {
 }
 
 /**
- * Keys consumed by scripts/pi-local.sh when it launches pi, not by any
- * container. Changing one needs a pi restart, not a 20-minute model reload —
- * a distinction worth making before someone recreates llama for nothing.
+ * Keys read when pi is launched. Changing one needs a pi restart, not a
+ * 20-minute model reload. Read out of the launcher rather than listed here: the
+ * list had fallen 40 keys behind it.
  */
-const CLIENT_ONLY_KEYS = new Set([
-	"PI_MAX_TOKENS",
-	"PI_CONTEXT_FILES",
-	"PI_EXTRA_ARGS",
-	"PI_AUTO_UPDATE",
-	"PI_UPDATE_INTERVAL_H",
-	"MCP2CLI_ENABLED",
-	"THINK_LANG",
-	"STACK_BACKEND",
-	"STACK_LAST_LOCAL_MODE",
-	"ANTHROPIC_MODEL",
-	"ANTHROPIC_SUBAGENT_MODEL",
-	"ANTHROPIC_ADVISOR_MODEL",
-	"PI_CONTEXT_WINDOW",
-	"PI_CACHE_SHORT_SECONDS",
-	"PI_CACHE_LONG_SECONDS",
-	"PI_CACHE_WARMING",
-	"PI_SHOW_CACHE_MISS_NOTICES",
-	"PI_CACHE_RETENTION",
-	"PI_UPDATE_MODELS_ON_LAUNCH",
-	"PI_COMPACTION_AT_PCT",
-	"PI_COMPACTION_KEEP_PCT",
-	"PI_OFFLINE",
-	"ORCHESTRATOR",
-	"SUBAGENTS_ENABLED",
-	"SUBAGENT_MODEL",
-	"ADVISOR_MODEL",
-	"TEAM_SOLVE_ENABLED",
-	"TEAM_SOLVE_FABLE_MODEL",
-	"TEAM_SOLVE_OPUS_MODEL",
-	"TEAM_SOLVE_SONNET_MODEL",
-	"TEAM_SOLVE_HAIKU_MODEL",
-	"TEAM_SOLVE_FABLE_THINKING",
-	"TEAM_SOLVE_OPUS_THINKING",
-	"TEAM_SOLVE_SONNET_THINKING",
-	"TEAM_SOLVE_HAIKU_THINKING",
-	"TEAM_SOLVE_DEFAULT_PROFILE",
-	"TEAM_SOLVE_MAX_ROUNDS",
-	"TEAM_SOLVE_MAX_HOURS",
-	"TEAM_SOLVE_ROLE_TIMEOUT",
-	"TEAM_SOLVE_CHECK_TIMEOUT",
-	"TEAM_SOLVE_ROLE_RETRIES",
-]);
+function launchKeys(root: string): Set<string> {
+	try {
+		return launchKeysIn(readFileSync(join(root, "scripts", "pi-local.sh"), "utf8"));
+	} catch {
+		return new Set();
+	}
+}
 
 // --- http --------------------------------------------------------------------
 
@@ -465,36 +441,11 @@ const LOCAL_HEADLINE_KEYS = [
 /**
  * The verdict of one `pi.exec`, with `killed` read before `code`.
  *
- * Forge fork, eighteenth pass (AI5). `pi.exec` is pi's `execCommand`
- * (`core/exec.js`), whose body is a `new Promise((resolve) => …)` with no
- * `reject` in it, and which resolves a child it killed on its own timeout with
- * `code: code ?? 0` — a signalled child exits with a signal and NO code. So
- * `result.code === 0` is TRUE for a command that never finished, and a
- * code-first verdict reads a wedge as a success that printed nothing.
- *
- * The seventeenth pass fixed the two call sites in this file where that produced
- * a wrong READING — `docker ps` (every container reported "not running") and
- * `dockerVram` — and left the other seven with a reason written into
- * `context/testing/probes/u2-the-probe-that-did-not-answer.mjs`:
- *
- * > The remaining seven are script runners whose output is reported verbatim,
- * > where a wedge shows up as empty output rather than as a wrong verdict.
- *
- * Five of the seven do not report output verbatim; they choose a verdict from
- * `r.code` and say a sentence about it. The worst two are the pair that recreate
- * llama, which originally used a 600-second timeout in a file whose own text
- * says the cold load is "~9-20 minutes" — inside the operation's normal
- * duration. A killed `compose up -d --force-recreate llama` reported *"llama
- * recreated"*, at `warn`, to an operator who then waits for a container that was
- * never brought up. `/stack set` was the same shape one layer quieter: a killed
- * `env_set` was reported as `KEY: old -> new`, i.e. as an .env write that did
- * not happen.
- *
- * One helper rather than seven inline tests, for the reason
- * `vendor/pi-subagents-lite/src/spawn/git-failure.ts` is one module: the next
- * `pi.exec` in this file will be written by somebody reading a neighbour.
- * `tests/exec-verdicts.test.ts` in that package is the standing scan, and it now
- * covers this directory too.
+ * pi resolves a child it killed on the timeout instead of rejecting: code 143
+ * since 1.5, 0 before that. Either way the output is not an answer, and "exited
+ * 143" would not say that the command never finished. Every `pi.exec` in this
+ * file goes through here; vendor/pi-subagents-lite/tests/exec-verdicts.test.ts
+ * scans for one that does not.
  *
  * Returns undefined when the command really did run and exit 0.
  */
@@ -513,8 +464,16 @@ export function execVerdict(
 	return undefined;
 }
 
-async function collectStatus(pi: ExtensionAPI, env: StackEnv, compose: ComposeInfo): Promise<StackStatus> {
-	const backend = stackBackend(env.get("STACK_BACKEND"));
+/**
+ * `backend` is the one this pi session was launched on; `env` is the files as
+ * they are now, so an edit made mid-session shows up.
+ */
+async function collectStatus(
+	pi: ExtensionAPI,
+	env: StackEnv,
+	compose: ComposeInfo,
+	backend: StackBackend,
+): Promise<StackStatus> {
 	const headlineKeys = backend === "anthropic" ? HOSTED_HEADLINE_KEYS : LOCAL_HEADLINE_KEYS;
 	const settings = headlineKeys
 		.filter((k) => env.get(k) !== "")
@@ -536,7 +495,7 @@ async function collectStatus(pi: ExtensionAPI, env: StackEnv, compose: ComposeIn
 				shortSeconds: Number(env.get("PI_CACHE_SHORT_SECONDS") || "300"),
 				longSeconds: Number(env.get("PI_CACHE_LONG_SECONDS") || "3600"),
 				warming: env.get("PI_CACHE_WARMING") || "idle",
-				retention: env.get("PI_CACHE_RETENTION") || "long",
+				retention: env.get("PI_CACHE_RETENTION") || "short",
 			},
 			compaction: {
 				atPct: Number(env.get("PI_COMPACTION_AT_PCT") || "0.28"),
@@ -651,22 +610,9 @@ async function collectStatus(pi: ExtensionAPI, env: StackEnv, compose: ComposeIn
 }
 
 /**
- * What docker says is running, or null when it did not say.
- *
- * Seventeenth pass (AH3): `!killed` before `code`, and it is not defensive.
- * `pi.exec` is pi's `execCommand`, which resolves a child it killed on its own
- * timeout with `code: code ?? 0` — a signalled child exits with a signal and NO
- * code — and an empty stdout. So a docker daemon that did not answer within ten
- * seconds arrived looking exactly like a healthy `docker ps` that listed
- * nothing, and every container in the compose file was reported "not running".
- * On this box the documented way docker wedges is memory pressure, which is also
- * exactly when an operator runs `/stack status`, and the obvious next action on
+ * What docker says is running, or null when it did not say. A daemon that did
+ * not answer must not read as "nothing is running": the obvious next step on
  * that report is to recreate containers that are fine.
- *
- * Eighteenth pass (AI5): lifted out of `collectStatus`'s `Promise.allSettled`
- * array so the verdict sits next to the call. It was twenty-three lines away,
- * which is correct and invisible to a scan — and `tests/exec-verdicts.test.ts`
- * now covers this directory, with a twelve-line window.
  */
 async function dockerPs(pi: ExtensionAPI): Promise<Map<string, { state: string; uptime: string }> | null> {
 	try {
@@ -699,10 +645,6 @@ async function dockerVram(pi: ExtensionAPI, compose: ComposeInfo): Promise<strin
 			["exec", name, "nvidia-smi", "--query-gpu=name,memory.used,memory.total", "--format=csv,noheader"],
 			{ timeout: 15_000 },
 		);
-		// `killed` first, for the reason spelled out at the `docker ps` call site:
-		// a wedged daemon resolves `code: 0` with nothing on stdout, and `""` is
-		// not a VRAM reading. Through `execVerdict` since AI5, so there is one
-		// implementation of the rule in this file rather than a copy per site.
 		if (execVerdict(r, 15_000)) return null;
 		return r.stdout.trim().split("\n")[0] || null;
 	} catch {
@@ -925,7 +867,7 @@ export default function stackExtension(pi: ExtensionAPI) {
 			"stack_status is read-only. Restarting or reconfiguring the stack is a user action via /stack; do not ask to run it as a tool.",
 		],
 		parameters: Type.Object({}),
-		async execute() {
+		async execute(): Promise<AgentToolResult<Record<string, string>>> {
 			const problem = stackBackendProblem(env.get("STACK_BACKEND"));
 			if (problem) {
 				return {
@@ -934,7 +876,7 @@ export default function stackExtension(pi: ExtensionAPI) {
 					isError: true,
 				};
 			}
-			const s = await collectStatus(pi, env, compose);
+			const s = await collectStatus(pi, currentEnv(), compose, stackBackend(env.get("STACK_BACKEND")));
 			return {
 				content: [{ type: "text", text: statusLines(s).join("\n") }],
 				details:
@@ -1087,7 +1029,7 @@ export default function stackExtension(pi: ExtensionAPI) {
 			`subagents     ${configured.get("ANTHROPIC_SUBAGENT_MODEL") || "claude-haiku-5-5"}`,
 			`advisor       ${configured.get("ANTHROPIC_ADVISOR_MODEL") || "claude-fable-5-2"}`,
 			`context       ${configured.get("PI_CONTEXT_WINDOW") || "1000000"}`,
-			`cache         ${configured.get("PI_CACHE_WARMING") || "idle"}/${configured.get("PI_CACHE_RETENTION") || "long"}`,
+			`cache         ${configured.get("PI_CACHE_WARMING") || "idle"}/${configured.get("PI_CACHE_RETENTION") || "short"}`,
 			"",
 			...(configuredProblem || sessionProblem
 				? ["Fix STACK_BACKEND with /stack mode coding or /stack mode anthropic."]
@@ -1100,7 +1042,7 @@ export default function stackExtension(pi: ExtensionAPI) {
 	async function showStatus(ctx: ExtensionCommandContext) {
 		ctx.ui.setWorkingMessage?.("Reading stack status…");
 		try {
-			const s = await collectStatus(pi, env, compose);
+			const s = await collectStatus(pi, currentEnv(), compose, stackBackend(env.get("STACK_BACKEND")));
 			report("stack", statusLines(s), stackStatusTone(s));
 		} finally {
 			ctx.ui.setWorkingMessage?.(undefined);
@@ -1134,7 +1076,6 @@ export default function stackExtension(pi: ExtensionAPI) {
 
 		if (!target) {
 			const r = await pi.exec("bash", [script], { cwd: root!, timeout: 60_000 });
-			// AI5: `killed` before `code`. See execVerdict.
 			const bad = execVerdict(r, 60_000);
 			report(
 				"stack mode",
@@ -1231,9 +1172,7 @@ export default function stackExtension(pi: ExtensionAPI) {
 		}
 
 		const applied = await pi.exec("bash", [script, target], { cwd: root!, timeout: 120_000 });
-		// AI5: `killed` before `code`, and read HERE, next to the call, because
-		// twelve lines is what `tests/exec-verdicts.test.ts` scans. A `mode.sh`
-		// killed at 120s rewrote an unknown number of .env keys, so the
+		// A `mode.sh` killed at 120s rewrote an unknown number of .env keys, so the
 		// confirmation below — which then offers to recreate llama on the mode it
 		// claims is set — must not be printed.
 		const applyBad = execVerdict(applied, 120_000);
@@ -1291,7 +1230,7 @@ export default function stackExtension(pi: ExtensionAPI) {
 			const bash =
 				`set -euo pipefail\nsource "${join(root!, "scripts", "lib.sh")}"\ncompose up -d --force-recreate llama\n`;
 			const r = await pi.exec("bash", ["-c", bash], { cwd: root!, timeout: LLAMA_RECREATE_TIMEOUT_MS });
-			// AI5: `killed` before `code`. The timeout covers the measured cold
+			// The timeout covers the measured cold
 			// load, so a killed `compose up` is never reported as "llama recreated".
 			const bad = execVerdict(r, LLAMA_RECREATE_TIMEOUT_MS);
 			report(
@@ -1428,7 +1367,7 @@ export default function stackExtension(pi: ExtensionAPI) {
 
 		const owners = compose.keyOwners.get(key) ?? [];
 		const runtime = owners.filter((o) => o === "llama" || o === "forge");
-		const clientOnly = CLIENT_ONLY_KEYS.has(key);
+		const readAtLaunch = launchKeys(root!).has(key);
 
 		// Each service gets its own reason for why this cannot be applied live —
 		// they are genuinely different, and "restart it" is easier to accept when
@@ -1442,12 +1381,13 @@ export default function stackExtension(pi: ExtensionAPI) {
 			|| (activeBackend === "anthropic" && runtime.length > 0);
 		const consequence = inactiveBackend
 			? `Saved for the other backend. It has no effect in the active ${activeBackend} mode until you switch and relaunch pi.`
-			: clientOnly
+			: readAtLaunch && !runtime.length
 			? "Read by scripts/pi-local.sh at launch — restart pi to pick it up. No container restart needed."
 			: runtime.length
 				? `Read by ${runtime.join(" and ")} at startup. ${why}, so this only takes effect after: ` +
 					restartCommand(runtime) +
-					(runtime.includes("llama") ? "  (llama is a ~20 minute cold load on this box)" : "")
+					(runtime.includes("llama") ? "  (llama is a ~20 minute cold load on this box)" : "") +
+					(readAtLaunch ? "\nThen relaunch pi: it read the old value when it started." : "")
 				: owners.length
 					? `Used by ${owners.join(", ")} — one-shot tooling, picked up on their next run.`
 					: "Not referenced by docker-compose.yml — it may be read by a script at run time.";
@@ -1474,7 +1414,7 @@ export default function stackExtension(pi: ExtensionAPI) {
 			cwd: root!,
 			timeout: 20_000,
 		});
-		// AI5: `killed` before `code`. `env_set` rewrites .env in place; a killed
+		// `env_set` rewrites .env in place; a killed
 		// one may have written nothing, or half of it, and the line below reports
 		// the edit as done.
 		const setBad = execVerdict(r, 20_000);
@@ -1531,7 +1471,7 @@ export default function stackExtension(pi: ExtensionAPI) {
 					cwd: root!,
 					timeout: LLAMA_RECREATE_TIMEOUT_MS,
 				});
-				// AI5: `killed` before `code`. The timeout covers the measured cold
+				// The timeout covers the measured cold
 				// load, so "llama is loading" is not said about a compose command
 				// pi killed while it was still working.
 				const bad = execVerdict(r, LLAMA_RECREATE_TIMEOUT_MS);
@@ -1578,7 +1518,7 @@ export default function stackExtension(pi: ExtensionAPI) {
 		try {
 			const r = await pi.exec("bash", [path, ...scriptArgs], { cwd: root!, timeout });
 			const secs = ((Date.now() - started) / 1000).toFixed(0);
-			// AI5: this one already PRINTED `killed` — "(timed out)" — and then took
+			// This one already PRINTED `killed` — "(timed out)" — and then took
 			// its severity from `code` alone, so a killed `up.sh` was reported at
 			// `info` with the timeout noted inside the body of a green result. The
 			// half-knowledge is the tell: the field was read for the sentence and
@@ -1609,10 +1549,7 @@ export default function stackExtension(pi: ExtensionAPI) {
 			return;
 		}
 		const r = await pi.exec("docker", ["logs", "--tail", "60", name], { timeout: 30_000 });
-		// AI5: `killed` before `code`. A wedged daemon resolves `code: 0` with an
-		// empty stdout, which here reads as a container that logged nothing —
-		// exactly the `docker ps` misreading the seventeenth pass fixed, one
-		// command over.
+		// A daemon that did not answer is not a container that logged nothing.
 		const bad = execVerdict(r, 30_000);
 		report(
 			`stack logs ${service ?? "llama"}`,
@@ -1658,7 +1595,7 @@ export default function stackExtension(pi: ExtensionAPI) {
 
 		const prompt =
 			action === "erase"
-				? `Erase the saved session for slot ${id}? This deletes the saved slot state.`
+				? `Clear slot ${id}'s prompt cache? The next request re-prefills its whole prompt.\nA session saved to disk is not touched.`
 				: `Measured here: a 32k slot save wrote 315 MB in 180s without finishing,\n` +
 					`and aborting one wedged llama's task queue — inference included —\n` +
 					`until the container was recreated (~20 min cold load).\n\n` +

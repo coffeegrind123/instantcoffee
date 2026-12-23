@@ -171,7 +171,7 @@ export const LOCAL_ONLY_STACK_COMMANDS = new Set<StackSubcommand>([
 export const BACKEND_INDEPENDENT_STACK_COMMANDS = new Set<StackSubcommand>(["mode", "env", "set", "help"]);
 
 export function localCommandUnavailable(backend: StackBackend, subcommand: string): string[] | null {
-	if (backend === "local" || !LOCAL_ONLY_STACK_COMMANDS.has(subcommand)) return null;
+	if (backend === "local" || !isStackSubcommand(subcommand) || !LOCAL_ONLY_STACK_COMMANDS.has(subcommand)) return null;
 	return [
 		`/stack ${subcommand} controls llama.cpp, forge, or their Docker containers.`,
 		"",
@@ -230,4 +230,10 @@ export function valueLooksSecret(value: string): boolean {
 
 export function envDisplayValue(key: string, value: string): string {
 	return isSecretKey(key) || valueLooksSecret(value) ? (value ? "[redacted]" : "") : value;
+}
+
+/** Every key a launcher script reads: `env_get KEY` and `forward_env KEY KEY \\`. */
+export function launchKeysIn(script: string): Set<string> {
+	const calls = script.replace(/\\\n\s*/g, " ").matchAll(/\b(?:env_get|forward_env(?:_default)?)((?: +[A-Z][A-Z0-9_]*)+)/g);
+	return new Set([...calls].flatMap((call) => call[1].trim().split(/ +/)));
 }

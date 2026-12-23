@@ -18,6 +18,7 @@ import {
 	STACK_SUBCOMMANDS,
 	envDisplayValue,
 	isStackSubcommand,
+	launchKeysIn,
 	localCommandUnavailable,
 	modeBackend,
 	modeBackendProblem,
@@ -168,5 +169,19 @@ describe("stack environment display", () => {
 		assert.equal(envDisplayValue("PI_EXTRA_ARGS", "--api-key=secret"), "[redacted]");
 		assert.equal(valueLooksSecret("ghp_abcdefghijklmnopqrstuvwxyz"), true);
 		assert.equal(valueLooksSecret("ordinary value"), false);
+	});
+});
+
+describe("keys read at launch", () => {
+	test("both ways the launcher reads a key are found, across continued lines", () => {
+		const script = 'A="$(env_get ALPHA)"\nforward_env BETA \\\n  GAMMA_2\nforward_env_default DELTA\nexport OTHER=1\n';
+		assert.deepEqual([...launchKeysIn(script)].sort(), ["ALPHA", "BETA", "DELTA", "GAMMA_2"]);
+	});
+
+	test("the real launcher yields the ones that used to be missing", () => {
+		const keys = launchKeysIn(readFileSync(new URL("../../../scripts/pi-local.sh", import.meta.url), "utf8"));
+		for (const key of ["CTX_SIZE", "PERSONA_IMMERSION", "SUBAGENT_VERIFY", "BROWSER_MCP_PORT", "OBSERVE_URL"]) {
+			assert.ok(keys.has(key), key);
+		}
 	});
 });
