@@ -8,6 +8,7 @@ separate from `README.md`, which is the operating manual.
 | File | What it holds |
 | --- | --- |
 | `OPEN-WORK.md` | Only what is not done, ranked, plus "Running this stack without lagging the machine". Read that section before any long job. |
+| `pi-1.11-audit-2026-12-23.md` | The whole pi setup read against pi 1.11.0: what pi changed since 1.4 that this stack relied on, the rules that came out of the fixes, the measurements behind removing rtk, and what was not covered. |
 | `pi-1.4-audit-2026-10-31.md` | Every extension and vendored fork checked against pi 0.87.1 -> 1.4.0: what runs, the release notes line by line against the hooks used, each fork against its upstream, and the six defects fixed (loop rules sent twice per iteration, `/persona` mid-turn, built-in MCP vs the adapter, three subagent teardown/render faults). Also the two test suites CI never ran, both red on 1.4 and now in CI. |
 | `upgrade-llama-b12019-2026-10-31.md` | The b11118 -> b12019 llama.cpp upgrade brief: the 902-commit survey, what each change means for this model and flag set, and the verification. |
 | `upgrade-llama-b13499-2026-12-19.md` | The b12019 -> b13499 upgrade brief: 1,498 commits read for this model and flag set, and the verification. |

@@ -10,6 +10,27 @@ For the reasoning behind a change rather than the fact of it, see
 
 ---
 
+**pi setup audit against pi 1.11 (2026-12-23).** Fixes in every extension. The ones
+that change what you see:
+
+- **rtk is gone.** It cut `git log` and `find` output without saying so. Remove
+  `RTK_*` from your `.env.local`; rebuild the pi image to drop the binary.
+- Browser tools work from codemode scripts again. More web text is fenced: pages
+  starting with "Error:", saved and derived files, `docker exec … curl`.
+- `/anthropic on` works from inside a local session, and `/stack` shows `.env` as it
+  is now. `PI_TELEMETRY` is gone, because pi removed what it controlled.
+- A project you did not trust can no longer run its extensions in a subagent. A
+  model override that does not exist is an error.
+- `/loop`: `--max` always holds, durations take `5m` and `1h`, and a flag that
+  cannot be read is an error.
+- `/team-solve` keeps a copy of anything a rollback replaces, never deletes ignored
+  files, and leaves your own commits alone. Checks no longer see the API key.
+- Matrix: approvals show the whole command and cover subagents, commands need a
+  paired sender, and presence no longer names commands or files.
+- `/persona prompt` and `/persona immersion` survive a restart.
+
+What was measured is in `../context/pi-1.11-audit-2026-12-23.md`.
+
 **Web text through `bash` is fenced on every route found (2026-12-23).** Scripts, wrappers,
 `gh`, unknown fetch tools, failed commands, and saved pages that are read later.
 
