@@ -166,11 +166,11 @@ describe("AO7 — nobody else hardcodes the agent directory", () => {
     assert.deepEqual(offenders, [], "the variable name belongs to agent-dir.ts (ENV_AGENT_DIR)");
   });
 
-  it("skill-loader's user root is the agent dir — the reader this scan was written for", () => {
+  it("skill-loader asks pi for the agent dir, both times it needs one", () => {
     const code = readFileSync(new URL("prompt/skill-loader.ts", SRC), "utf8");
-    assert.match(code, /agentDir\(\)/, "root 3 asks the shared rule");
-    const call = code.slice(code.indexOf("const defaultsResult"), code.indexOf("const defaultsResult") + 300);
-    assert.match(call, /agentDir: agentDir\(\)/, "…in the loadSkills call itself");
+    assert.match(code, /const agentDir = getAgentDir\(\);/);
+    assert.match(code, /new DefaultPackageManager\(\{ cwd, agentDir, settingsManager \}\)/);
+    assert.match(code, /loadSkills\(\{ cwd, agentDir, skillPaths, includeDefaults: false \}\)/);
   });
 });
 

@@ -31,7 +31,7 @@ import { findModelInRegistry, GIT_EXEC_TIMEOUT_MS } from "../utils.js";
 import { resolveThinkingLevel } from "../models/thinking-resolution.ts";
 import { DEFAULT_AGENTS } from "./default-agents.js";
 import { buildAgentPrompt, type PromptExtras } from "../prompt/prompts.js";
-import { preloadSkills, loadSkillMeta } from "../prompt/skill-loader.js";
+import { loadSkillMeta, preloadSkills, resolveSkills } from "../prompt/skill-loader.js";
 import { type EnvInfo, type RunCallbacks, type RunTunables, SHORT_ID_LENGTH } from "../types.js";
 import type { SubagentType, SystemPromptMode } from "./types.js";
 import { getStore, enterSubagentSpawn, exitSubagentSpawn } from "../shell.js";
@@ -438,7 +438,7 @@ function resolveSystemPromptSources(
   return { mode, includeEnvironment, extras };
 }
 
-function buildPrompt(
+async function buildPrompt(
   type: SubagentType,
   agentConfig: ReturnType<typeof getAgentConfig>,
   config: ReturnType<typeof getConfig>,
@@ -446,17 +446,17 @@ function buildPrompt(
   env: EnvInfo | undefined,
   systemPromptMode: SystemPromptMode,
   resolverExtras: Pick<PromptExtras, "parentSystemPrompt" | "customSystemPrompt" | "contextFiles"> = {},
-  projectTrusted: boolean,
-): string {
+  settingsManager: SettingsManager,
+): Promise<string> {
   const extras: PromptExtras = { ...resolverExtras };
-  if (Array.isArray(agentConfig?.preloadSkills)) {
-    extras.skillBlocks = preloadSkills(agentConfig.preloadSkills, cwd, projectTrusted);
-  }
+  const preload = agentConfig?.preloadSkills;
   // Same precedence as createResourceLoader: the agent's own `skills` wins over
   // getConfig()'s, which substitutes general-purpose's for a hidden type.
   const { skills } = declaredResources(agentConfig, config);
-  if (Array.isArray(skills)) {
-    extras.skillMetas = loadSkillMeta(skills, cwd, projectTrusted);
+  if (Array.isArray(preload) || Array.isArray(skills)) {
+    const available = await resolveSkills(cwd, settingsManager);
+    extras.skillBlocks = Array.isArray(preload) ? preloadSkills(available, preload) : undefined;
+    extras.skillMetas = Array.isArray(skills) ? loadSkillMeta(available, skills) : undefined;
   }
   if (agentConfig) {
     return buildAgentPrompt(agentConfig, cwd, env, extras, systemPromptMode);
@@ -575,7 +575,8 @@ function createResourceLoader(
   // general-purpose, so `__verifier`'s `extensions: false` never arrived here
   // and the `extensions === false` branch below was unreachable code.
   const { extensions, skills } = declaredResources(agentConfig, config);
-  const noSkills = skills === false || Array.isArray(skills) || Array.isArray(agentConfig?.preloadSkills);
+  const noSkills = skills === false || Array.isArray(skills);
+  const preloaded = Array.isArray(agentConfig?.preloadSkills) ? agentConfig.preloadSkills : [];
   const agentDir = getAgentDir();
   const loaderOpts: ConstructorParameters<typeof DefaultResourceLoader>[0] = {
     cwd,
@@ -594,7 +595,11 @@ function createResourceLoader(
     extensionsOverride: withExtensionDenial(
       buildExtOverride(extensions, agentConfig?.excludeExtensions, notify),
     ),
-    skillsOverride: withSkillDenial(undefined),
+    // A preloaded skill is in the prompt in full, so pi must not list it as well.
+    skillsOverride: withSkillDenial((base) => ({
+      ...base,
+      skills: base.skills.filter((skill) => !preloaded.includes(skill.name)),
+    })),
     // A child discovers its own extensions and never sees the parent's `-e`
     // flags, so anything under vendor/ is absent unless named here. Empty
     // unless SUBAGENT_EXTRA_EXTENSIONS says otherwise.
@@ -942,7 +947,7 @@ async function runAgentImpl(
     // the prompt is actually going to say so.
     const env = includeEnvironment ? await detectEnv(options.pi, effectiveCwd) : undefined;
 
-    const systemPrompt = buildPrompt(
+    const systemPrompt = await buildPrompt(
       type,
       agentConfig,
       config,
@@ -950,7 +955,7 @@ async function runAgentImpl(
       env,
       mode,
       promptExtras,
-      options.projectTrusted,
+      settingsManager,
     );
     // Forge fork: may this child delegate? Decided from the spawn's own depth
     // (none = not a spawn, i.e. the judge: never). See build-context.ts.

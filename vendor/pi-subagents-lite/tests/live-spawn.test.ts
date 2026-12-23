@@ -139,6 +139,46 @@ describe("a live spawn", { skip: SKIP }, () => {
     assert.deepEqual(kept("foo"), paths.slice(3));
   });
 
+  describe("the skills an agent file names", () => {
+    const skill = (dir: string, name: string) => {
+      mkdirSync(path.join(dir, name), { recursive: true });
+      writeFileSync(path.join(dir, name, "SKILL.md"), `---\nname: ${name}\ndescription: d\n---\nBODY-${name}`);
+    };
+    before(() => {
+      const pkg = path.join(h.root, "pkg");
+      skill(path.join(pkg, "skills"), "packaged");
+      skill(path.join(h.agentDir, "skills"), "ordinary");
+      skill(path.join(h.agentDir, "skills"), "prinny-access");
+      writeFileSync(path.join(pkg, "package.json"), JSON.stringify({ name: "pkg", pi: { skills: ["skills"] } }));
+      writeFileSync(path.join(h.agentDir, "settings.json"), JSON.stringify({ packages: [pkg] }));
+    });
+    after(() => rmSync(path.join(h.agentDir, "settings.json")));
+
+    const promptFor = async (config: Record<string, unknown>) => {
+      h.agents({ name: "skilled", ...config });
+      h.reply(() => ({ text: "ok" }));
+      await h.call({ agent: "skilled" });
+      return h.requests[0].messages[0].content as string;
+    };
+
+    it("are found in an installed package too", async () => {
+      assert.match(await promptFor({ preloadSkills: ["packaged"] }), /BODY-packaged/);
+      assert.doesNotMatch(await promptFor({ skills: ["packaged"] }), /not found/);
+    });
+
+    it("preloading one keeps the others listed, and does not list it twice", async () => {
+      const prompt = await promptFor({ preloadSkills: ["packaged"] });
+      assert.equal(prompt.match(/<name>ordinary<\/name>/g)?.length, 1);
+      assert.equal(prompt.match(/<name>packaged<\/name>/g)?.length, 1);
+    });
+
+    it("cannot be one that subagents are denied", async () => {
+      const prompt = await promptFor({ skills: ["prinny-access"], preloadSkills: ["prinny-access"] });
+      assert.doesNotMatch(prompt, /BODY-prinny-access|prinny-access\/SKILL\.md/);
+      assert.match(prompt, /not found/);
+    });
+  });
+
   describe("the turn ceiling", () => {
     const answerOnTurnTwo = (body: any) => {
       if (!hasToolResult(body)) {

@@ -76,8 +76,8 @@ A minimal agent with just `name` and `description` gets everything, same as `gen
 | `exclude_tools` | `string[]` | none | Tool blacklist. Mutually exclusive with `tools`. |
 | `extensions` | `true` \| `string[]` \| `false` | `true` | Which extensions load (hooks and commands). Does not control tool visibility. |
 | `exclude_extensions` | `string[]` | none | Extension blacklist. |
-| `skills` | `true` \| `string[]` \| `false` | `true` | Skill whitelist (metadata-only in system prompt). |
-| `preload_skills` | `string[]` \| `false` | `false` | Dump full SKILL.md content into the system prompt. Expensive. |
+| `skills` | `true` \| `string[]` \| `false` | `true` | Skill whitelist (metadata-only in system prompt). Names resolve where pi resolves them, installed packages included. |
+| `preload_skills` | `string[]` \| `false` | `false` | Dump full SKILL.md content into the system prompt. Expensive. The other skills stay listed. |
 | `model` | string | inherit parent | `"provider/model-id"`. See [Model Resolution](#model-resolution). |
 | `thinking` | string | inherit parent | `off`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max`. |
 | `max_turns` | number | 40 | Soft turn limit, then grace turns before hard abort. `0` = unlimited. |
