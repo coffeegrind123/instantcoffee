@@ -42,6 +42,7 @@ HOSTED = {
     "PI_COMPACTION_KEEP_PCT": "0.15",
     "PI_OFFLINE": "0",
     "THINK_LANG": "off",
+    "PERSONA_IMMERSION": "immersion",
     "ORCHESTRATOR": "1",
     "SUBAGENTS_ENABLED": "1",
     "SUBAGENT_MODEL": "anthropic/claude-haiku-5-5",
@@ -200,6 +201,13 @@ class ModeSwitch(unittest.TestCase):
         union = set().union(*sets.values())
         for m, s in sets.items():
             self.assertEqual(s, union, f"{m} is missing {sorted(union - s)}")
+
+    def test_muse_gets_no_chinese_instructions(self):
+        # Both are Chinese prompt text meant for Qwen or DeepSeek.
+        for name in ("muse", "uc-muse"):
+            keys = mode_keys(name)
+            self.assertEqual(keys.get("THINK_LANG"), "off", name)
+            self.assertEqual(keys.get("PERSONA_IMMERSION"), "off", name)
 
     def test_anthropic_declares_hosted_config(self):
         keys = mode_keys("anthropic")

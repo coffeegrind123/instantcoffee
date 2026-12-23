@@ -734,8 +734,9 @@ thinking: "Well, the user said 'feel free to use your judgment' ... So
            participate — Crystal is an AI assistant."
 ```
 
-So nothing gates on the model any more, and `PERSONA_IMMERSION=immersion` is the
-default. `analysis` is the same re-routing with a clean planning trace instead of
+So the extension does not gate on the model. The mode does: `PERSONA_IMMERSION` is
+`off` in `muse` and `uc-muse`, because the marker is Chinese text, and `immersion`
+elsewhere. `analysis` is the same re-routing with a clean planning trace instead of
 an in-character inner monologue — the better choice on a long engineering task,
 where the bracketed monologue is noise. `off` is one command
 (`/persona immersion off`). `auto` is accepted as a deprecated alias for

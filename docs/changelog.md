@@ -10,6 +10,9 @@ For the reasoning behind a change rather than the fact of it, see
 
 ---
 
+**No Chinese persona marker for Muse (2026-12-23).** `PERSONA_IMMERSION` is now set per
+mode, `off` in `muse` and `uc-muse`.
+
 **Tested and not adopted (2026-12-23).** RedHatAI's Qwen drafter, unsloth V3.1, DFlash on `coding-128k`, and
 a smaller `-ub` for Muse at long context. Numbers in
 `../context/design/decisions.md`.
