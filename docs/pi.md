@@ -735,8 +735,8 @@ thinking: "Well, the user said 'feel free to use your judgment' ... So
 ```
 
 So the extension does not gate on the model. The mode does: `PERSONA_IMMERSION` is
-`off` in `muse` and `uc-muse`, because the marker is Chinese text, and `immersion`
-elsewhere. `analysis` is the same re-routing with a clean planning trace instead of
+`off` in `muse`, `uc-muse` and `anthropic`, because the marker is Chinese text, and
+`immersion` in the Qwen modes. `analysis` is the same re-routing with a clean planning trace instead of
 an in-character inner monologue — the better choice on a long engineering task,
 where the bracketed monologue is noise. `off` is one command
 (`/persona immersion off`). `auto` is accepted as a deprecated alias for

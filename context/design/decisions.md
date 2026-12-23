@@ -9788,9 +9788,9 @@ fewer drafts accepted on `coding` (0.65 against 0.70). On `prose` it is 6-11%
 faster with a short prompt, 3% at 60K tokens, and slower on code. Not worth a second
 drafter for one mode (operator). Both files are deleted; the Hub has them.
 
-## 2026-12-23 — no Chinese prompt text for Muse
+## 2026-12-23 — no Chinese prompt text for Muse or Claude
 
 `THINK_LANG` was always `off` in the Muse modes. The persona marker was not covered:
 `PERSONA_IMMERSION=immersion` was one `.env` value for every mode, and with a persona
 active it appends Chinese instructions to the first message, whatever the model. Every mode
-now declares it, `off` for Muse. No saved pi session on this machine contains the marker.
+now declares it, `off` for Muse and for the hosted Claude mode (operator). No saved pi session on this machine contains the marker.

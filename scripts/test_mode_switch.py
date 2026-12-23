@@ -42,7 +42,7 @@ HOSTED = {
     "PI_COMPACTION_KEEP_PCT": "0.15",
     "PI_OFFLINE": "0",
     "THINK_LANG": "off",
-    "PERSONA_IMMERSION": "immersion",
+    "PERSONA_IMMERSION": "off",
     "ORCHESTRATOR": "1",
     "SUBAGENTS_ENABLED": "1",
     "SUBAGENT_MODEL": "anthropic/claude-haiku-5-5",
