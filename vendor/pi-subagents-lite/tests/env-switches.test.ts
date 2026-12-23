@@ -87,8 +87,25 @@ const LAUNCHER_GENERATED = new Map<string, string>([
   ],
 ]);
 
+interface Forwarded {
+  /** Read from .env and exported: named on a `forward_env` line. */
+  fromEnv: Set<string>;
+  /** Exported with a value the launcher computed: `stack_export K value`. */
+  computed: Set<string>;
+}
+
+function forwarded(launcher: string): Forwarded {
+  const code = launcher.replace(/\\\n/g, " ").replace(/^\s*#.*$/gm, "");
+  const lines = [...code.matchAll(/^\s*forward_env\s+(.+)$/gm)];
+  return {
+    fromEnv: new Set(lines.flatMap((line) => line[1].match(/\b[A-Z][A-Z0-9_]*\b/g) ?? [])),
+    computed: new Set([...code.matchAll(/\bstack_export\s+([A-Z][A-Z0-9_]*)/g)].map((match) => match[1])),
+  };
+}
+
 describe("AN4 — every switch this package reads reaches the process", () => {
   const launcher = existsSync(LAUNCHER) ? readFileSync(LAUNCHER, "utf8") : undefined;
+  const { fromEnv, computed } = forwarded(launcher ?? "");
 
   it("finds the switches at all — the control for the scan itself", () => {
     const read = switchesRead();
@@ -101,7 +118,7 @@ describe("AN4 — every switch this package reads reaches the process", () => {
   it("the launcher exports each of them", { skip: launcher ? false : "scripts/pi-local.sh not found" }, () => {
     const missing = [...switchesRead()]
       .filter((name) => !INLINE_ONLY.has(name))
-      .filter((name) => !new RegExp(`export ${name}=`).test(launcher!));
+      .filter((name) => !fromEnv.has(name) && !computed.has(name));
     assert.deepEqual(
       missing,
       [],
@@ -112,13 +129,13 @@ describe("AN4 — every switch this package reads reaches the process", () => {
   it("…and reads each of them out of .env first", { skip: launcher ? false : "scripts/pi-local.sh not found" }, () => {
     const missing = [...switchesRead()]
       .filter((name) => !INLINE_ONLY.has(name) && !LAUNCHER_GENERATED.has(name))
-      .filter((name) => !new RegExp(`env_get ${name}\\)`).test(launcher!));
-    assert.deepEqual(missing, [], "exported from what? `env_get` is what reads the .env file");
+      .filter((name) => !fromEnv.has(name));
+    assert.deepEqual(missing, [], "exported from what? `forward_env` is what reads the .env file");
   });
 
   it("the two AN4 named are there by name", { skip: launcher ? false : "scripts/pi-local.sh not found" }, () => {
-    assert.match(launcher!, /export SUBAGENT_TRANSCRIPT=/);
-    assert.match(launcher!, /export SUBAGENT_VERIFY_LOG=/);
-    assert.match(launcher!, /export SUBAGENT_VERIFY_LOG_FILE=/);
+    for (const name of ["SUBAGENT_TRANSCRIPT", "SUBAGENT_VERIFY_LOG", "SUBAGENT_VERIFY_LOG_FILE"]) {
+      assert.ok(fromEnv.has(name), name);
+    }
   });
 });
