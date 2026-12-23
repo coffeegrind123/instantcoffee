@@ -53,6 +53,7 @@ interface Ctx {
 	thinkingLevel?: string;
 	sessionManager: SessionManagerLike;
 	getContextUsage?(): ContextUsage | undefined;
+	getSystemPrompt?(): string;
 	ui?: { notify(message: string, type?: "info" | "warning" | "error"): void };
 }
 type Handler = (event: any, ctx: Ctx) => unknown;
@@ -64,7 +65,7 @@ interface PiLike {
 interface SessionState {
 	timing: GenerationTiming;
 	tools: Map<string, ToolStart>;
-	systemPromptChars: number | null;
+	systemPrompt: string | null;
 	turns: number;
 	toolUses: number;
 	inputTokens: number;
@@ -104,7 +105,7 @@ function state(sessionId: string): SessionState {
 		s = {
 			timing: { requestAt: null, firstTokenAt: null, status: null, turnIndex: null },
 			tools: new Map(),
-			systemPromptChars: null,
+			systemPrompt: null,
 			turns: 0,
 			toolUses: 0,
 			inputTokens: 0,
@@ -220,20 +221,23 @@ export default function observe(pi: PiLike): void {
 		}
 	});
 
-	on("before_agent_start", (e, ctx) => {
+	// Read when the run starts, not in before_agent_start: extensions loaded after
+	// this one (the persona, first of all) still edit the prompt there.
+	on("agent_start", (_e, ctx) => {
 		const { who, piSessionId } = identify(ctx);
 		const s = state(piSessionId);
-		const prompt = typeof e?.systemPrompt === "string" ? e.systemPrompt : null;
+		const prompt = ctx.getSystemPrompt?.() ?? null;
 		// The system prompt is the stack's biggest standing cost; send it when it
 		// changes, not with every prompt.
-		if (prompt !== null && prompt.length !== s.systemPromptChars) {
-			s.systemPromptChars = prompt.length;
-			emit({
-				...base("SystemPrompt", who, now(), modelOf(ctx)),
-				system_prompt: clip(prompt, maxChars),
-				system_prompt_chars: prompt.length,
-			});
+		if (prompt === null || prompt === s.systemPrompt) {
+			return;
 		}
+		s.systemPrompt = prompt;
+		emit({
+			...base("SystemPrompt", who, now(), modelOf(ctx)),
+			system_prompt: clip(prompt, maxChars),
+			system_prompt_chars: prompt.length,
+		});
 	});
 
 	on("input", (e, ctx) => {

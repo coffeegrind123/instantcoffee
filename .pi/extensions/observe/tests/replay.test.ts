@@ -63,6 +63,8 @@ function ctxOf(r: Rec) {
 			getSessionName: () => r.sess.name ?? undefined,
 		},
 		getContextUsage: () => r.usage ?? undefined,
+		// The capture predates this read, so any prompt will do.
+		getSystemPrompt: () => `prompt of ${r.sess.id}`,
 	};
 }
 
