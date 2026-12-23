@@ -34,7 +34,8 @@ def document(kind, tokens, rng):
         files = sorted(glob.glob(root + "/docs/*.md") + glob.glob(root + "/context/*.md") + glob.glob(root + "/context/design/*.md"))
         pool = [x for f in files for x in open(f).read().splitlines() if x.strip()]
         per = size("\n".join(pool[:2000])) / 2000
-        lines = pool[: int(tokens / per)]; asked = ids[:32]
+        n = int(tokens / per); n = int(n * tokens / size("\n".join(pool[:n])))  # line length varies by file: correct once
+        lines = pool[:n]; asked = ids[:32]
         for k, i in enumerate(asked):
             records[i], line = record(rng, i); lines.insert(int((k + rng.random()) * len(lines) / 32), line)
     return "\n".join(lines), records, asked

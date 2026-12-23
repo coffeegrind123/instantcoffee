@@ -9745,7 +9745,22 @@ a large micro-batch. Not seen here up to 200K (`lookalike.py`, one run each):
 | 128 | 32 / 30 | 64 of 64 | 1,769 |
 | 64 | 31 / 28 | 64 of 64 | 1,353 |
 
-Not tested between 200K and the 256K window.
+At 512, later the same day: 31 of 32 look-alike at 225K, 30 at 250K (one answer was
+another record's code), and 32 of 32 in ordinary text at 227K and at 261K, a full
+window. So 256K stays.
+
+**An unexplained slow spell, 07:20-08:00 UTC.** Those four prompts read at 595-1,035
+tok/s, 250-1,300 within one prompt, with the GPU at 44% and 136 W, the desktop in use
+and a CPU load of ~15. The image cap was suspected, since it leaves ~0.8 GiB free.
+`headroom.sh`, 157K prompts, alternating, right after:
+
+| `IMAGE_MAX_TOKENS` | VRAM | prompt tok/s | decode, prose | decode, deep |
+| --- | --- | --- | --- | --- |
+| 4096 (kept) | 23,581-23,675 MiB | 2,518, 2,539 | 70-80 | 108, 90 |
+| 1024 | 22,324-22,521 MiB | 2,420, 2,381 | 69-75 | 88, 91 |
+
+No difference, but the spell had passed, so this does not show what a lower cap
+would have done during it. If it returns: run `headroom.sh` while it lasts.
 
 ## 2026-12-23 — unsloth V3 stays; V3.1 is a little closer on code only
 

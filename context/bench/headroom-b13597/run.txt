@@ -1,0 +1,28 @@
+=== round 1 cap 4096 08:02:04 load 6.13
+healthy after 250s (attempt 1)
+cap4096 prose: prompt 168 prefill 214 decode 76.7 tok/s over 2240 draft 1257/5898 reasoning 2151 content 7307
+  during: 23581 MiB, 89 %, 275.58 W
+cap4096 prose: prompt 162 prefill 150 decode 79.8 tok/s over 2500 draft 1397/6601 reasoning 3289 content 7103
+cap4096 deep: prompt 157329 prefill 2518 decode 108.0 tok/s over 1500 draft 1139/2154 reasoning 1864 content 3927
+  prompt speed between log lines: 1492-3521 tok/s
+=== round 1 cap 1024 08:08:46 load 4.67
+healthy after 215s (attempt 1)
+cap1024 prose: prompt 168 prefill 184 decode 72.9 tok/s over 1947 draft 1030/5496 reasoning 1674 content 6803
+  during: 22324 MiB, 87 %, 270.19 W
+cap1024 prose: prompt 162 prefill 195 decode 75.4 tok/s over 2500 draft 1351/6879 reasoning 3295 content 7148
+cap1024 deep: prompt 157329 prefill 2420 decode 87.5 tok/s over 1500 draft 1064/2610 reasoning 3187 content 2452
+  prompt speed between log lines: 1373-3511 tok/s
+=== round 2 cap 4096 08:14:50 load 9.20
+healthy after 215s (attempt 1)
+cap4096 prose: prompt 168 prefill 229 decode 75.4 tok/s over 2302 draft 1261/6252 reasoning 2780 content 7411
+  during: 23675 MiB, 86 %, 258.75 W
+cap4096 prose: prompt 162 prefill 122 decode 70.5 tok/s over 2500 draft 1317/7075 reasoning 3716 content 7084
+cap4096 deep: prompt 157329 prefill 2539 decode 90.4 tok/s over 1500 draft 1062/2620 reasoning 4113 content 0
+  prompt speed between log lines: 1471-3531 tok/s
+=== round 2 cap 1024 08:20:57 load 8.39
+healthy after 265s (attempt 1)
+cap1024 prose: prompt 168 prefill 197 decode 74.3 tok/s over 1700 draft 950/4494 reasoning 837 content 6464
+  during: 22521 MiB, 87 %, 260.75 W
+cap1024 prose: prompt 162 prefill 171 decode 69.2 tok/s over 2393 draft 1241/6906 reasoning 2208 content 7960
+cap1024 deep: prompt 157329 prefill 2381 decode 91.3 tok/s over 1500 draft 1114/2299 reasoning 2646 content 2971
+  prompt speed between log lines: 1450-3481 tok/s
