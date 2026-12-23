@@ -264,8 +264,8 @@ ENV GHIDRA_INSTALL_DIR=/opt/ghidra \
 # path only inside a herdr pane. Without it Ovis cannot find pi's session file
 # and shows the pane from its screen only (measured 2026-11-01).
 ARG OVIS_BUNDLE_TAG=ovis-bundle-v64-1
-ARG OVIS_SHA256_LINUX_X64=FILL_IN_FROM_THE_OVIS_BUNDLE_RUN
-ARG OVIS_SHA256_LINUX_ARM64=FILL_IN_FROM_THE_OVIS_BUNDLE_RUN
+ARG OVIS_SHA256_LINUX_X64=f33b9ff5a972785e7504ae79579ef4340014044a15697a62fa52342197b960dc
+ARG OVIS_SHA256_LINUX_ARM64=583f61ea21c6cb380051af21ebc9282365369a20a14db6c8fed9e91f636c21bc
 RUN set -eux; \
     case "$(uname -m)" in \
       x86_64|amd64)  plat=linux-x64;   want="${OVIS_SHA256_LINUX_X64}" ;; \
