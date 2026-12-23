@@ -40,6 +40,7 @@ HERDR="$OVIS_DIR/bin/herdr"
 BUN="$OVIS_DIR/bin/bun"
 RUN_DIR="${OVIS_RUN_DIR:-/tmp/ovis}"
 LOG="$RUN_DIR/ovis.log"
+LOCK="$RUN_DIR/supervisor.lock"
 SUPERVISOR_PID="$RUN_DIR/supervisor.pid"
 SERVER_PID="$RUN_DIR/server.pid"
 FORWARD_PID="$RUN_DIR/forward.pid"
@@ -67,7 +68,26 @@ in_container() {
 
 have_bundle() { [[ -x "$HERDR" && -x "$BUN" && -f "$OVIS_DIR/server/index.ts" ]]; }
 
-alive() { [[ -f "$1" ]] && kill -0 "$(cat "$1" 2>/dev/null)" 2>/dev/null; }
+# The lock answers "is Ovis being kept up", not a pid file: /tmp outlives a
+# container restart, and the old pid then belongs to some other process.
+supervisor_running() { [[ -e "$LOCK" ]] && ! flock -n "$LOCK" true; }
+
+# Print the pid in file $1, if that process has $2 in its command line.
+our_pid() {
+  local pid
+  pid="$(cat "$1" 2>/dev/null)" || return 1
+  [[ "$pid" =~ ^[0-9]+$ && -r "/proc/$pid/cmdline" ]] || return 1
+  [[ "$(tr '\0' ' ' < "/proc/$pid/cmdline" 2>/dev/null)" == *"$2"* ]] || return 1
+  printf '%s' "$pid"
+}
+
+# End a server or relay whose supervisor was killed, and drop the pid files.
+clear_leftovers() {
+  local pid
+  if pid="$(our_pid "$SERVER_PID" server/index.ts)"; then kill "$pid" 2>/dev/null || true; fi
+  if pid="$(our_pid "$FORWARD_PID" ovis_forward.py)"; then kill "$pid" 2>/dev/null || true; fi
+  rm -f "$SUPERVISOR_PID" "$SERVER_PID" "$FORWARD_PID"
+}
 
 # --- the token ---------------------------------------------------------------
 # OVIS_TOKEN from the env files wins. Otherwise one is generated once and kept
@@ -109,9 +129,10 @@ if key:
         print(f"warn {path} has resume_agents_on_restore = true: restored panes will get two pis", file=sys.stderr)
     sys.exit(0)
 line = "resume_agents_on_restore = false\n"
-table = re.search(r"^\[session\]\s*\n", text, re.M)
+table = re.search(r"^[ \t]*\[session\][ \t]*(?:#[^\n]*)?(?:\n|\Z)", text, re.M)
 if table:
-    text = text[:table.end()] + line + text[table.end():]
+    head = text[:table.end()]
+    text = head + ("" if head.endswith("\n") else "\n") + line + text[table.end():]
 else:
     text = text + ("" if text.endswith("\n") or not text else "\n") + "[session]\n" + line
 os.makedirs(os.path.dirname(path), exist_ok=True)
@@ -148,9 +169,10 @@ start_herdr() {
 }
 
 # --- the supervisor ----------------------------------------------------------
-# One per container (flock). Restarts the server when it exits, with a backoff
-# that resets after a run longer than a minute, and re-reads OVIS_ENABLED each
-# time so `OVIS_ENABLED=0` plus `stop` is final.
+# One per container (the lock). It keeps two processes up, the server and the
+# relay, each in its own restart loop, so either can die without the other.
+# OVIS_ENABLED is read again before every start, so `OVIS_ENABLED=0` plus `stop`
+# is final. The loops hold the lock too: it is free only when both are gone.
 log() { printf '%s %s\n' "$(date -u +%FT%TZ)" "$*" >> "$LOG"; }
 
 rotate_log() {
@@ -159,48 +181,71 @@ rotate_log() {
   return 0
 }
 
-supervise() {
-  exec 9>"$RUN_DIR/supervisor.lock"
-  flock -n 9 || exit 0
-  echo $$ > "$SUPERVISOR_PID"
-  local child="" backoff=2 started ran rc tok
-  trap '[[ -n "$child" ]] && kill "$child" 2>/dev/null; alive "$FORWARD_PID" && kill "$(cat "$FORWARD_PID" 2>/dev/null)" 2>/dev/null; rm -f "$SUPERVISOR_PID" "$SERVER_PID" "$FORWARD_PID"; exit 0' TERM INT
+run_server() {
+  local tok
+  start_herdr || { echo "herdr did not start"; return 1; }
+  tok="$(token)"
+  echo "bundle $(cat "$OVIS_DIR/bundle.json" 2>/dev/null)"
+  cd "$OVIS_DIR"
+  # Ovis reads its token from OVIS_TOKEN alone, and empty or unset means
+  # none (server/index.ts:209), so OVIS_TOKEN=off is an unset variable here.
+  if [[ -n "$tok" ]]; then export OVIS_TOKEN="$tok"; else unset OVIS_TOKEN; fi
+  HOST=127.0.0.1 PORT="$OVIS_INTERNAL_PORT" \
+    OVIS_TELEMETRY=0 OVIS_AUTO_UPDATE=0 NO_OPEN_BROWSER=1 OVIS_NO_OPEN=1 \
+    OVIS_HERDR_BIN="$HERDR" PATH="$SHIM_DIR:$PATH" \
+    exec "$BUN" server/index.ts
+}
 
+run_relay() {
+  exec python3 "$REPO_ROOT/scripts/ovis_forward.py" 0.0.0.0 "$OVIS_CONTAINER_PORT" \
+    127.0.0.1 "$OVIS_INTERNAL_PORT"
+}
+
+# keep NAME PID_FILE COMMAND: run COMMAND again whenever it exits, with a backoff
+# that resets after a run longer than a minute. Runs in a subshell of its own.
+# Everything it waits for is a background child: bash runs a trap only once a
+# foreground command ends, and a TERM must not wait out a 60 s backoff.
+keep() {
+  local name="$1" file="$2" child="" backoff=2 started ran rc; shift 2
+  trap '[[ -n "$child" ]] && kill "$child" 2>/dev/null; rm -f "$file"; exit 0' TERM INT
   while ovis_enabled; do
     rotate_log
-    if ! start_herdr; then
-      log "herdr did not start; retrying in ${backoff}s"
-      sleep "$backoff"; backoff=$(( backoff * 2 > 60 ? 60 : backoff * 2 ))
-      continue
-    fi
-    if ! alive "$FORWARD_PID"; then
-      python3 "$REPO_ROOT/scripts/ovis_forward.py" 0.0.0.0 "$OVIS_CONTAINER_PORT" \
-        127.0.0.1 "$OVIS_INTERNAL_PORT" >> "$LOG" 2>&1 9>&- &
-      echo $! > "$FORWARD_PID"
-    fi
-    tok="$(token)"
+    log "starting $name"
     started=$(date +%s)
-    log "starting Ovis ($(cat "$OVIS_DIR/bundle.json" 2>/dev/null))"
-    # Ovis reads its token from OVIS_TOKEN alone, and empty or unset means
-    # none (server/index.ts:209), so OVIS_TOKEN=off is an unset variable here.
-    ( cd "$OVIS_DIR" && \
-      if [[ -n "$tok" ]]; then export OVIS_TOKEN="$tok"; else unset OVIS_TOKEN; fi && \
-      HOST=127.0.0.1 PORT="$OVIS_INTERNAL_PORT" \
-      OVIS_TELEMETRY=0 OVIS_AUTO_UPDATE=0 NO_OPEN_BROWSER=1 OVIS_NO_OPEN=1 \
-      OVIS_HERDR_BIN="$HERDR" PATH="$SHIM_DIR:$PATH" \
-      exec "$BUN" server/index.ts ) >> "$LOG" 2>&1 9>&- &
+    "$@" >> "$LOG" 2>&1 9>&- &
     child=$!
-    echo "$child" > "$SERVER_PID"
+    echo "$child" > "$file"
     rc=0; wait "$child" || rc=$?
-    child=""
     ran=$(( $(date +%s) - started ))
-    if (( ran > 60 )); then backoff=2; else backoff=$(( backoff * 2 > 60 ? 60 : backoff * 2 )); fi
-    log "Ovis exited rc=$rc after ${ran}s; restarting in ${backoff}s"
-    sleep "$backoff"
+    if (( ran > 60 )); then backoff=2; fi
+    log "$name exited rc=$rc after ${ran}s; restarting in ${backoff}s"
+    sleep "$backoff" 9>&- &
+    child=$!
+    wait "$child" || true
+    child=""
+    backoff=$(( backoff * 2 > 60 ? 60 : backoff * 2 ))
   done
-  log "OVIS_ENABLED is off; supervisor exiting"
-  alive "$FORWARD_PID" && kill "$(cat "$FORWARD_PID" 2>/dev/null)" 2>/dev/null
-  rm -f "$SUPERVISOR_PID" "$SERVER_PID" "$FORWARD_PID"
+  rm -f "$file"
+}
+
+supervise() {
+  exec 9>"$LOCK"
+  # Not -n: supervisor_running holds the lock for an instant while it looks.
+  flock -w 2 9 || exit 0
+  clear_leftovers
+  echo $$ > "$SUPERVISOR_PID"
+  local server relay
+  keep "the relay" "$FORWARD_PID" run_relay &
+  relay=$!
+  keep "Ovis" "$SERVER_PID" run_server &
+  server=$!
+  trap 'kill "$server" "$relay" 2>/dev/null; wait; rm -f "$SUPERVISOR_PID"; exit 0' TERM INT
+  # Ends when OVIS_ENABLED went off; the relay has nothing to serve then.
+  wait "$server" || true
+  log "Ovis is no longer kept up; supervisor exiting"
+  kill "$relay" 2>/dev/null || true
+  wait
+  rm -f "$SUPERVISOR_PID"
 }
 
 healthy() { curl -fsS -m 2 -o /dev/null "$HEALTH_URL" 2>/dev/null; }
@@ -236,8 +281,7 @@ start() {
   # nobody, and this then saw `unchanged`: 2026-11-01).
   local pid
   if python3 "$REPO_ROOT/scripts/ovis_patch.py" "$OVIS_DIR" >/dev/null 2>>"$LOG"; then
-    pid="$(cat "$SERVER_PID" 2>/dev/null || true)"
-    if [[ -n "$pid" && -d "/proc/$pid" ]] \
+    if pid="$(our_pid "$SERVER_PID" server/index.ts)" \
        && (( $(stat -c %Y "/proc/$pid") < $(stat -c %Y "$OVIS_DIR/.instantcoffee-patched") )); then
       log "Ovis server predates its patches; restarting it to load them"
       kill "$pid" 2>/dev/null || true
@@ -245,7 +289,7 @@ start() {
   else
     warn "Ovis server patches refused (see ${LOG}); Ovis runs without this stack's commands and notices"
   fi
-  if ! alive "$SUPERVISOR_PID"; then
+  if ! supervisor_running; then
     setsid "$REPO_ROOT/scripts/ovis.sh" supervise </dev/null >/dev/null 2>&1 &
   fi
   local i
@@ -266,24 +310,27 @@ start() {
   fi
 }
 
-# The supervisor's TERM trap removes both pid files, which can race this loop,
-# so a vanished file is not an error. It then waits for the supervisor to be
-# gone, so a `start` right after it cannot find the old one still holding the lock.
+# Returns once the lock is free, so a `start` right after it finds the way clear.
 stop() {
   in_container
-  local p pid sup="" i
-  [[ -f "$SUPERVISOR_PID" ]] && sup="$(cat "$SUPERVISOR_PID" 2>/dev/null || true)"
-  for p in "$SUPERVISOR_PID" "$SERVER_PID" "$FORWARD_PID"; do
-    pid="$(cat "$p" 2>/dev/null || true)"
-    [[ -n "$pid" ]] && kill "$pid" 2>/dev/null || true
-  done
-  if [[ -n "$sup" ]]; then
-    for i in $(seq 1 20); do
-      kill -0 "$sup" 2>/dev/null || break
+  local pid i
+  if supervisor_running; then
+    pid="$(cat "$SUPERVISOR_PID" 2>/dev/null || true)"
+    # The whole group (`start` gives it one with setsid): the restart loops hold
+    # the lock too, and may have outlived a killed supervisor. herdr has its own.
+    if [[ -n "$pid" ]]; then
+      kill -TERM -- "-$pid" 2>/dev/null || kill "$pid" 2>/dev/null || true
+    fi
+    for i in $(seq 1 40); do
+      supervisor_running || break
       sleep 0.25
     done
+    if supervisor_running; then
+      warn "Ovis did not stop within 10 s — see ${LOG}"
+      return 1
+    fi
   fi
-  rm -f "$SUPERVISOR_PID" "$SERVER_PID" "$FORWARD_PID"
+  clear_leftovers
   ok "Ovis stopped; herdr and its panes are still running (${HERDR} server stop ends them)"
 }
 
@@ -293,7 +340,7 @@ status() {
   if ! ovis_enabled; then state="off (OVIS_ENABLED=0)"
   elif ! have_bundle; then state="enabled, but not in this image — rebuild pi-agent"
   elif healthy; then state="up at $(url)"; auth_off && state+=" (no token: OVIS_TOKEN=off)"
-  elif alive "$SUPERVISOR_PID"; then state="starting or restarting — see ${LOG}"
+  elif supervisor_running; then state="starting or restarting — see ${LOG}"
   else state="enabled, not running — ./scripts/ovis.sh start"
   fi
   if (( brief )); then printf '%s\n' "$state"; return 0; fi

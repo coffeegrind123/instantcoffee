@@ -186,10 +186,166 @@ class SupervisorLock(unittest.TestCase):
                 # now gets the pane shell (pi, then bash), whatever the caller had.
                 self.assertEqual(fh.read().strip(), os.path.join(SCRIPTS, "ovis-shims", "pane-shell"))
 
-    def test_control_the_server_launch_closes_it_too(self) -> None:
-        with open(OVIS, encoding="utf-8") as fh:
-            src = fh.read()
-        self.assertIn('exec "$BUN" server/index.ts ) >> "$LOG" 2>&1 9>&- &', src)
+
+class Supervision(unittest.TestCase):
+    """supervise/start/stop with herdr and bun faked and the relay on a free port."""
+
+    def setUp(self) -> None:
+        import socket
+        self.td = tempfile.TemporaryDirectory()
+        self.run_dir = os.path.join(self.td.name, "run")
+        self.bundle = os.path.join(self.td.name, "ovis")
+        for path in (self.run_dir, os.path.join(self.bundle, "bin"), os.path.join(self.bundle, "server")):
+            os.makedirs(path)
+        self.fake("herdr", "exit 0")
+        self.fake("bun", f'ls /proc/$$/fd > "{self.td.name}/server-fds"; exec tail -f server/index.ts')
+        with open(os.path.join(self.bundle, "server", "index.ts"), "w"):
+            pass
+        with socket.socket() as probe:
+            probe.bind(("127.0.0.1", 0))
+            self.port = probe.getsockname()[1]
+        self.procs: list[subprocess.Popen[bytes]] = []
+
+    def tearDown(self) -> None:
+        self.call("stop")
+        for proc in self.procs:
+            proc.kill()
+            proc.wait()
+        self.td.cleanup()
+
+    def fake(self, name: str, body: str) -> None:
+        path = os.path.join(self.bundle, "bin", name)
+        with open(path, "w") as fh:
+            fh.write(f"#!/usr/bin/env bash\n{body}\n")
+        os.chmod(path, 0o755)
+
+    def env(self) -> dict[str, str]:
+        return env_with(OVIS_DIR=self.bundle, OVIS_RUN_DIR=self.run_dir, OVIS_ENABLED="1", OVIS_TOKEN="t",
+                        PI_AGENT_CONTAINER="1")
+
+    def script(self, body: str, herdr_starts: bool = True) -> str:
+        return (f'source "{OVIS}"; OVIS_CONTAINER_PORT={self.port}; '
+                f'start_herdr() {{ return {0 if herdr_starts else 1}; }}; {body}')
+
+    def call(self, body: str) -> subprocess.CompletedProcess[str]:
+        return subprocess.run([BASH, "-c", self.script(body)], capture_output=True, text=True,
+                              env=self.env(), timeout=40)
+
+    def supervise(self, herdr_starts: bool = True) -> None:
+        # `setsid --fork` as `start` effectively does: not this test's child, so a
+        # finished supervisor is reaped and does not look alive to `kill -0`.
+        subprocess.run(["setsid", "--fork", BASH, "-c", self.script("supervise", herdr_starts)], env=self.env(),
+                       stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True)
+
+    def other_process(self) -> subprocess.Popen[bytes]:
+        proc = subprocess.Popen(["sleep", "60"])
+        self.procs.append(proc)
+        return proc
+
+    def write_pid(self, name: str, pid: int) -> None:
+        with open(os.path.join(self.run_dir, name), "w") as fh:
+            fh.write(f"{pid}\n")
+
+    def pid(self, name: str) -> int:
+        with open(os.path.join(self.run_dir, name)) as fh:
+            return int(fh.read())
+
+    def until(self, what: str, check, seconds: float = 12) -> None:
+        import time
+        end = time.monotonic() + seconds
+        while time.monotonic() < end:
+            try:
+                if check():
+                    return
+            except (OSError, ValueError):
+                pass
+            time.sleep(0.1)
+        self.fail(f"not within {seconds}s: {what}")
+
+    def relay_up(self) -> bool:
+        import socket
+        with socket.socket() as client:
+            return client.connect_ex(("127.0.0.1", self.port)) == 0
+
+    def lock_free(self) -> bool:
+        return subprocess.run(["flock", "-n", os.path.join(self.run_dir, "supervisor.lock"), "true"]).returncode == 0
+
+    def starts_a_supervisor(self) -> bool:
+        mark = os.path.join(self.td.name, "launched")
+        self.call(f'python3() {{ return 1; }}; healthy() {{ return 0; }}; setsid() {{ touch "{mark}"; }}; start; wait')
+        return os.path.exists(mark)
+
+    def test_start_is_not_fooled_by_a_reused_supervisor_pid(self) -> None:
+        # /tmp outlives a container restart, so the pid in the file is somebody else's.
+        self.write_pid("supervisor.pid", self.other_process().pid)
+        self.assertTrue(self.starts_a_supervisor())
+
+    def test_control_start_leaves_a_running_supervisor_alone(self) -> None:
+        self.supervise()
+        self.until("the relay answers", self.relay_up)
+        self.assertFalse(self.starts_a_supervisor())
+
+    def test_stop_leaves_processes_that_are_not_ours(self) -> None:
+        other = self.other_process()
+        for name in ("supervisor.pid", "server.pid", "forward.pid"):
+            self.write_pid(name, other.pid)
+        self.call("stop")
+        self.assertIsNone(other.poll(), "stop killed whatever had the old pid")
+        self.assertFalse(os.path.exists(os.path.join(self.run_dir, "server.pid")))
+
+    def test_stop_ends_the_server_the_relay_and_the_lock(self) -> None:
+        self.supervise()
+        self.until("the relay answers", self.relay_up)
+        server = self.pid("server.pid")
+        self.assertEqual(self.call("stop").returncode, 0)
+        self.assertTrue(self.lock_free())
+        self.assertFalse(self.relay_up())
+        self.assertFalse(os.path.exists(f"/proc/{server}"))
+
+    def test_stop_during_a_restart_backoff_does_not_leave_the_lock_held(self) -> None:
+        # Held, the next supervisor gave up in silence and Ovis stayed down.
+        import time
+        self.supervise(herdr_starts=False)
+        time.sleep(6.5)     # past the 2 s and 4 s waits, in the 8 s one
+        self.assertFalse(self.lock_free(), "control: it must be running")
+        self.assertEqual(self.call("stop").returncode, 0)
+        self.assertTrue(self.lock_free())
+
+    def test_a_dead_relay_comes_back_while_the_server_lives(self) -> None:
+        self.supervise()
+        self.until("the relay answers", self.relay_up)
+        server, relay = self.pid("server.pid"), self.pid("forward.pid")
+        os.kill(relay, 9)
+        self.until("the relay is back", lambda: self.pid("forward.pid") != relay and self.relay_up())
+        self.assertEqual(self.pid("server.pid"), server, "the server was restarted for it")
+
+    def test_a_dead_server_comes_back(self) -> None:
+        self.supervise()
+        self.until("the relay answers", self.relay_up)
+        server = self.pid("server.pid")
+        os.kill(server, 9)
+        self.until("the server is back", lambda: self.pid("server.pid") != server and os.path.exists(f"/proc/{self.pid('server.pid')}"))
+
+    def test_a_new_supervisor_replaces_what_a_killed_one_left(self) -> None:
+        self.supervise()
+        self.until("the relay answers", self.relay_up)
+        server = self.pid("server.pid")
+        subprocess.run(["pkill", "-9", "-f", f"^{BASH} -c .*OVIS_CONTAINER_PORT={self.port};"], check=True)
+        self.until("the lock is free", self.lock_free)
+        self.assertTrue(os.path.exists(f"/proc/{server}"), "control: the old server is an orphan")
+        self.supervise()
+        self.until("a new server", lambda: self.pid("server.pid") != server)
+        self.assertFalse(os.path.exists(f"/proc/{server}"), "the orphan kept the port")
+        self.until("the relay answers", self.relay_up)
+
+    def test_the_server_does_not_hold_the_lock(self) -> None:
+        self.supervise()
+        seen = os.path.join(self.td.name, "server-fds")
+        self.until("the server ran", lambda: os.path.getsize(seen) > 0)
+        with open(seen) as fh:
+            fds = fh.read().split()
+        self.assertIn("0", fds, "control: the listing must be of real descriptors")
+        self.assertNotIn("9", fds)
 
 
 class Relay(unittest.TestCase):
@@ -388,6 +544,31 @@ class OvisPatch(unittest.TestCase):
         self.assertIn(newer, text)
         self.assertNotIn(new, text.replace(newer, ""), "the older edit was left in beside the newer one")
 
+    def test_removes_an_edit_that_was_dropped_from_the_list(self) -> None:
+        self.assertTrue(self.mod.apply(self.ovis))
+        rel, original, pairs = next(edit for edit in self.mod.EDITS if len(edit[2]) > 1)
+        at = [edit[0] for edit in self.mod.EDITS].index(rel)
+        self.mod.EDITS[at] = (rel, original, pairs[:1])
+        self.assertTrue(self.mod.apply(self.ovis), "the dropped edit went unnoticed")
+        self.assertIn(pairs[0][1], self.read(rel))
+        self.assertNotIn(pairs[1][1], self.read(rel))
+
+    def test_a_missing_anchor_refuses_before_writing_any(self) -> None:
+        rel, original, _ = self.mod.EDITS[-1]
+        self.mod.EDITS[-1] = (rel, original, [("no such line\n", "instantcoffee: x\n")])
+        with self.assertRaises(self.mod.Refused):
+            self.mod.apply(self.ovis)
+        self.assertEqual([r for r, _, _ in self.mod.EDITS if os.path.exists(os.path.join(self.ovis, r + ".orig"))], [])
+        self.assertFalse(os.path.exists(os.path.join(self.ovis, self.mod.NEW_FILES[0][1])))
+
+    def test_a_patched_file_without_its_backup_is_current(self) -> None:
+        self.assertTrue(self.mod.apply(self.ovis))
+        for rel, _, _ in self.mod.EDITS:
+            os.remove(os.path.join(self.ovis, rel + ".orig"))
+        before = {rel: self.read(rel) for rel, _, _ in self.mod.EDITS}
+        self.mod.apply(self.ovis)
+        self.assertEqual({rel: self.read(rel) for rel, _, _ in self.mod.EDITS}, before)
+
     def test_refuses_a_file_changed_after_our_patch_without_its_backup(self) -> None:
         self.assertTrue(self.mod.apply(self.ovis))
         rel = self.mod.EDITS[0][0]
@@ -522,6 +703,12 @@ class HerdrRestore(unittest.TestCase):
         text, err = self.run_config('[session]\nresume_agents_on_restore = true\n')
         self.assertIn("resume_agents_on_restore = true", text)
         self.assertIn("resume_agents_on_restore", err)
+
+    def test_the_result_is_valid_toml_however_the_table_is_written(self) -> None:
+        import tomllib
+        for existing in ("[session] # mine\nx = 1\n", "[ui]\ny = 1\n\n[session]", "  [session]\nx = 1\n"):
+            text, _ = self.run_config(existing)
+            self.assertIs(tomllib.loads(text)["session"]["resume_agents_on_restore"], False, text)
 
     def test_idempotent(self) -> None:
         with tempfile.TemporaryDirectory() as td:
