@@ -1,0 +1,11 @@
+Q4_0 d2t map, repo revision 86082a1f, tokenizer Qwen/Qwen3.8-27B, 2026-12-23
+zh1 Python-100-Days README, zh2 advanced-java redis-consistence, zh3 JavaGuide java-concurrent-questions-01, en llama.cpp docs/speculative.md, code cpython asyncio/base_events.py
+map: 98304 rows, 98304 distinct, ids 0..248076; target vocabulary 248077
+  chinese     2241 of   55328 (4.1%)
+  ascii      92251 of  127819 (72.2%)
+  other       3812 of   64930 (5.9%)
+zh1: 80.98% of 9671 tokens covered; Chinese ones 39.20% of 3005
+zh2: 60.76% of 2202 tokens covered; Chinese ones 42.68% of 1483
+zh3: 68.53% of 6021 tokens covered; Chinese ones 39.53% of 3079
+en: 99.89% of 7352 tokens covered
+code: 99.95% of 18106 tokens covered

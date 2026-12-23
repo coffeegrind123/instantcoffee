@@ -120,6 +120,7 @@ def turn(messages, args):
         return None, {"status": status, "error": str(body)[:300], "wall_s": round(wall, 2)}
     msg = body["choices"][0]["message"]
     t = body.get("timings") or {}
+    reasoning = msg.get("reasoning_content") or ""
     row = {
         "status": status,
         "wall_s": round(wall, 2),
@@ -131,6 +132,9 @@ def turn(messages, args):
         "draft_n": t.get("draft_n"),
         "draft_accepted": t.get("draft_n_accepted"),
         "finish": body["choices"][0].get("finish_reason"),
+        "reasoning_chars": len(reasoning),
+        "reasoning_cjk": sum("\u4e00" <= c <= "\u9fff" for c in reasoning),
+        "content_chars": len(msg.get("content") or ""),
     }
     if not t:
         row["error"] = "no timings block: talking to forge, or an engine that does not report it"
@@ -149,11 +153,18 @@ def main() -> int:
     ap.add_argument("--temperature", type=float, default=0.0)
     ap.add_argument("--seed", type=int, default=7)
     ap.add_argument("--timeout", type=float, default=float(os.environ.get("BENCH_TIMEOUT", "900")))
+    ap.add_argument("--system-file",
+                    help="text appended to the system prompt, e.g. prompts/think-zh.md; each row then "
+                         "records how much of the reasoning is Chinese")
     ap.add_argument("--out", required=True, help="JSONL of every turn, raw")
     args = ap.parse_args()
 
     rngs = [random.Random(args.seed * 1000 + s) for s in range(args.sessions)]
-    histories = [[{"role": "system", "content": SYSTEM}] for _ in range(args.sessions)]
+    system = SYSTEM
+    if args.system_file:
+        with open(args.system_file, encoding="utf-8") as fh:
+            system = f"{SYSTEM}\n\n{fh.read()}"
+    histories = [[{"role": "system", "content": system}] for _ in range(args.sessions)]
     rows = []
     with open(args.out, "w", encoding="utf-8") as out:
         for t_idx in range(args.turns):

@@ -6,6 +6,14 @@ for this to be explored; changing a mode at the end is their decision.
 
 To start: "read context/HANDOFF-redhat-drafter-2026-12-23.md and continue".
 
+## Results
+
+Step 2 (`bench/redhat-dflash2-b13597/vocab.txt`): the Q4_0 file's map holds 2,241 of
+55,328 Chinese tokens. On Chinese technical text it covers 39-43% of the Chinese tokens
+used, against 99.9% of all tokens in English and code. **Q4_0 is out for every mode with
+`THINK_LANG=zh`**, which is all the coding ones. It stays a candidate for `prose` only.
+The Q4_K_M has the full vocabulary and goes on to step 3, so that runs A B B A.
+
 ## State
 
 - `coding`, `uc-coding`, `prose` and `coding-192k` draft with incoai's Q4_K_M at
@@ -70,7 +78,7 @@ Stop at the first gate that fails; that is the answer.
    - `spec_reuse_probe.py --sessions 2 --turns 4 --temperature 1.0`;
    - `depth_decode.py 85000` (prose, and code near a full window);
    - **a Chinese-reasoning arm**: the same probe with `prompts/think-zh.md` as part of
-     the system prompt. The probe has no option for it yet; add one.
+     the system prompt (`--system-file prompts/think-zh.md`).
    - idle and peak VRAM.
    Gate: at least 5% faster on code or on Chinese reasoning in both rounds, and
    slower on neither. Below that it is not worth a second drafter's upkeep.
