@@ -12,7 +12,6 @@ Before any long job, read "Running this stack without lagging the machine" below
 | --- | --- | --- |
 | - | MTP draft-vocabulary trim | llama.cpp#29143 merged 2026-12-05, before b13597. Only `coding-128k` still drafts with MTP. Needs a trimmed head, and one that keeps the Chinese tokens (`THINK_LANG=zh`). |
 | 000 | GSQ weights to C: | `coding-192k` still loads from the slow D: disk. It waited for room: the file is 12.1 GB and C: now has over 90 GB free. Its drafter is already on C:. Copy the file, then set `MODELS_DIR` in the mode. |
-| 5 | Browser text through `bash` | `browser-guard.ts` fences the output of commands it recognises as a fetch (`curl`, `wget`, Python and Node fetch APIs). It is a pattern, so a fetch it does not recognise passes unfenced. |
 | 0h | `SPEC_NGRAM_MAPK_SIZE_M` above 96 | No verdict: every 128K round on 2026-11-01 ran under load. Matters to `coding-128k` only, the one mode still on ngram-map-k. |
 | 0i, 6a | 128K sweep and acceptance null | The same quiet run settles both. Use `--repeat`, not a longer prompt, to tighten the null (archive §6). `coding-128k` only. |
 | 0j | Orchestrator mode | Never run end to end on a real task. Needs DeepSeek. |
@@ -26,6 +25,8 @@ session data and must not be used or deleted without asking.
 
 - **0f, the CUDA abort of 2026-09-01.** Set `CUDA_LAUNCH_BLOCKING=1` for one run to get
   the real failure site.
+- **5, web text through `bash`.** Fenced for every route found so far (decisions.md
+  2026-12-23). What a build tool or a compiled program fetches by itself is still not seen.
 - **0, the unattended `/loop`.** 50 iterations ran clean on 2026-11-01. Nothing wedged,
   so the recovery ladder is still unproven end to end.
 

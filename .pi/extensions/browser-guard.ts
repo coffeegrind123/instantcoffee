@@ -59,6 +59,8 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 
+import { inspect, WebFiles } from "./lib/web-fetch.ts";
+
 const run = promisify(execFile);
 
 /** Tools the adapter registers from the browser server, plus their bare names. */
@@ -300,22 +302,28 @@ function advice(toolName: string, state: string, detail: string): string {
 	}
 }
 
-/**
- * bash commands that plainly fetch from the web (OPEN-WORK §5, the last
- * unfenced path; operator's choice 2026-11-01). bash is general, so this cannot
- * catch every fetch, and the record calls the path PARTIAL. A fetch tool counts
- * only as a COMMAND: at the start, or after `;`, `&&`, `|`, `(` or `$(`,
- * optionally behind sudo/rtk/time/env — so `grep -rn curl` and `echo wget` do
- * not. An interpreter counts only when its code calls a fetch API.
- */
-const CMD_START = String.raw`(?:^|[;&|(\x60]\s*|\$\(\s*)(?:(?:sudo|rtk|time|command|env(?:\s+\S+=\S+)*)\s+)*`;
-const FETCH_COMMAND = new RegExp(CMD_START + String.raw`(?:curl|wget|aria2c|lynx|w3m|links|elinks|xh|httpie)(?=\s|$)`, "m");
-const INTERPRETER = new RegExp(CMD_START + String.raw`(?:python3?|node|deno|bun)(?=\s|$)`, "m");
-const FETCH_API = /\b(?:urllib\.request|urlopen\(|requests\.(?:get|post|put|request|Session)\b|http\.client|fetch\()/;
-const ENVELOPE = /--- BEGIN UNTRUSTED WEB CONTENT [0-9a-f]{16}/;
+const ENVELOPE = /^--- BEGIN UNTRUSTED WEB CONTENT ([0-9a-f]{16}) [^\n]*\n/;
 
-export function fetchesFromWeb(command: string): boolean {
-	return FETCH_COMMAND.test(command) || (INTERPRETER.test(command) && FETCH_API.test(command));
+/**
+ * Is the whole text one envelope already (browser.sh and mcp.sh add their own)?
+ * A page can print these markers too, so nothing may stand before the first or
+ * after the last. A forged one that passes still labels all of itself untrusted.
+ */
+function alreadyFenced(text: string): boolean {
+	const body = text.trim().replace(`${BANNER}\n`, "");
+	const tag = ENVELOPE.exec(body)?.[1];
+	if (!tag) return false;
+	const end = `\n--- END UNTRUSTED WEB CONTENT ${tag}`;
+	return body.endsWith(end) && body.indexOf(end) === body.length - end.length;
+}
+
+/** pi's notes on a result, and the one line curl or wget prints when it fails. */
+const PI_NOTE = /^\s*(?:|\(no output\)|Command (?:exited with code \d+|timed out.*|aborted))$/;
+const FETCH_ERROR = /^(?:curl: \(\d+\)|wget:) .{1,200}$/;
+
+function holdsPageText(text: string, isError: boolean): boolean {
+	const rest = text.split("\n").filter((line) => !PI_NOTE.test(line));
+	return rest.length > 1 || (rest.length === 1 && !(isError && FETCH_ERROR.test(rest[0])));
 }
 
 /** Tools that run other tools; their result can carry what a nested browser call returned. */
@@ -326,15 +334,25 @@ export default function (pi: ExtensionAPI) {
 	// slice page text out of a fenced nested result and return it bare, so its
 	// own result is fenced too. Nested calls carry `parentToolCallId` (pi >= 0.99).
 	const scriptsThatBrowsed = new Set<string>();
+	// Files a bash command saved web text to. Reading one later is reading the page.
+	const webFiles = new WebFiles();
 
-	pi.on("tool_execution_start", async (event) => {
-		const e = event as unknown as { toolName?: string; parentToolCallId?: string };
+	pi.on("tool_execution_start", async (event, ctx) => {
+		const e = event as unknown as { toolName?: string; parentToolCallId?: string; args?: Record<string, unknown> };
 		if (!e.parentToolCallId) return;
 		const name = e.toolName ?? "";
-		if (ANY_BROWSER_TOOL.test(name) || BROWSER_TOOL.test(name)) scriptsThatBrowsed.add(e.parentToolCallId);
+		const command = String(e.args?.command ?? "");
+		if (
+			ANY_BROWSER_TOOL.test(name) ||
+			BROWSER_TOOL.test(name) ||
+			(name === "bash" && (inspect(command, ctx?.cwd ?? process.cwd()).fetches || webFiles.usedBy(command))) ||
+			(name === "read" && webFiles.has(String(e.args?.path ?? "")))
+		) {
+			scriptsThatBrowsed.add(e.parentToolCallId);
+		}
 	});
 
-	pi.on("tool_result", async (event) => {
+	pi.on("tool_result", async (event, ctx) => {
 		const anyEvent = event as unknown as {
 			toolName?: string;
 			toolCallId?: string;
@@ -354,13 +372,26 @@ export default function (pi: ExtensionAPI) {
 			} as never;
 		}
 
-		if (toolName === "bash") {
-			const command = String((anyEvent as { input?: { command?: unknown } }).input?.command ?? "");
-			if (anyEvent.isError || !fetchesFromWeb(command) || !Array.isArray(anyEvent.content)) return;
+		if (toolName === "bash" || toolName === "read") {
+			const input = (anyEvent as { input?: { command?: unknown; path?: unknown } }).input;
+			let source = "";
+			if (toolName === "read") {
+				if (webFiles.has(String(input?.path ?? ""))) source = "read (downloaded file)";
+			} else {
+				const command = String(input?.command ?? "");
+				const fetched = inspect(command, ctx?.cwd ?? process.cwd());
+				if (fetched.fetches) source = "bash (web fetch)";
+				else if (webFiles.usedBy(command)) source = "bash (downloaded file)";
+				webFiles.add(fetched.files);
+			}
+			if (!source || !Array.isArray(anyEvent.content)) return;
 			const blocks = anyEvent.content as { type?: string; text?: string }[];
-			if (blocks.some((b) => b?.type === "text" && ENVELOPE.test(b.text ?? ""))) return;
+			const text = textOf(blocks);
+			// A failed command can still have printed the page, so failing alone does
+			// not exempt it.
+			if (alreadyFenced(text) || !holdsPageText(text, Boolean(anyEvent.isError))) return;
 			return {
-				content: blocks.map((b) => (b?.type === "text" ? { ...b, text: wrapUntrusted(b.text ?? "", "bash (web fetch)") } : b)),
+				content: blocks.map((b) => (b?.type === "text" ? { ...b, text: wrapUntrusted(b.text ?? "", source) } : b)),
 			} as never;
 		}
 

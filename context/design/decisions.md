@@ -9794,3 +9794,23 @@ drafter for one mode (operator). Both files are deleted; the Hub has them.
 `PERSONA_IMMERSION=immersion` was one `.env` value for every mode, and with a persona
 active it appends Chinese instructions to the first message, whatever the model. Every mode
 now declares it, `off` for Muse and for the hosted Claude mode (operator). No saved pi session on this machine contains the marker.
+
+## 2026-12-23 — web text through bash: the command is parsed, and downloads are remembered
+
+`browser-guard.ts` matched the raw command text against eight tool names. Tests found 39
+gaps. The wide ones: a page saved and then read (`curl -o p.html`, `cat p.html`), page text
+in a command that failed, a fetch inside a script file, `xargs`, `timeout`, `bash -c` or
+a loop, `gh` output, any fetch tool not on the list, and a page printing the guard's own
+BEGIN line, which made it skip the fence. It also fenced heredocs that only mention curl.
+
+`lib/web-fetch.ts` now splits the command as a shell does, unwraps what runs another
+command, opens the script about to run, and treats an unknown program given a web address
+as a fetch. Files a fetch wrote stay marked for the session, matched by name, for `bash` and
+`read`. An address on this machine or a private network does not count, except for `curl`
+and the other fetch tools, which are always fenced.
+
+On 1,364 real bash commands from saved sessions: 22 newly fenced, a few of them needlessly
+(Python that edits source mentioning httpx), 7 correctly released, 0.1 ms each.
+
+Not covered: what `make`, `npm test`, `python -m` or a compiled program fetches by itself, and
+a downloaded file that is renamed or unpacked.

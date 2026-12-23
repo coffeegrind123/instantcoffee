@@ -10,6 +10,9 @@ For the reasoning behind a change rather than the fact of it, see
 
 ---
 
+**Web text through `bash` is fenced on every route found (2026-12-23).** Scripts, wrappers,
+`gh`, unknown fetch tools, failed commands, and saved pages that are read later.
+
 **No Chinese persona marker for Muse or Claude (2026-12-23).** `PERSONA_IMMERSION` is now
 set per mode, `off` in `muse`, `uc-muse` and `anthropic`.
 

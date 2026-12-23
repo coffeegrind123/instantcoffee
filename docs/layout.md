@@ -262,7 +262,9 @@ patches/
   stack.ts              /stack command + stack_status tool inside pi
   browser-mcp.ts        registers the browser server with pi's built-in MCP
                         (5 direct tools, the rest via codemode)
-  browser-guard.ts      turns a browser-tool timeout into an instruction
+  browser-guard.ts      turns a browser-tool timeout into an instruction, and marks
+                        web text as data, from the browser or from bash
+  lib/web-fetch.ts      which bash commands bring in web text, and into which files
   compaction-guard/     bounds pi's carried-over summary, caps oversized tool
                         results, and shows the model its context budget — in
                         every session, not just /loop
