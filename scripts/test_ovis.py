@@ -298,10 +298,23 @@ trap 'kill $!; exit' TERM; sleep 50 & wait''')
         self.supervise()
         self.until("the relay answers", self.relay_up)
         server = self.pid("server.pid")
-        self.assertEqual(self.call("stop").returncode, 0)
+        stopped = self.call("stop")
+        with open(os.path.join(self.run_dir, "ovis.log")) as fh:
+            self.assertEqual(stopped.returncode, 0, stopped.stderr + fh.read())
         self.assertTrue(self.lock_free())
         self.assertFalse(self.relay_up())
         self.assertFalse(os.path.exists(f"/proc/{server}"))
+
+    def test_stop_repeats_a_signal_that_was_lost(self) -> None:
+        # bash can miss a TERM that lands just before it blocks in `wait`.
+        deaf = ('exec 9>"$LOCK"; flock 9; heard=0; trap "heard=\\$((heard + 1))" TERM; echo $$ > "$SUPERVISOR_PID"; '
+                'while (( heard < 2 )); do sleep 0.1 9>&- || true; done')
+        subprocess.run(["setsid", "--fork", BASH, "-c", self.script(deaf)], env=self.env(),
+                       stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True)
+        self.until("it has a pid", lambda: self.pid("supervisor.pid") > 0)
+        stopped = self.call("stop")
+        self.assertEqual(stopped.returncode, 0, stopped.stderr)
+        self.assertTrue(self.lock_free())
 
     def test_stop_during_a_restart_backoff_does_not_leave_the_lock_held(self) -> None:
         # Held, the next supervisor gave up in silence and Ovis stayed down.

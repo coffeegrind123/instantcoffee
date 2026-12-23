@@ -306,13 +306,14 @@ stop() {
   local pid i
   if supervisor_running; then
     pid="$(cat "$SUPERVISOR_PID" 2>/dev/null || true)"
-    # The whole group (`start` gives it one with setsid): the restart loops hold
-    # the lock too, and may have outlived a killed supervisor. herdr has its own.
-    if [[ -n "$pid" ]]; then
-      kill -TERM -- "-$pid" 2>/dev/null || kill "$pid" 2>/dev/null || true
-    fi
     for i in $(seq 1 40); do
       supervisor_running || break
+      # The whole group (`start` gives it one with setsid): the restart loops hold
+      # the lock too, and may have outlived a killed supervisor. herdr has its own.
+      # Repeated every second: bash can miss a TERM that lands just before `wait`.
+      if [[ -n "$pid" ]] && (( i % 4 == 1 )); then
+        kill -TERM -- "-$pid" 2>/dev/null || kill "$pid" 2>/dev/null || true
+      fi
       sleep 0.25
     done
     if supervisor_running; then
