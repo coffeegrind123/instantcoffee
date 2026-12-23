@@ -11,7 +11,8 @@
  *      prompts load from pi-local.sh flags, so the menu showed none of them.
  *      -> `pi.getCommands()` (what pi's own `/` menu shows) is written to
  *         <OVIS_PI_CATALOG_DIR>/<pane>.json, which the Ovis patch in
- *         vendor/ovis-patches/ serves through Ovis's native-catalog seam.
+ *         vendor/ovis-patches/ serves through Ovis's native-catalog seam. (Ovis's
+ *         own pi extension, below, lists the extension commands only.)
  *
  *   2. NOTIFICATIONS. Most of those commands answer with `ctx.ui.notify`, which
  *      draws on pi's screen and is never saved, so a command run from the chat
@@ -40,6 +41,12 @@
  * <OVIS_PI_PREVIEW_DIR>/<the session file's name>, outside pi's sessions
  * directory so pi's own /resume never lists it, and the Ovis patch serves it.
  *
+ * It also loads Ovis's own pi extension, integrations/pi-ask.js in the bundle.
+ * Ovis's chat (bundle 64) sends a message to pi only when that
+ * extension confirms the session, so without it the chat can be read and not
+ * answered. Ovis would have it installed into ~/.pi, where every session loads
+ * it; from here it runs in herdr panes only, and always matches the bundle.
+ *
  * Inert outside a herdr pane (HERDR_ENV=1 and HERDR_PANE_ID), and pi-local.sh
  * loads it only there. Every write is best effort: a bridge that fails must
  * never cost the session a notification, a status or a turn.
@@ -56,6 +63,7 @@ export const META_TYPE = "ovis-meta";
 export const CATALOG_VERSION = 1;
 export const CATALOG_DIR_DEFAULT = "/tmp/ovis/catalog";
 export const PREVIEW_DIR_DEFAULT = "/tmp/ovis/preview";
+export const OVIS_EXTENSION_DEFAULT = "/opt/ovis/integrations/pi-ask.js";
 /** How often an unwritten session's preview is refreshed. */
 export const PREVIEW_INTERVAL_MS = 1000;
 /** herdr metadata source this bridge reports under. */
@@ -88,7 +96,7 @@ export function statusLine(statuses: ReadonlyMap<string, string>): string {
   return [...statuses.values()].map((text) => text.replace(/\s+/g, " ").trim()).filter(Boolean).join(" · ");
 }
 
-export default function ovisBridge(pi: ExtensionAPI): void {
+export default async function ovisBridge(pi: ExtensionAPI): Promise<void> {
   const paneId = process.env.HERDR_PANE_ID;
   if (process.env.HERDR_ENV !== "1" || !paneId) return;
 
@@ -102,6 +110,7 @@ export default function ovisBridge(pi: ExtensionAPI): void {
   let previewWritten: string | undefined;
   let statusTimer: ReturnType<typeof setTimeout> | undefined;
   let lastReported: string | undefined;
+  let noChat: string | undefined;
 
   const writeCatalog = (): void => {
     try {
@@ -193,6 +202,9 @@ export default function ovisBridge(pi: ExtensionAPI): void {
 
   pi.on("session_start", async (_event, ctx) => {
     wrap(ctx.ui as Ui);
+    if (noChat) {
+      ctx.ui.notify(noChat, "warning");
+    }
     try {
       sessionFile = ctx.sessionManager.getSessionFile();
       session = ctx.sessionManager as typeof session;
@@ -229,4 +241,13 @@ export default function ovisBridge(pi: ExtensionAPI): void {
 
   // pi can replace its UI object (setUIContext); wrap whatever is current.
   pi.on("agent_start", async (_event, ctx) => wrap(ctx.ui as Ui));
+
+  // Last, so everything above is registered whatever this does.
+  const extension = process.env.OVIS_PI_EXTENSION || OVIS_EXTENSION_DEFAULT;
+  try {
+    const ovis = (await import(extension)) as { default: (pi: ExtensionAPI) => unknown };
+    await ovis.default(pi);
+  } catch (error) {
+    noChat = `Ovis can show this session but not send to it: ${extension} did not load (${error instanceof Error ? error.message : String(error)})`;
+  }
 }

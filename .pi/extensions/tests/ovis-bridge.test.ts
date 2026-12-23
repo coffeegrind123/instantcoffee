@@ -13,7 +13,7 @@ import { afterEach, describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
 
 const BRIDGE = join(dirname(dirname(fileURLToPath(import.meta.url))), "ovis-bridge.ts");
-const ENV_KEYS = ["HERDR_ENV", "HERDR_PANE_ID", "OVIS_PI_CATALOG_DIR", "OVIS_PI_PREVIEW_DIR", "HERDR_BIN_PATH", "OVIS_REASONING_EFFORT"];
+const ENV_KEYS = ["HERDR_ENV", "HERDR_PANE_ID", "OVIS_PI_CATALOG_DIR", "OVIS_PI_PREVIEW_DIR", "HERDR_BIN_PATH", "OVIS_REASONING_EFFORT", "OVIS_PI_EXTENSION"];
 const saved = Object.fromEntries(ENV_KEYS.map((key) => [key, process.env[key]]));
 
 afterEach(() => {
@@ -67,7 +67,7 @@ function harness(opts: { appendThrows?: boolean; sessionFile?: string } = {}) {
 
 async function load(pi: unknown) {
   const mod = await import(`${BRIDGE}?t=${Math.random()}`);
-  mod.default(pi);
+  await mod.default(pi);
   return mod;
 }
 
@@ -76,6 +76,8 @@ function pane(dir: string, extra: Record<string, string> = {}) {
   process.env.HERDR_PANE_ID = "w1:p1";
   process.env.OVIS_PI_CATALOG_DIR = dir;
   process.env.OVIS_PI_PREVIEW_DIR = join(dir, "preview");
+  process.env.OVIS_PI_EXTENSION = join(dir, "pi-ask.mjs");
+  writeFileSync(process.env.OVIS_PI_EXTENSION, `export default (pi) => pi.on("session_tree", () => {});\n`);
   for (const [key, value] of Object.entries(extra)) process.env[key] = value;
 }
 
@@ -264,5 +266,23 @@ describe("ovis-bridge", () => {
     await h.fire("session_shutdown");
     await new Promise((resolve) => setTimeout(resolve, 300));
     assert.equal(calls(), "");
+  });
+
+  test("Ovis's own pi extension is loaded with it", async () => {
+    pane(mkdtempSync(join(tmpdir(), "ovis-cat-")));
+    const h = harness();
+    await load(h.pi);
+    assert.ok(h.handlers.has("session_tree"), "only the extension listens for this");
+    await h.fire("session_start");
+    assert.deepEqual(h.shown, []);
+  });
+
+  test("a missing one is said, and costs the session nothing else", async () => {
+    pane(mkdtempSync(join(tmpdir(), "ovis-cat-")), { OVIS_PI_EXTENSION: "/nowhere/pi-ask.js" });
+    const h = harness();
+    await load(h.pi);
+    await h.fire("session_start");
+    assert.match(h.shown[0].message, /not send to it: \/nowhere\/pi-ask\.js/);
+    assert.equal(h.entries.filter((e) => e.type === "ovis-notice").length, 1);
   });
 });
