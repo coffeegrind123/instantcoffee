@@ -1,0 +1,3 @@
+q8 prose: prompt 40 prefill 153 decode 61.0 tok/s over 1866 draft 985/3524 reasoning 2363 content 5603
+q8 prose: prompt 33 prefill 81 decode 64.2 tok/s over 1911 draft 1063/3388 reasoning 2416 content 5158
+q8 deep: prompt 116110 prefill 1885 decode 78.9 tok/s over 1500 draft 1219/1648 reasoning 3165 content 0

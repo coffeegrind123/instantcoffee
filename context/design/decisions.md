@@ -9841,5 +9841,17 @@ is room. Those modes draft with DFlash, which is faster still.
 **A longer ngram draft.** The top of the curve is about 96-128. At 192 most of the longer draft
 is thrown away.
 
-The draft's own cache is f16 by default, 384 MiB at a 96K window. Storing it as q8_0
-(`SPEC_DRAFT_CACHE_TYPE_K/V`) should save about half; not tried on the kept setup.
+**The draft's cache as q8_0** (`mtp-draft-q8-b13597/`, f16 q8 q8 f16): measured, waits for the
+operator. The log gives 272 MiB instead of 512, so 240 MiB saved.
+
+| `coding-128k` | f16 (now), runs 1 and 4 | q8_0, runs 2 and 3 |
+| --- | --- | --- |
+| accepted, code / Chinese prompt | 0.463 / 0.527 | 0.465 / 0.527 |
+| code, tok/s | 49-60 (overflow), 89.9 | 85.0, 97.5 |
+| Chinese prompt | -, 98.4 | 98.3, 106.8 |
+| rewriting a file | -, 129 | 119, 135 |
+| after 110K tokens | -, 42.6 | 56.6, 78.9 |
+
+The first f16 run is the setup in use, and it overflowed the card at 23,841 MiB with nothing
+changed. `nvidia-smi` does not show the saving: both read 23,492 MiB idle in runs 3 and 4,
+since the desktop's share moves.

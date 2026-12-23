@@ -1,0 +1,3 @@
+f16 prose: prompt 40 prefill 113 decode 53.4 tok/s over 1912 draft 1028/3532 reasoning 3081 content 5159
+f16 prose: prompt 33 prefill 90 decode 55.5 tok/s over 2038 draft 1110/3708 reasoning 3942 content 4415
+f16 deep: prompt 116110 prefill 1744 decode 42.6 tok/s over 1500 draft 1074/1787 reasoning 1772 content 4508

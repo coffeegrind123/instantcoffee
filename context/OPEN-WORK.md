@@ -11,7 +11,7 @@ Before any long job, read "Running this stack without lagging the machine" below
 | § | Item | What is left |
 | --- | --- | --- |
 | 000 | GSQ weights to C: | `coding-192k` still loads from the slow D: disk. It waited for room: the file is 12.1 GB and C: now has over 90 GB free. Its drafter is already on C:. Copy the file, then set `MODELS_DIR` in the mode. |
-| - | q8_0 for the MTP draft cache | `coding-128k` runs with under 1 GB of the card free. `SPEC_DRAFT_CACHE_TYPE_K/V=q8_0` should free about 240 MiB. Check that acceptance holds. |
+| - | q8_0 for the MTP draft cache | Measured on `coding-128k`: 240 MiB freed, same drafts accepted, no slower (decisions.md 2026-12-23). The operator decides. |
 | 0i, 6a | 128K sweep and acceptance null | The same quiet run settles both. Use `--repeat`, not a longer prompt, to tighten the null (archive §6). `coding-128k` only. |
 | 0j | Orchestrator mode | Never run end to end on a real task. Needs DeepSeek. |
 | 3 | Rotation asymmetry at `n_ctx` 8192 | Research only, drives no setting. Score one rotation's full window and compare the same tokens in the adjacent rotation; run controls first, greedy output has changed since. |

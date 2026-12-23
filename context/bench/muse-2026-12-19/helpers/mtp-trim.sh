@@ -3,7 +3,7 @@
 # ARMS runs in the order given; a mirrored order lets a slow spell hit every arm.
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/../../../../" && pwd); cd "$ROOT" || exit 1
 B=${B:-b13597}; M=coding-128k; H=context/bench/muse-2026-12-19/helpers
-R=context/bench/mtp-trim-$B; mkdir -p $R
+R=${OUT:-context/bench/mtp-trim-$B}; mkdir -p $R
 export LLAMA_URL=http://host.docker.internal:18080 MODEL_ALIAS=qwen3.8-27b
 # With a draft file the target still loads its own copy of the MTP block, which nothing then uses: keep it off the card.
 # Its cache defaults to f16, 512 MiB at 128K: with that the card overflowed and decode fell to a third.
@@ -12,6 +12,9 @@ declare -A SET=(
   [full]=""
   [trim96]="DRAFT_GGUF_FILE=mtp-trim/ud-mtp-96k.gguf $TRIM"
   [trim66]="DRAFT_GGUF_FILE=mtp-trim/ud-mtp-66k.gguf $TRIM"
+  # The same setup with and without a q8_0 draft cache; -lv 4 prints the buffer sizes.
+  [f16]="LLAMA_EXTRA_FLAGS=-n|8192|--load-mode|none|-lv|4"
+  [q8]="SPEC_DRAFT_CACHE_TYPE_K=q8_0 SPEC_DRAFT_CACHE_TYPE_V=q8_0 LLAMA_EXTRA_FLAGS=-n|8192|--load-mode|none|-lv|4"
   [sm128]="SPEC_NGRAM_MAPK_SIZE_M=128"
   [sm192]="SPEC_NGRAM_MAPK_SIZE_M=192"
 )
@@ -41,6 +44,6 @@ P
   kill $V
   docker logs instantcoffee-llama > $o.llama.log 2>&1
   echo "  VRAM MiB: idle $(head -1 $o.vram), highest $(sort -n $o.vram | tail -1); faults $(grep -ciE 'out of memory|CUDA error|GGML_ASSERT' $o.llama.log); load $(cut -d' ' -f1-2 /proc/loadavg)"
-  grep -E 'd2t|draft_vocab' $o.llama.log | head -2
+  grep -E 'd2t draft|KV buffer size' $o.llama.log | sed 's/^/  /' | tail -3
 done
 docker rm -f instantcoffee-llama >/dev/null
