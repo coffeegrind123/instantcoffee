@@ -122,10 +122,10 @@ class LaunchFlags(unittest.TestCase):
         self.assertTrue(any(f.endswith("browser-mcp.ts") for f in flags))
         self.assertNotIn("--tools", flags, "+name entries in --tools arrived in 1.1.0")
 
-    def test_settings_prune_the_adapter_and_turn_telemetry_off(self) -> None:
+    def test_settings_prune_the_adapter(self) -> None:
         _, settings = self.launch("1.4.0")
         self.assertEqual(settings["packages"], ["npm:something-else@1.0.0"])
-        self.assertIs(settings["enableInstallTelemetry"], False)
+        self.assertNotIn("enableInstallTelemetry", settings, "pi removed it in 1.7.0")
 
 
 class PrintOnlyHasNoSideEffects(unittest.TestCase):

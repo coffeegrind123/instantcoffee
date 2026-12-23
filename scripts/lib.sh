@@ -6,6 +6,57 @@ set -euo pipefail
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 readonly REPO_ROOT
 
+# --- the pi launcher's own exports --------------------------------------------
+# pi-local.sh hands .env values to pi's extensions through the environment, so
+# every script run from inside a session would see them as an operator's
+# override: `/anthropic on` was refused over a PI_OFFLINE=1 nobody had set. The
+# launcher names what it exported (stack_export); drop those here, so scripts
+# read the files again. A value the caller exported is never in the list.
+drop_launcher_exports() {
+  local key keys
+  IFS=',' read -r -a keys <<< "${PI_STACK_LAUNCH_EXPORTS:-}"
+  for key in "${keys[@]}"; do
+    [[ "$key" =~ ^[A-Z][A-Z0-9_]*$ ]] && unset "$key"
+  done
+  unset PI_STACK_LAUNCH_EXPORTS
+}
+drop_launcher_exports
+
+# stack_export KEY VALUE: export for pi, and record it unless the caller had set it.
+stack_export() {
+  if [[ -z "${!1+x}" ]]; then
+    export PI_STACK_LAUNCH_EXPORTS="${PI_STACK_LAUNCH_EXPORTS:+${PI_STACK_LAUNCH_EXPORTS},}$1"
+  fi
+  export "$1=$2"
+}
+
+# forward_env KEY...: export each key that has a value in .env or .env.local. An
+# empty one stays unset, so the reader's own default applies.
+forward_env() {
+  local key value
+  for key in "$@"; do
+    value="$(env_get "$key")"
+    if [[ -n "$value" ]]; then
+      stack_export "$key" "$value"
+    fi
+  done
+}
+
+# The same, as KEY_DEFAULT and only when the caller did not export KEY: for a
+# setting the session can save for itself, which .env must not undo.
+forward_env_default() {
+  local key value
+  for key in "$@"; do
+    if [[ -n "${!key+x}" ]]; then
+      continue
+    fi
+    value="$(env_get "$key")"
+    if [[ -n "$value" ]]; then
+      stack_export "${key}_DEFAULT" "$value"
+    fi
+  done
+}
+
 # --- output ------------------------------------------------------------------
 if [[ -t 1 ]]; then
   C_RED=$'\033[31m'; C_GRN=$'\033[32m'; C_YEL=$'\033[33m'
@@ -171,7 +222,11 @@ ovis_enabled() {
 # scripts/ovis-shims back off PATH (ovis.sh, pi-local.sh).
 strip_path() {
   local p=":$1:" drop="$2"
-  p="${p//:$drop:/:}"; p="${p#:}"; p="${p%:}"
+  # Looped: a match consumes the colon an adjacent duplicate needs.
+  while [[ "$p" == *":$drop:"* ]]; do
+    p="${p//:$drop:/:}"
+  done
+  p="${p#:}"; p="${p%:}"
   printf '%s' "$p"
 }
 

@@ -58,6 +58,7 @@ esac
 if [[ "${1:-}" == "--provider" ]]; then
   printf '%s\\n' "${PI_OFFLINE-<unset>}" >> "$PI_FINAL_ENV_LOG"
   printf '%s\\n' "${PI_TEAM_SOLVE_ACTIVE-<unset>}" >> "$TEAM_SOLVE_ENV_LOG"
+  env > "$PI_FULL_ENV_LOG"
 fi
 exit 0
 """,
@@ -101,6 +102,7 @@ exit 0
             "PI_FAKE_MODELS": str(self.models),
             "PI_FINAL_ENV_LOG": str(self.final_env_log),
             "TEAM_SOLVE_ENV_LOG": str(self.team_solve_env_log),
+            "PI_FULL_ENV_LOG": str(self.root / "pi-full-env.log"),
             "CURL_FAKE_LOG": str(self.curl_log),
             "DOCKER_FAKE_LOG": str(self.docker_log),
             "STACK_BACKEND": backend,
@@ -110,7 +112,6 @@ exit 0
             "PI_AUTO_UPDATE": "0",
             "PI_UPDATE_MODELS_ON_LAUNCH": "1",
             "PI_CONTEXT_FILES": "0",
-            "PI_TELEMETRY": "0",
             "BROWSER_MCP_ENABLED": "0",
             "OBSERVE_ENABLED": "0",
             "PRINNY_ENABLED": "0",
@@ -182,6 +183,34 @@ exit 0
         )
         self.assertIn("--provider forge", result.stdout)
 
+    def session_env(self) -> dict[str, str]:
+        lines = (self.root / "pi-full-env.log").read_text().splitlines()
+        return dict(line.split("=", 1) for line in lines if "=" in line)
+
+    def test_launcher_names_its_own_exports_and_not_the_callers(self) -> None:
+        env = self.env("local", SUBAGENT_MODEL="deepseek/deepseek-flash", ADVISOR_MODEL="",
+                       PERSONA_ENABLED="1", PERSONA_IMMERSION="on")
+        for key in ("PI_OFFLINE", "PERSONA_PROMPT_MODE"):
+            env.pop(key, None)
+        result = subprocess.run([str(PI_LOCAL)], cwd=REPO, env=env, capture_output=True, text=True, timeout=30)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        seen = self.session_env()
+        named = seen["PI_STACK_LAUNCH_EXPORTS"].split(",")
+        self.assertIn("SUBAGENT_MODE_CONFIG", named)
+        self.assertNotIn("SUBAGENT_VERIFY", named, "the caller exported it")
+        # .env is a default for what /persona saves; a caller's export is not.
+        self.assertIn("PERSONA_PROMPT_MODE_DEFAULT", seen)
+        self.assertNotIn("PERSONA_PROMPT_MODE", seen)
+        self.assertEqual(seen["PERSONA_IMMERSION"], "on")
+        self.assertNotIn("PERSONA_IMMERSION_DEFAULT", seen)
+
+    def test_observe_reaches_subagents(self) -> None:
+        result = self.run_launcher("local", OBSERVE_ENABLED="1", OBSERVE_URL="http://127.0.0.1:1",
+                                   SUBAGENT_MODEL="deepseek/deepseek-flash", ADVISOR_MODEL="")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.session_env()["SUBAGENT_EXTRA_EXTENSIONS"],
+                         str(REPO / ".pi/extensions/observe/index.ts"))
+
     def test_hosted_defaults_write_anthropic_metadata_without_the_secret(self) -> None:
         result = self.run_launcher(
             "anthropic",
@@ -220,7 +249,8 @@ exit 0
             {"reserveTokens": 720000, "keepRecentTokens": 150000},
         )
         self.assertEqual(settings["cacheWarming"], "idle")
-        self.assertEqual(settings["showCacheMissNotices"], True)
+        self.assertEqual(set(settings["notices"].values()), {True})
+        self.assertNotIn("showCacheMissNotices", settings)
         self.assertIn("--provider anthropic", result.stdout)
 
     def test_hosted_install_only_configures_without_a_key(self) -> None:
@@ -358,7 +388,7 @@ exit 0
             max(2000, min(20000, round(ctx * 0.2))),
         )
         self.assertEqual(settings["cacheWarming"], "off")
-        self.assertFalse(settings["showCacheMissNotices"])
+        self.assertEqual(set(settings["notices"].values()), {False})
         self.assertNotIn("anthropic/", json.dumps(settings))
 
     def test_invalid_backend_and_missing_hosted_key_refuse_launch(self) -> None:

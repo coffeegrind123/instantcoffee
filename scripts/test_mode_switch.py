@@ -353,7 +353,7 @@ class ModeSwitch(unittest.TestCase):
         self.assertEqual(forge["api"], "openai-completions")
         settings = json.loads((self.agent / "settings.json").read_text())
         self.assertEqual(settings["cacheWarming"], "off")
-        self.assertFalse(settings["showCacheMissNotices"])
+        self.assertEqual(set(settings["notices"].values()), {False})
         self.assertNotIn("anthropic/", json.dumps(settings))
 
     def test_anthropic_round_trip_preserves_local_team_settings(self):
@@ -403,6 +403,23 @@ class ModeSwitch(unittest.TestCase):
         self.assertNotEqual(p.returncode, 0)
         self.assertIn("overridden by the environment", p.stdout + p.stderr)
         self.assertEqual(self.env_value("STACK_BACKEND"), "local")
+
+    def test_what_the_launcher_exported_is_not_an_override(self):
+        """`/anthropic on` runs mode.sh inside a pi session, which holds the
+        launcher's own PI_OFFLINE=1. Only an operator's export may refuse."""
+        self.switch("coding")
+        in_session = dict(self.env, PI_OFFLINE="1")
+        run = lambda env: subprocess.run(
+            ["bash", str(self.script), "anthropic"], env=env,
+            capture_output=True, text=True, timeout=60)
+
+        p = run(in_session)
+        self.assertNotEqual(p.returncode, 0, "control: the operator's own export refuses")
+        self.assertIn("PI_OFFLINE=1 from the environment", p.stdout + p.stderr)
+
+        p = run(dict(in_session, PI_STACK_LAUNCH_EXPORTS="PI_OFFLINE"))
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        self.assertEqual(self.env_value("STACK_BACKEND"), "anthropic")
 
     def test_non_backend_override_refuses_a_mode_it_cannot_apply(self):
         self.switch("coding")

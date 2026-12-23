@@ -285,7 +285,11 @@ if isinstance(model_overrides, dict):
         compaction.pop("modelOverrides", None)
 
 data["cacheWarming"] = "off"
-data["showCacheMissNotices"] = False
+# Hosted-cache notices. One key per notice since pi 1.6.1; pi migrates the old
+# showCacheMissNotices once and then ignores it.
+data.pop("showCacheMissNotices", None)
+data["notices"] = {**(data.get("notices") or {}), **dict.fromkeys(
+    ("cacheMisses", "cacheWarming", "compactionCosts", "reasoningDrops"), False)}
 
 # pi's HTTP IDLE timeout, i.e. how long a request may go without producing a
 # byte. Default 300_000 ms. Measured 2026-08-16 in ~/testing: a session's first
@@ -311,10 +315,8 @@ if isinstance(packages, list):
         data["packages"] = kept
         print(f"removed pi-mcp-adapter from {path.name} packages (retired; pi's built-in MCP replaces it)")
 
-# The install ping to pi.dev on each version change, and pi's provider
-# attribution. Off here as well as by PI_TELEMETRY=0, so a plain `pi` started
-# without this script is covered too.
-data["enableInstallTelemetry"] = False
+# Removed from pi in 1.7.0, together with the install ping it controlled.
+data.pop("enableInstallTelemetry", None)
 
 path.write_text(json.dumps(data, indent=2) + "\n")
 print(f"wrote {path} (compaction: {compaction}, httpIdleTimeoutMs: {data['httpIdleTimeoutMs']})")
@@ -347,7 +349,7 @@ raise SystemExit(0 if keep_pct < at_pct else 1)
 PY
 
   CACHE_RETENTION="$(env_get PI_CACHE_RETENTION)"
-  [[ -n "$CACHE_RETENTION" ]] && export PI_CACHE_RETENTION="$CACHE_RETENTION"
+  forward_env PI_CACHE_RETENTION
 
   BASE="https://api.anthropic.com"
   BACKEND_PROVIDER="anthropic"
@@ -414,8 +416,11 @@ for model_id in (os.environ["MAIN_MODEL"], os.environ["SUBAGENT_ID"], os.environ
     overrides[f"anthropic/{model_id}"] = dict(per_model)
 
 data["cacheWarming"] = os.environ["CACHE_WARMING"]
-data["showCacheMissNotices"] = os.environ["SHOW_CACHE_MISSES"] == "1"
-data["enableInstallTelemetry"] = False
+data.pop("showCacheMissNotices", None)
+data["notices"] = {**(data.get("notices") or {}), **dict.fromkeys(
+    ("cacheMisses", "cacheWarming", "compactionCosts", "reasoningDrops"),
+    os.environ["SHOW_CACHE_MISSES"] == "1")}
+data.pop("enableInstallTelemetry", None)
 
 path.write_text(json.dumps(data, indent=2) + "\n")
 print(f"wrote {path} (compaction fires at ~{ctx - reserve:,} of {ctx:,} tokens, "
@@ -438,19 +443,16 @@ if [[ "$STACK_BACKEND" == "anthropic" ]]; then
     || die "ANTHROPIC_API_KEY is not set. Put it in .env.local (gitignored):
   ANTHROPIC_API_KEY=sk-ant-...
 or export it in the shell you launch from."
-  export ANTHROPIC_API_KEY="$ANTHROPIC_KEY"
+  stack_export ANTHROPIC_API_KEY "$ANTHROPIC_KEY"
 fi
 
 # --- pi's own network traffic -------------------------------------------------
 # A local-model stack has no use for any of it (context/pi-1.4-audit-2026-10-31.md):
-#   PI_TELEMETRY=0  no install ping to pi.dev/api/report-install, no provider
-#                   attribution headers.
-#   PI_OFFLINE=1    also no pi.dev model-catalog refresh, latest-version check,
+#   PI_OFFLINE=1    no pi.dev model-catalog refresh, latest-version check,
 #                   package update checks or fd/rg downloads. pi updates are this
 #                   script's job (PI_AUTO_UPDATE, plain npm), which it does not
 #                   touch; Dockerfile.pi ships ripgrep and fd so nothing is
 #                   downloaded on demand.
-PI_TELEMETRY_VAL="$(env_get PI_TELEMETRY)"; : "${PI_TELEMETRY_VAL:=0}"
 PI_OFFLINE_VAL="$(env_get PI_OFFLINE)"
 if [[ "$STACK_BACKEND" == "local" ]]; then
   : "${PI_OFFLINE_VAL:=1}"
@@ -461,11 +463,48 @@ elif [[ -z "${PI_OFFLINE+x}" ]] \
   # online unless the caller or .env.local explicitly chose otherwise.
   PI_OFFLINE_VAL=""
 fi
-export PI_TELEMETRY="$PI_TELEMETRY_VAL"
 if [[ -z "$PI_OFFLINE_VAL" || "$PI_OFFLINE_VAL" == "0" ]]; then
   unset PI_OFFLINE
 else
-  export PI_OFFLINE="$PI_OFFLINE_VAL"
+  stack_export PI_OFFLINE "$PI_OFFLINE_VAL"
+fi
+
+# --- keep pi current ---------------------------------------------------------
+# pi ships often and the stack is only ever tested against the current release.
+# Checked at most once per PI_UPDATE_INTERVAL_H hours (a stamp file), because a
+# registry round trip on every launch is latency you would feel and a network
+# dependency a local-model stack should not have.
+#
+# Before the version gates and model probes below, which must see the pi that
+# will run.
+#
+# Fails SOFT, always: no npm, no network, a registry hiccup — warn and launch on
+# what is installed. An agent session must never be blocked by an update check.
+if [[ "$(env_get PI_AUTO_UPDATE)" == "1" ]] && (( ! PRINT_ONLY )) && command -v pi >/dev/null 2>&1; then
+  STAMP="${HOME}/.pi/.last-update-check"
+  INTERVAL_H="$(env_get PI_UPDATE_INTERVAL_H)"; : "${INTERVAL_H:=24}"
+  AGE_H=$(( INTERVAL_H + 1 ))
+  [[ -f "$STAMP" ]] && AGE_H=$(( ( $(date +%s) - $(stat -c %Y "$STAMP" 2>/dev/null || echo 0) ) / 3600 ))
+  if (( AGE_H >= INTERVAL_H )); then
+    if command -v npm >/dev/null 2>&1; then
+      # lib.sh runs set -e. Both substitutions must survive a failed probe, and
+      # the stamp write is diagnostic rather than a reason to block launch.
+      CUR="$(pi --version 2>/dev/null | tr -d ' ' || true)"
+      LATEST="$(timeout 20 npm view @earendil-works/pi-coding-agent version 2>/dev/null | tr -d ' ' || true)"
+      mkdir -p "$(dirname "$STAMP")" 2>/dev/null && touch "$STAMP" 2>/dev/null \
+        || warn "could not write the update stamp ${STAMP} — the check will just run again next launch"
+      if [[ -n "$LATEST" && "$LATEST" != "$CUR" ]]; then
+        info "Updating pi ${CUR:-?} -> ${LATEST}"
+        if timeout 300 npm install -g --ignore-scripts @earendil-works/pi-coding-agent >/dev/null 2>&1; then
+          ok "pi $(pi --version 2>/dev/null)"
+        else
+          warn "pi update failed — continuing on ${CUR:-the installed version}"
+        fi
+      fi
+    else
+      warn "PI_AUTO_UPDATE=1 but npm is not on PATH — skipping the update check"
+    fi
+  fi
 fi
 
 # --- launch ------------------------------------------------------------------
@@ -638,7 +677,7 @@ if [[ -r "$LOOP_DIR/extensions/index.ts" ]]; then
   # this is the standing yes for an unattended run that wants it anyway. The
   # slash command's own --check is unaffected either way.
   if [[ "$(env_get LOOP_TOOL_CHECK)" == "1" ]]; then
-    export LOOP_TOOL_CHECK=1
+    stack_export LOOP_TOOL_CHECK 1
     LOOP_NOTE=", /loop (model may arm checks)"
   fi
 else
@@ -648,7 +687,9 @@ fi
 # An npm install of the upstream package registers a SECOND /loop from a different
 # path (pi only dedupes identical paths), and the two would fight over the same
 # session state. Say so rather than letting the operator debug it live.
-if pi list 2>/dev/null | grep -q "pi-loop-mode@"; then
+# Captured first: `grep -q` closing the pipe early fails `pi list` under pipefail.
+PI_PACKAGES="$(pi list 2>/dev/null || true)"
+if [[ "$PI_PACKAGES" == *"pi-loop-mode@"* ]]; then
   warn "The upstream pi-loop-mode npm package is still installed in pi's user settings."
   warn "It shadows vendor/pi-loop-mode and reintroduces the context-recovery bug it forks around."
   warn "Remove it with: pi uninstall npm:pi-loop-mode"
@@ -713,67 +754,13 @@ if [[ "$(env_get SUBAGENTS_ENABLED)" == "1" ]]; then
     pi_flags+=(-e "$SUBAGENTS_DIR/src/index.ts")
     SUBAGENTS_NOTE=", subagents"
 
-    # Exported, not passed as a flag: the fork reads both from `process.env`,
-    # and a value that only ever lives in .env is a knob that silently does
-    # nothing. Empty stays unset so the fork's own defaults apply — exporting an
-    # empty SUBAGENT_EXTRA_EXTENSIONS would mean "no extra extensions", which is
-    # the opposite of "not configured".
-    SUBAGENT_VERIFY_VALUE="$(env_get SUBAGENT_VERIFY)"
-    [[ -n "$SUBAGENT_VERIFY_VALUE" ]] && export SUBAGENT_VERIFY="$SUBAGENT_VERIFY_VALUE"
-    [[ "$SUBAGENT_VERIFY_VALUE" == "0" ]] && SUBAGENTS_NOTE=", subagents (unverified)"
-
-    SUBAGENT_ROUNDS_VALUE="$(env_get SUBAGENT_VERIFY_ROUNDS)"
-    [[ -n "$SUBAGENT_ROUNDS_VALUE" ]] && export SUBAGENT_VERIFY_ROUNDS="$SUBAGENT_ROUNDS_VALUE"
-
-    # Per-call deadline for the judge and each repair, in ms. Verification runs
-    # after the child's status has gone terminal, and every stop path keys off
-    # "running" — so without this a wedged llama-server hangs the parent's Agent
-    # tool call with no operator-reachable exit. Default 300000 in the fork.
-    SUBAGENT_TIMEOUT_VALUE="$(env_get SUBAGENT_VERIFY_TIMEOUT_MS)"
-    [[ -n "$SUBAGENT_TIMEOUT_VALUE" ]] && export SUBAGENT_VERIFY_TIMEOUT_MS="$SUBAGENT_TIMEOUT_VALUE"
-
-    SUBAGENT_EXTRAS_VALUE="$(env_get SUBAGENT_EXTRA_EXTENSIONS)"
-    [[ -n "$SUBAGENT_EXTRAS_VALUE" ]] && export SUBAGENT_EXTRA_EXTENSIONS="$SUBAGENT_EXTRAS_VALUE"
-
-    # AN4 (twenty-third pass). The two switches this block did not forward.
-    #
-    # The comment at the top of it states the rule they broke — "a value that
-    # only ever lives in .env is a knob that silently does nothing" — and both
-    # are documented as .env knobs where every one of their siblings lives:
-    #
-    #   SUBAGENT_TRANSCRIPT     agents/transcript-entry.ts   README.md:811
-    #                           "…4,000 characters each; SUBAGENT_TRANSCRIPT=0
-    #                            turns it off"
-    #   SUBAGENT_VERIFY_LOG     agents/verify-log.ts         HANDOFF, 20th pass
-    #                           "SUBAGENT_TRANSCRIPT=0 turns it off, as
-    #                            SUBAGENT_VERIFY_LOG=0 does"
-    #
-    # Neither reached the process. Both defaults are ON and both write per
-    # delegation — up to 60 session entries of 4,000 characters, and one JSONL
-    # line per verifier model call — so the operator who went looking for the
-    # switch is the operator who had a reason to.
-    #
-    # `SUBAGENT_VERIFY_LOG_FILE` comes with it: it is the other half of the same
-    # module's contract and useless without a way to set it.
-    #
-    # `tests/env-switches.test.ts` in the package now scans its own sources for
-    # `env.SUBAGENT_*` reads and fails when one of them is not named here, so
-    # the third one cannot arrive the same way.
-    SUBAGENT_TRANSCRIPT_VALUE="$(env_get SUBAGENT_TRANSCRIPT)"
-    [[ -n "$SUBAGENT_TRANSCRIPT_VALUE" ]] && export SUBAGENT_TRANSCRIPT="$SUBAGENT_TRANSCRIPT_VALUE"
-
-    SUBAGENT_VERIFY_LOG_VALUE="$(env_get SUBAGENT_VERIFY_LOG)"
-    [[ -n "$SUBAGENT_VERIFY_LOG_VALUE" ]] && export SUBAGENT_VERIFY_LOG="$SUBAGENT_VERIFY_LOG_VALUE"
-
-    SUBAGENT_VERIFY_LOG_FILE_VALUE="$(env_get SUBAGENT_VERIFY_LOG_FILE)"
-    [[ -n "$SUBAGENT_VERIFY_LOG_FILE_VALUE" ]] && export SUBAGENT_VERIFY_LOG_FILE="$SUBAGENT_VERIFY_LOG_FILE_VALUE"
-
-    # How deep delegation goes: 1 (unset) = only this session spawns; 2 = its
-    # children may spawn one level further, through their own SubAgent tool
-    # (vendor/pi-subagents-lite/src/spawn/build-context.ts). Orchestrator mode
-    # below defaults it to 2.
-    SUBAGENT_MAX_DEPTH_VALUE="$(env_get SUBAGENT_MAX_DEPTH)"
-    [[ -n "$SUBAGENT_MAX_DEPTH_VALUE" ]] && export SUBAGENT_MAX_DEPTH="$SUBAGENT_MAX_DEPTH_VALUE"
+    # The fork reads these from process.env, so a value that only lives in .env
+    # would do nothing. tests/env-switches.test.ts in the package fails when it
+    # reads one that is not named here. docs/pi.md says what each does.
+    forward_env SUBAGENT_VERIFY SUBAGENT_VERIFY_ROUNDS SUBAGENT_VERIFY_TIMEOUT_MS \
+      SUBAGENT_EXTRA_EXTENSIONS SUBAGENT_TRANSCRIPT SUBAGENT_VERIFY_LOG \
+      SUBAGENT_VERIFY_LOG_FILE SUBAGENT_MAX_DEPTH
+    [[ "$(env_get SUBAGENT_VERIFY)" == "0" ]] && SUBAGENTS_NOTE=", subagents (unverified)"
   fi
 fi
 
@@ -802,14 +789,13 @@ if [[ "$(env_get OBSERVE_ENABLED)" == "1" ]]; then
     # The port the stack's observe service publishes (docker-compose.yml).
     OBSERVE_PORT_VALUE="$(env_get OBSERVE_PORT)"
     : "${OBSERVE_URL_VALUE:=http://${OBSERVE_HOST}:${OBSERVE_PORT_VALUE:-4981}}"
-    export OBSERVE_URL="${OBSERVE_URL_VALUE%/}"
-    OBSERVE_SLUG_VALUE="$(env_get OBSERVE_PROJECT_SLUG)"
-    [[ -n "$OBSERVE_SLUG_VALUE" ]] && export OBSERVE_PROJECT_SLUG="$OBSERVE_SLUG_VALUE"
+    OBSERVE_URL_VALUE="${OBSERVE_URL_VALUE%/}"
+    stack_export OBSERVE_URL "$OBSERVE_URL_VALUE"
+    forward_env OBSERVE_PROJECT_SLUG
     pi_flags+=(-e "$OBSERVE_EXT")
 
     if [[ -n "$SUBAGENTS_NOTE" ]]; then
-      OBSERVE_EXTRAS="${SUBAGENT_EXTRA_EXTENSIONS-}"
-      export SUBAGENT_EXTRA_EXTENSIONS="${OBSERVE_EXTRAS:+$OBSERVE_EXTRAS,}$OBSERVE_EXT"
+      stack_export SUBAGENT_EXTRA_EXTENSIONS "${SUBAGENT_EXTRA_EXTENSIONS:+$SUBAGENT_EXTRA_EXTENSIONS,}$OBSERVE_EXT"
     fi
 
     # Said at launch rather than discovered later: a dashboard that is down is
@@ -921,27 +907,14 @@ if [[ "$(env_get PERSONA_ENABLED)" == "1" ]]; then
     pi_flags+=(-e "$PERSONA_DIR/extensions/index.ts")
     PERSONA_NOTE=", /persona"
 
-    # Exported rather than passed as a flag: the extension reads both from
-    # `process.env`, and a value that only ever lives in .env is a knob that
-    # silently does nothing. Empty stays unset so the package's own defaults
-    # apply — exporting an empty PERSONA_PROMPT_MODE would be a mode nobody
-    # chose rather than "not configured".
-    PERSONA_PROMPT_VALUE="$(env_get PERSONA_PROMPT_MODE)"
-    [[ -n "$PERSONA_PROMPT_VALUE" ]] && export PERSONA_PROMPT_MODE="$PERSONA_PROMPT_VALUE"
-    PERSONA_IMMERSION_VALUE="$(env_get PERSONA_IMMERSION)"
-    [[ -n "$PERSONA_IMMERSION_VALUE" ]] && export PERSONA_IMMERSION="$PERSONA_IMMERSION_VALUE"
+    # .env gives the DEFAULTS: `/persona prompt` and `/persona immersion` save a
+    # choice that must outlive a launch, and only a value the caller exported
+    # beats it.
+    forward_env_default PERSONA_PROMPT_MODE PERSONA_IMMERSION
 
-    # chub.ai's gateway key, if there is one. The extension sends NO key when
-    # this is unset and both routes were measured answering 200 without one, so
-    # this is optional in the strict sense — it is exported because an operator
-    # who has a key wants it sent, not because anything breaks without it.
-    #
-    # Read through env_get, which means .env.local (gitignored) or the
-    # environment, and NEVER .env — that file is tracked, and a key committed to
-    # a public repo is the thing this whole arrangement exists to avoid.
-    # .env.local.example carries the placeholder, not the value.
-    CHUB_KEY_VALUE="$(env_get CHUB_API_KEY)"
-    [[ -n "$CHUB_KEY_VALUE" ]] && export CHUB_API_KEY="$CHUB_KEY_VALUE"
+    # chub.ai's gateway key, optional: both routes answered 200 without one. It
+    # belongs in .env.local, never in the tracked .env.
+    forward_env CHUB_API_KEY
 
     # Said at launch, where it can be acted on. A persona is global to the agent
     # home and survives restarts, so a session can inherit one adopted days ago
@@ -950,7 +923,7 @@ if [[ "$(env_get PERSONA_ENABLED)" == "1" ]]; then
     PERSONA_ACTIVE_FILE="$(agent_dir)/PERSONA.md"
     [[ -r "$PERSONA_ACTIVE_FILE" ]] || PERSONA_ACTIVE_FILE="$(agent_dir)/IDENTITY.md"
     if [[ -r "$PERSONA_ACTIVE_FILE" ]]; then
-      PERSONA_NAME="$(sed -n 's/.*persona of \([^.]*\)\..*/\1/p' "$PERSONA_ACTIVE_FILE" | head -n1)"
+      PERSONA_NAME="$(sed -nE 's/.*persona of (.{1,60})\. Adopt.*/\1/p; t; s/.*persona of ([^.]*)\..*/\1/p' "$PERSONA_ACTIVE_FILE" | head -n1)"
       PERSONA_NOTE=", /persona (${PERSONA_NAME:-active})"
       dim "A persona is active (${PERSONA_NAME:-unnamed}) — it costs ~2.7-4.7k tokens of every request."
       dim "Clear it with /persona clear, or see what it costs with /persona status."
@@ -1034,7 +1007,8 @@ if [[ "$(env_get BROWSER_MCP_ENABLED)" == "1" ]]; then
   # environment.
   BROWSER_HOST="$(env_get BROWSER_MCP_HOST)"; : "${BROWSER_HOST:=127.0.0.1}"
   BROWSER_PORT="$(env_get BROWSER_MCP_PORT)"; : "${BROWSER_PORT:=8931}"
-  export BROWSER_MCP_HOST="$BROWSER_HOST" BROWSER_MCP_PORT="$BROWSER_PORT"
+  stack_export BROWSER_MCP_HOST "$BROWSER_HOST"
+  stack_export BROWSER_MCP_PORT "$BROWSER_PORT"
 
   # Native needs pi's built-in MCP and tool_search, both from 0.99.0. An older
   # pi gets the CLI skill rather than a registration nothing would connect.
@@ -1048,7 +1022,7 @@ if [[ "$(env_get BROWSER_MCP_ENABLED)" == "1" ]]; then
     fi
   fi
   # Read by pi-subagents-lite: a child gets the browser exactly when its parent does.
-  export BROWSER_MCP_NATIVE="$USE_NATIVE"
+  stack_export BROWSER_MCP_NATIVE "$USE_NATIVE"
 
   if (( USE_NATIVE )); then
     BROWSER_EXT="$REPO_ROOT/.pi/extensions/browser-mcp.ts"
@@ -1130,7 +1104,9 @@ if [[ "$(env_get GHIDRA_MCP_ENABLED)" == "1" ]]; then
     GHIDRA_SKILL="$REPO_ROOT/skills/ghidra-re"
     [[ -r "$GHIDRA_EXT" ]] || die "$GHIDRA_EXT is missing"
     [[ -r "$GHIDRA_SKILL/SKILL.md" ]] || die "$GHIDRA_SKILL/SKILL.md is missing"
-    export GHIDRA_MCP_BIN="$GBIN" GHIDRA_INSTALL_DIR="$GDIR" GHIDRA_JAVA_HOME="$GJAVA"
+    stack_export GHIDRA_MCP_BIN "$GBIN"
+    stack_export GHIDRA_INSTALL_DIR "$GDIR"
+    stack_export GHIDRA_JAVA_HOME "$GJAVA"
     pi_flags+=(-e "$GHIDRA_EXT" --skill "$GHIDRA_SKILL")
     GHIDRA_NOTE=", ghidra ($(basename "$GDIR"))"
   fi
@@ -1271,7 +1247,7 @@ if [[ "$(env_get ORCHESTRATOR)" == "1" ]]; then
       DEEPSEEK_API_KEY_VALUE="$(env_get DEEPSEEK_API_KEY)"
       [[ -n "$DEEPSEEK_API_KEY_VALUE" ]] \
         || die "ORCHESTRATOR=1 with $orch_ref needs DEEPSEEK_API_KEY in .env.local."
-      export DEEPSEEK_API_KEY="$DEEPSEEK_API_KEY_VALUE"
+      stack_export DEEPSEEK_API_KEY "$DEEPSEEK_API_KEY_VALUE"
     fi
   done
 
@@ -1313,27 +1289,27 @@ if os.environ["STACK_BACKEND"] == "anthropic" or os.environ["ORCH_ADVISOR_EXPLIC
 with open(os.environ["ORCH_SEED"], "w") as fh:
     json.dump(seed, fh, indent=2)
 PY
-  export SUBAGENT_MODE_CONFIG="$ORCH_SEED"
+  stack_export SUBAGENT_MODE_CONFIG "$ORCH_SEED"
 
   # No answer judge in this mode, whatever SUBAGENT_VERIFY says: the
   # orchestrator re-runs every claimed check itself, which is a stronger check
   # than a one-turn judge reading the answer, and the judge would add a model
   # call per child.
-  export SUBAGENT_VERIFY=0
+  stack_export SUBAGENT_VERIFY 0
   SUBAGENTS_NOTE="${SUBAGENTS_NOTE/, subagents (unverified)/, subagents}"
 
   # Two levels unless .env says otherwise: workers may split their item among
   # helpers, which may not split further. Each level has its own concurrency
   # pool of SUBAGENT_MAX_CONCURRENT, so a full level of waiting workers cannot
   # starve their own helpers.
-  export SUBAGENT_MAX_DEPTH="${SUBAGENT_MAX_DEPTH_VALUE:-2}"
+  stack_export SUBAGENT_MAX_DEPTH "${SUBAGENT_MAX_DEPTH:-2}"
   [[ "$SUBAGENT_MAX_DEPTH" == "1" || "$SUBAGENT_MAX_DEPTH" == "2" ]] \
     || die "SUBAGENT_MAX_DEPTH must be 1 or 2, got '$SUBAGENT_MAX_DEPTH'."
 
   ORCH_AGENTS="$REPO_ROOT/prompts/orchestrator/agents"
   [[ -r "$ORCH_AGENTS/worker.md" && -r "$ORCH_AGENTS/explorer.md" && -r "$ORCH_AGENTS/advisor.md" ]] \
     || die "$ORCH_AGENTS is missing its worker/explorer/advisor agent types."
-  export SUBAGENT_MODE_AGENTS_DIR="$ORCH_AGENTS"
+  stack_export SUBAGENT_MODE_AGENTS_DIR "$ORCH_AGENTS"
 
   ORCH_PROMPT="$REPO_ROOT/prompts/orchestrator/main.md"
   [[ -r "$ORCH_PROMPT" ]] || die "$ORCH_PROMPT is missing."
@@ -1392,41 +1368,6 @@ fi
 
 command -v pi >/dev/null 2>&1 \
   || die "pi is not installed — npm install -g --ignore-scripts @earendil-works/pi-coding-agent"
-
-# --- keep pi current ---------------------------------------------------------
-# pi ships often and the stack is only ever tested against the current release.
-# Checked at most once per PI_UPDATE_INTERVAL_H hours (a stamp file), because a
-# registry round trip on every launch is latency you would feel and a network
-# dependency a local-model stack should not have.
-#
-# Fails SOFT, always: no npm, no network, a registry hiccup — warn and launch on
-# what is installed. An agent session must never be blocked by an update check.
-if [[ "$(env_get PI_AUTO_UPDATE)" == "1" ]]; then
-  STAMP="${HOME}/.pi/.last-update-check"
-  INTERVAL_H="$(env_get PI_UPDATE_INTERVAL_H)"; : "${INTERVAL_H:=24}"
-  AGE_H=$(( INTERVAL_H + 1 ))
-  [[ -f "$STAMP" ]] && AGE_H=$(( ( $(date +%s) - $(stat -c %Y "$STAMP" 2>/dev/null || echo 0) ) / 3600 ))
-  if (( AGE_H >= INTERVAL_H )); then
-    if command -v npm >/dev/null 2>&1; then
-      # lib.sh runs set -e. Both substitutions must survive a failed probe, and
-      # the stamp write is diagnostic rather than a reason to block launch.
-      CUR="$(pi --version 2>/dev/null | tr -d ' ' || true)"
-      LATEST="$(timeout 20 npm view @earendil-works/pi-coding-agent version 2>/dev/null | tr -d ' ' || true)"
-      mkdir -p "$(dirname "$STAMP")" 2>/dev/null && touch "$STAMP" 2>/dev/null \
-        || warn "could not write the update stamp ${STAMP} — the check will just run again next launch"
-      if [[ -n "$LATEST" && "$LATEST" != "$CUR" ]]; then
-        info "Updating pi ${CUR:-?} -> ${LATEST}"
-        if timeout 300 npm install -g --ignore-scripts @earendil-works/pi-coding-agent >/dev/null 2>&1; then
-          ok "pi $(pi --version 2>/dev/null)"
-        else
-          warn "pi update failed — continuing on ${CUR:-the installed version}"
-        fi
-      fi
-    else
-      warn "PI_AUTO_UPDATE=1 but npm is not on PATH — skipping the update check"
-    fi
-  fi
-fi
 
 if [[ "$STACK_BACKEND" == "local" ]]; then
   # forge has to answer before pi starts, or the first request fails inside pi's
