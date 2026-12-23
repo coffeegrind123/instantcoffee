@@ -22,8 +22,7 @@ source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 # Overridable so the wrapping gate can be tested against a scratch registry
 # without editing the committed one.
 REGISTRY="${REGISTRY:-$REPO_ROOT/mcp/servers.json}"
-VERSION="$(env_get MCP2CLI_VERSION)"; : "${VERSION:=3.3.1}"
-MCP_SDK="$(env_get MCP_SDK_VERSION)"; : "${MCP_SDK:=1.29.0}"
+VERSION="$(env_get MCP2CLI_VERSION)"; : "${VERSION:=4.4.2}"
 
 # uv tool installs land here, and pi's shell does not necessarily have it on
 # PATH — resolving it explicitly means the model never has to debug a PATH.
@@ -31,17 +30,11 @@ UV_BIN="${HOME}/.local/bin"
 MCP2CLI="${UV_BIN}/mcp2cli"
 
 # --- install -----------------------------------------------------------------
-# The mcp SDK pin is load-bearing, not caution. mcp2cli 3.3.1 reads
-# `Tool.inputSchema`; the MCP Python SDK renamed that field to `input_schema` in
-# 2.0.0, so a plain `uv tool install mcp2cli` resolves 2.0.0 and every MCP call
-# dies with AttributeError before it reaches the server. Measured 2026-08-12, on
-# the reference server, both ways round. Drop the --with pin once mcp2cli
-# supports SDK 2.x, not before.
 install_mcp2cli() {
   command -v uv >/dev/null 2>&1 \
     || die "uv is required for mcp2cli — install it: curl -LsSf https://astral.sh/uv/install.sh | sh"
-  info "Installing mcp2cli ${VERSION} (with mcp SDK pinned to ${MCP_SDK})"
-  uv tool install --force "mcp2cli==${VERSION}" --with "mcp==${MCP_SDK}" \
+  info "Installing mcp2cli ${VERSION}"
+  uv tool install --force "mcp2cli==${VERSION}" \
     || die "uv tool install failed"
   [[ -x "$MCP2CLI" ]] || die "mcp2cli did not land at $MCP2CLI"
   ok "mcp2cli $("$MCP2CLI" --version 2>/dev/null || echo "$VERSION") ready"

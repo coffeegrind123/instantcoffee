@@ -51,8 +51,7 @@ Version pins are build args, defaulting to the values `.env` holds:
 | Arg | Default | Kept in step with |
 | --- | --- | --- |
 | `PI_VERSION` | `latest` | — (`PI_AUTO_UPDATE` moves it after install) |
-| `MCP2CLI_VERSION` | `3.3.1` | `MCP2CLI_VERSION` |
-| `MCP_SDK_VERSION` | `1.29.0` | `MCP_SDK_VERSION` |
+| `MCP2CLI_VERSION` | `4.4.2` | `MCP2CLI_VERSION` |
 
 They are also written into the image as `PINNED_*` environment variables and as
 OCI labels, so `docker inspect` answers "what is actually installed" without

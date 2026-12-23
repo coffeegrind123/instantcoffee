@@ -188,11 +188,6 @@ A stale ghcr credential in `~/.docker/config.json` is being sent and rejected â€
 fails even though the image is public. Fix with `docker logout ghcr.io`, or refresh it:
 `gh auth token | docker login ghcr.io -u <user> --password-stdin`.
 
-**`AttributeError: 'Tool' object has no attribute 'inputSchema'` from an MCP call.**
-The mcp2cli install lost its SDK pin. MCP Python SDK 2.0.0 renamed that field
-and mcp2cli 3.3.1 still reads the old name. `./scripts/mcp.sh --install`
-reinstalls with `mcp==${MCP_SDK_VERSION}` and fixes it.
-
 **pi in the container takes a minute and a half to show anything.**
 Fixed 2026-11-01: it was 77-89 s to the first screen, because the extensions
 loaded from the Windows bind mount (111 s for the set, against 3-5 s from local

@@ -45,10 +45,10 @@ Tools matching 'sum':
   get-sum                                   Returns the sum of two numbers
 
 $ ./scripts/mcp.sh everything get-sum --help
-usage: mcp2cli get-sum [-h] [--stdin] [--a A] [--b B]
+usage: mcp2cli get-sum [options]
 Returns the sum of two numbers
-  --a A       First number
-  --b B       Second number
+  --a float (required)                First number
+  --b float (required)                Second number
 
 $ ./scripts/mcp.sh everything get-sum --a 20 --b 22
 The sum of 20 and 22 is 42.
@@ -56,7 +56,8 @@ The sum of 20 and 22 is 42.
 
 ## Keeping the output small
 
-Every flag after `<server>` goes straight to `mcp2cli`, so these all work:
+These go to `mcp2cli`. Put them between `<server>` and the tool name; after the
+tool name they are read as the tool's own arguments:
 
 | Flag | Use it when |
 | --- | --- |
@@ -103,9 +104,6 @@ both. **Never write a token into this file**: the value of `auth_header` accepts
 
 - **`unknown server`** — check `./scripts/mcp.sh --servers` for the exact name.
 - **`uv is required`** — install uv, then `./scripts/mcp.sh --install`.
-- **`AttributeError: 'Tool' object has no attribute 'inputSchema'`** — the mcp
-  SDK pin was lost. Repair it with `./scripts/mcp.sh --install`, which reinstalls
-  mcp2cli with the SDK version this repo pins.
 - **A stdio server takes seconds to answer.** Expected: each call spawns the
   server. Batch your questions into one call rather than making several.
   (`--session-start` exists in mcp2cli but did not work when tested here, so do

@@ -70,8 +70,7 @@ FROM node:22
 # Pins. Every one of these is a version the stack is tested against; .env holds
 # the same numbers and scripts/pi-local.sh warns when the two drift apart.
 ARG PI_VERSION=latest
-ARG MCP2CLI_VERSION=3.3.1
-ARG MCP_SDK_VERSION=1.29.0
+ARG MCP2CLI_VERSION=4.4.2
 
 ENV DEBIAN_FRONTEND=noninteractive
 ENV NODE_OPTIONS="--experimental-global-webcrypto"
@@ -92,8 +91,7 @@ ENV CHROME_PATH=/usr/bin/google-chrome
 ENV PI_AGENT_CONTAINER=1
 # Recorded in the image so `docker inspect` answers "what is actually installed"
 # without cross-referencing .env.
-ENV PINNED_MCP2CLI_VERSION=${MCP2CLI_VERSION} \
-    PINNED_MCP_SDK_VERSION=${MCP_SDK_VERSION}
+ENV PINNED_MCP2CLI_VERSION=${MCP2CLI_VERSION}
 ENV PATH="/home/piuser/.local/bin:/usr/local/bin:$PATH"
 
 # ── APT packages ─────────────────────────────────────────────────────────────
@@ -175,17 +173,15 @@ RUN curl -LsSf https://astral.sh/uv/install.sh \
     /usr/local/bin/uv --version
 
 # ── mcp2cli (scripts/mcp.sh) ─────────────────────────────────────────────────
-# The mcp SDK pin is load-bearing rather than caution: mcp2cli 3.3.1 reads
-# result.structuredContent, which the 1.x SDK does not populate the same way, so
-# an unpinned resolve silently changes what every MCP call returns. Kept in step
-# with MCP2CLI_VERSION / MCP_SDK_VERSION in .env.
+# A Go binary since 4.0, installed through uv from PyPI. Kept in step with
+# MCP2CLI_VERSION in .env.
 #
 # scripts/mcp.sh looks at ${HOME}/.local/bin/mcp2cli first and falls back to
 # `command -v mcp2cli`, so /usr/local/bin is found by the second branch and
 # `./scripts/mcp.sh --install` still works if you ever want a different pin.
 ENV UV_TOOL_DIR=/opt/uv-tools \
     UV_TOOL_BIN_DIR=/usr/local/bin
-RUN uv tool install "mcp2cli==${MCP2CLI_VERSION}" --with "mcp==${MCP_SDK_VERSION}" && \
+RUN uv tool install "mcp2cli==${MCP2CLI_VERSION}" && \
     mcp2cli --version
 
 # ── pi (the agent itself) ────────────────────────────────────────────────────

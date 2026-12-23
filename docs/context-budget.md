@@ -37,14 +37,8 @@ and known — the skill description, and nothing else until the model chooses to
 call a server. It needs `uv` on PATH; `MCP2CLI_ENABLED=0` turns it off, and
 `pi-local.sh` says which state it is in.
 
-Two things that were measured rather than assumed, on 2026-08-12:
+Measured rather than assumed, on 2026-08-12:
 
-- **`uv tool install mcp2cli` is broken as of today.** The MCP Python SDK
-  released 2.0.0, which renames `Tool.inputSchema` to `input_schema`; mcp2cli
-  3.3.1 still reads the old name, so an unpinned install resolves 2.0.0 and every
-  call dies with `AttributeError` before it reaches the server. `MCP_SDK_VERSION`
-  pins `mcp==1.29.0` and `scripts/mcp.sh` installs with that pin. CI fails if the
-  pin moves to 2.x.
 - **mcp2cli's persistent sessions did not work here.** `--session-start` returns
   "session daemon did not start in time". Each call therefore spawns the server
   (~5s for an `npx` one). The skill tells the model to batch questions rather

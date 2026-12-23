@@ -372,7 +372,7 @@ jobs:
                      IMAGE_MAX_TOKENS UBATCH_SIZE
                      LLAMA_PORT FORGE_PORT THINK_LANG REASONING_EFFORT
                      PI_MAX_TOKENS PI_CONTEXT_FILES
-                     MCP2CLI_ENABLED MCP2CLI_VERSION MCP_SDK_VERSION
+                     MCP2CLI_ENABLED MCP2CLI_VERSION
                      BROWSER_MCP_ENABLED ZENDRIVER_MCP_BIN BROWSER_MCP_HOST
                      BROWSER_MCP_PORT BROWSER_MCP_DISPLAY BROWSER_MCP_AUTOSTART
                      BROWSER_MCP_TIMEOUT
@@ -512,17 +512,6 @@ jobs:
                   sys.exit(1)
           print("  no browser entry in the mcp2cli registry: OK")
           EOF
-
-      # The pin is what keeps mcp2cli working at all: SDK 2.0.0 renamed
-      # Tool.inputSchema to input_schema and mcp2cli 3.3.1 still reads the old
-      # name, so an unpinned install breaks every MCP call.
-      - name: MCP SDK stays pinned below 2.0
-        run: |
-          v=$(grep -oP '(?<=^MCP_SDK_VERSION=).*' .env)
-          case "$v" in
-            1.*) echo "  mcp SDK pinned at $v: OK" ;;
-            *)   echo "MCP_SDK_VERSION=$v — mcp2cli 3.3.1 needs mcp<2 (Tool.inputSchema)"; exit 1 ;;
-          esac
 
       - name: Docker Compose config validation
         run: |
