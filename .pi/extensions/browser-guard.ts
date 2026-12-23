@@ -54,12 +54,12 @@
 
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { execFile } from "node:child_process";
-import { existsSync } from "node:fs";
+import { closeSync, existsSync, openSync, readSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 
-import { inspect, WebFiles } from "./lib/web-fetch.ts";
+import { inspect, WebFiles, writtenFiles } from "./lib/web-fetch.ts";
 
 const run = promisify(execFile);
 
@@ -76,33 +76,11 @@ const TRANSPORT_FAILURE =
 	/request timed out|timed out|timeout|econnrefused|econnreset|socket hang up|fetch failed|connection closed/i;
 
 /**
- * A tool result that FAILED, whether or not pi flagged it.
- *
- * `isError` is not the signal it looks like. From pi's own
- * `executePreparedToolCall` (dist/bundle/chunks/chunk-E5KXRMZK.js):
- *
- *     try   { let result = await prepared.tool.execute(...);
- *             return { result, isError: !1 } }
- *     catch { return { result: createErrorToolResult(...), isError: !0 } }
- *
- * — so `isError` is true ONLY when a tool throws. An MCP tool that RETURNS a
- * result carries `isError: false` no matter what its text says, and the browser
- * server returns its failures rather than throwing them. Observed on a live
- * session 2026-08-24: `browser_navigate` came back with
- *
- *     Error: Error executing tool navigate: Chrome cannot start headed ...
- *     Expected parameters:
- *       url (string) *required* - ...
- *
- * and `isError` was false, which is how it reached the untrusted-content
- * wrapper below instead of the timeout branch.
- *
- * That is the same shape as the message this whole extension was written for
- * ("Failed to call tool: Request timed out" followed by a parameter dump), so
- * the `isError` gate had been making the timeout rewrite unreachable for
- * exactly the failure it exists to catch. Matching on the text is what works.
+ * pi's `isError` decides what failed. Up to 1.4 it was set only when a tool
+ * threw, so failures were recognised from their text, and a page that began
+ * with "Error:" went out unfenced. pi now keeps the flag an MCP server returns
+ * (agent-loop.js, mcp/tools.js), and the text is never consulted.
  */
-const TOOL_FAILURE = /^\s*(?:Error(?:\s+executing\s+tool\b|\s*:)|Failed to call tool\b)/i;
 
 function textOf(content: unknown): string {
 	return Array.isArray(content)
@@ -283,7 +261,7 @@ function advice(toolName: string, state: string, detail: string): string {
 			return (
 				`${head}\n\nNo Chrome is running, and opening one from cold takes longer than a ` +
 				`single tool call is allowed to wait. Start it yourself — ` +
-				`./scripts/browser.sh up with the bash tool, or browser_start_browser — and then ` +
+				`./scripts/browser.sh up with the bash tool — and then ` +
 				`retry.\n\n${fallback}`
 			);
 		case "ok":
@@ -317,6 +295,29 @@ function alreadyFenced(text: string): boolean {
 	return body.endsWith(end) && body.indexOf(end) === body.length - end.length;
 }
 
+/**
+ * The caps in this stack save what they cut and name the file for the model to
+ * read back (compaction-guard/src/spill.ts). The cut text was fenced; a slice
+ * from the middle of that file is not.
+ */
+const SPILL_FILE = /[^\s'"=]*\/pi-(?:tool-output|subagent-result)-[^\s'"]+/g;
+const SPILL_HEAD_BYTES = 4096;
+
+function readsFencedSpill(text: string): boolean {
+	return (text.match(SPILL_FILE) ?? []).some((path) => {
+		let fd: number | undefined;
+		try {
+			fd = openSync(path, "r");
+			const head = Buffer.alloc(SPILL_HEAD_BYTES);
+			return head.toString("utf8", 0, readSync(fd, head, 0, SPILL_HEAD_BYTES, 0)).includes("--- BEGIN UNTRUSTED WEB CONTENT ");
+		} catch {
+			return false;
+		} finally {
+			if (fd !== undefined) closeSync(fd);
+		}
+	});
+}
+
 /** pi's notes on a result, and the one line curl or wget prints when it fails. */
 const PI_NOTE = /^\s*(?:|\(no output\)|Command (?:exited with code \d+|timed out.*|aborted))$/;
 const FETCH_ERROR = /^(?:curl: \(\d+\)|wget:) .{1,200}$/;
@@ -325,6 +326,9 @@ function holdsPageText(text: string, isError: boolean): boolean {
 	const rest = text.split("\n").filter((line) => !PI_NOTE.test(line));
 	return rest.length > 1 || (rest.length === 1 && !(isError && FETCH_ERROR.test(rest[0])));
 }
+
+/** Built-in tools that print a file named by their `path`. */
+const FILE_TOOLS = new Set(["read", "grep"]);
 
 /** Tools that run other tools; their result can carry what a nested browser call returned. */
 const SCRIPT_TOOLS = new Set(["codemode"]);
@@ -336,6 +340,7 @@ export default function (pi: ExtensionAPI) {
 	const scriptsThatBrowsed = new Set<string>();
 	// Files a bash command saved web text to. Reading one later is reading the page.
 	const webFiles = new WebFiles();
+	const fromWeb = (path: string) => webFiles.has(path) || readsFencedSpill(path);
 
 	pi.on("tool_execution_start", async (event, ctx) => {
 		const e = event as unknown as { toolName?: string; parentToolCallId?: string; args?: Record<string, unknown> };
@@ -345,8 +350,8 @@ export default function (pi: ExtensionAPI) {
 		if (
 			ANY_BROWSER_TOOL.test(name) ||
 			BROWSER_TOOL.test(name) ||
-			(name === "bash" && (inspect(command, ctx?.cwd ?? process.cwd()).fetches || webFiles.usedBy(command))) ||
-			(name === "read" && webFiles.has(String(e.args?.path ?? "")))
+			(name === "bash" && (inspect(command, ctx?.cwd ?? process.cwd()).fetches || webFiles.usedBy(command) || readsFencedSpill(command))) ||
+			(FILE_TOOLS.has(name) && fromWeb(String(e.args?.path ?? "")))
 		) {
 			scriptsThatBrowsed.add(e.parentToolCallId);
 		}
@@ -358,12 +363,25 @@ export default function (pi: ExtensionAPI) {
 			toolCallId?: string;
 			isError?: boolean;
 			content?: unknown;
+			details?: { fullOutputPath?: unknown };
+			parentToolCallId?: string;
+			structuredContent?: unknown;
 		};
 		const toolName = anyEvent.toolName ?? "";
+		// A call a codemode script made. Its result goes to the script, whose own
+		// result is fenced below. Replacing it here would drop `structuredContent`,
+		// and the script would get a string instead of the object pi declares.
+		const nested = Boolean(anyEvent.parentToolCallId);
+		// pi saves what it truncates, and the model reads the page back from there.
+		const rememberFullOutput = () => {
+			const path = anyEvent.details?.fullOutputPath;
+			if (typeof path === "string") webFiles.add([path]);
+		};
 
 		if (SCRIPT_TOOLS.has(toolName)) {
 			const id = anyEvent.toolCallId ?? "";
 			if (!scriptsThatBrowsed.delete(id) || !Array.isArray(anyEvent.content)) return;
+			rememberFullOutput();
 			const blocks = anyEvent.content as { type?: string; text?: string }[];
 			return {
 				content: blocks.map((b) =>
@@ -372,19 +390,24 @@ export default function (pi: ExtensionAPI) {
 			} as never;
 		}
 
-		if (toolName === "bash" || toolName === "read") {
+		if (toolName === "bash" || FILE_TOOLS.has(toolName)) {
 			const input = (anyEvent as { input?: { command?: unknown; path?: unknown } }).input;
 			let source = "";
-			if (toolName === "read") {
-				if (webFiles.has(String(input?.path ?? ""))) source = "read (downloaded file)";
+			if (toolName !== "bash") {
+				if (fromWeb(String(input?.path ?? ""))) source = `${toolName} (downloaded file)`;
 			} else {
 				const command = String(input?.command ?? "");
 				const fetched = inspect(command, ctx?.cwd ?? process.cwd());
 				if (fetched.fetches) source = "bash (web fetch)";
-				else if (webFiles.usedBy(command)) source = "bash (downloaded file)";
+				else if (webFiles.usedBy(command) || readsFencedSpill(command)) {
+					source = "bash (downloaded file)";
+					// What it wrote from a page is page text too.
+					webFiles.add(writtenFiles(command));
+				}
 				webFiles.add(fetched.files);
 			}
-			if (!source || !Array.isArray(anyEvent.content)) return;
+			if (source) rememberFullOutput();
+			if (!source || nested || !Array.isArray(anyEvent.content)) return;
 			const blocks = anyEvent.content as { type?: string; text?: string }[];
 			const text = textOf(blocks);
 			// A failed command can still have printed the page, so failing alone does
@@ -398,17 +421,20 @@ export default function (pi: ExtensionAPI) {
 		if (!ANY_BROWSER_TOOL.test(toolName) && !BROWSER_TOOL.test(toolName)) return;
 
 		const text = textOf(anyEvent.content);
-		const failed = Boolean(anyEvent.isError) || TOOL_FAILURE.test(text);
-
 		// A FAILED call. Never wrapped: the text came from the MCP server or the
 		// transport, not from a page, and fencing it as untrusted content would
 		// teach the model to distrust its own tooling's error messages.
-		if (failed) {
+		if (anyEvent.isError) {
+			// The server's own `{ error, code, hint }` serves a script better than prose.
+			if (nested && anyEvent.structuredContent !== undefined) return;
 			if (!BROWSER_TOOL.test(toolName.replace(ANY_BROWSER_TOOL, "")) && !BROWSER_TOOL.test(toolName)) return;
 			if (!TRANSPORT_FAILURE.test(text)) return;
 			const { state, detail } = await probeBrowser();
 			return { content: [{ type: "text" as const, text: advice(toolName, state, detail) }], isError: true };
 		}
+
+		rememberFullOutput();
+		if (nested) return;
 
 		// A SUCCESSFUL browser call: everything it returned is text from the
 		// internet, so fence it.

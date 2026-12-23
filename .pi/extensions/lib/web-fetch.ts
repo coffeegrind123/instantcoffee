@@ -50,10 +50,18 @@ const KEYWORDS = new Set(["if", "then", "else", "elif", "while", "until", "do", 
 
 /** Programs that run the command that follows; value: their options that take a separate argument. */
 const WRAPPERS: Record<string, string> = {
-	sudo: "ugpCDRTh", doas: "uC", rtk: "", time: "fo", command: "", builtin: "", exec: "a", nohup: "", setsid: "",
-	nice: "n", ionice: "cnp", stdbuf: "ioe", timeout: "ks", env: "uCS", xargs: "aEeIiLlnPsd", watch: "n", unbuffer: "",
+	sudo: "ugpCDRTh", doas: "uC", time: "fo", command: "", builtin: "", exec: "a", nohup: "", setsid: "",
+	nice: "n", ionice: "cnp", stdbuf: "ioe", timeout: "ks", env: "uCS", xargs: "aEeIiLlnPsd", parallel: "jIaNnLs", watch: "n",
+	unbuffer: "",
 	uv: "", uvx: "", busybox: "",
 };
+/** Options before the subcommand that take a separate argument: `gh -R o/r issue view`, `git -C dir ls-remote`. */
+const GLOBAL_OPTIONS: Record<string, RegExp> = {
+	gh: /^(?:-R|--repo|--hostname)$/,
+	git: /^(?:-C|-c|--git-dir|--work-tree|--namespace)$/,
+};
+const CONTAINER_TOOLS = new Set(["docker", "podman", "nerdctl"]);
+const FETCHER_IMAGE = /^[\w.-]+\/(?:curl|wget|lynx)(?::[\w.-]+)?$/;
 const SHELLS = new Set(["bash", "sh", "zsh", "dash", "ksh"]);
 const INTERPRETER = /^(?:python[\d.]*|node|nodejs|deno|bun|tsx|ts-node|perl|ruby|php|pwsh|powershell|lua|Rscript)$/;
 const FETCH_API = new RegExp(
@@ -80,6 +88,10 @@ interface Segment {
 	words: string[];
 	/** Files this command's stdout goes to. */
 	writes: string[];
+	/** Files this command reads through `<`. */
+	reads: string[];
+	/** The command whose output is piped into this one. */
+	piped?: Segment;
 	stdin: string;
 }
 
@@ -104,14 +116,15 @@ function split(source: string): { segments: Segment[]; nested: string[] } {
 	const segments: Segment[] = [];
 	const nested: string[] = [];
 	const heredocs: { end: string; dash: boolean; segment: Segment }[] = [];
-	let segment: Segment = { words: [], writes: [], stdin: "" };
+	let segment: Segment = { words: [], writes: [], reads: [], stdin: "" };
 	let word: string | null = null;
-	let redirect: "write" | "read" | "heredoc" | "heredoc-dash" | "herestring" | null = null;
+	let redirect: "write" | "read" | "ignore" | "heredoc" | "heredoc-dash" | "herestring" | null = null;
 	let i = 0;
 
 	const endWord = () => {
 		if (word === null) return;
 		if (redirect === "write") segment.writes.push(word);
+		else if (redirect === "read") segment.reads.push(word);
 		else if (redirect === "herestring") segment.stdin += word;
 		else if (redirect === "heredoc" || redirect === "heredoc-dash") {
 			heredocs.push({ end: word, dash: redirect === "heredoc-dash", segment });
@@ -119,11 +132,13 @@ function split(source: string): { segments: Segment[]; nested: string[] } {
 		redirect = null;
 		word = null;
 	};
-	const endSegment = () => {
+	const endSegment = (pipe = false) => {
 		endWord();
 		redirect = null;
-		if (segment.words.length || segment.writes.length) segments.push(segment);
-		segment = { words: [], writes: [], stdin: "" };
+		const done = segment;
+		if (done.words.length || done.writes.length) segments.push(done);
+		segment = { words: [], writes: [], reads: [], stdin: "" };
+		if (pipe) segment.piped = done;
 	};
 	/** `i` is just past an opening bracket; returns the text up to its partner. */
 	const bracketed = (): string => {
@@ -196,9 +211,9 @@ function split(source: string): { segments: Segment[]; nested: string[] } {
 			if (word !== null && /^(?:\d+|&)$/.test(word)) {
 				const stderrOnly = word === "2";
 				word = null;
-				redirect = stderrOnly ? "read" : null;
+				redirect = stderrOnly ? "ignore" : null;
 			} else endWord();
-			const discard = redirect === "read";
+			const discard: boolean = redirect === "ignore";
 			if (source.startsWith("<(", i) || source.startsWith(">(", i)) {
 				i += 2;
 				nested.push(bracketed());
@@ -211,13 +226,15 @@ function split(source: string): { segments: Segment[]; nested: string[] } {
 			if (op === "<<<") redirect = "herestring";
 			else if (op === "<<") redirect = "heredoc";
 			else if (op === "<<-") redirect = "heredoc-dash";
-			else redirect = op.startsWith(">") && op !== ">&" && !discard ? "write" : "read";
+			else if (op.startsWith("<")) redirect = op === "<&" ? "ignore" : "read";
+			else redirect = op === ">&" || discard ? "ignore" : "write";
 		} else if (c === "&" && source[i + 1] === ">") {
 			endWord();
 			word = "&";
 			i++;
 		} else if (";|&()".includes(c)) {
-			endSegment();
+			// `||` is not a pipe; its second bar lands here too and resets the link.
+			endSegment(c === "|" && source[i + 1] !== "|" && source[i - 1] !== "|");
 			i++;
 		} else if (/\s/.test(c)) {
 			endWord();
@@ -278,6 +295,25 @@ function unwrap(words: string[]): string[] {
 	}
 }
 
+/** The subcommand and what follows it, past the program's global options. */
+function afterGlobalOptions(name: string, args: string[]): string[] {
+	const takesValue = GLOBAL_OPTIONS[name];
+	let k = 0;
+	while (k < args.length && args[k].startsWith("-")) {
+		k += takesValue?.test(args[k]) ? 2 : 1;
+	}
+	return args.slice(k);
+}
+
+/** What a shell reading its stdin would run: a heredoc of its own, or what is piped in. */
+function shellInput(segment: Segment): string {
+	if (segment.stdin) return segment.stdin;
+	const from = segment.piped;
+	if (!from) return "";
+	const [program = "", ...text] = unwrap(from.words);
+	return from.stdin || (/^(?:echo|printf)$/.test(basename(program)) ? text.join(" ") : "");
+}
+
 function codeFetches(code: string): boolean {
 	const u = urls(code);
 	// Code that names only local addresses talks to this machine's own servers.
@@ -300,20 +336,25 @@ function segmentFetches(segment: Segment, cwd: string, remoteUrlInCommand: boole
 	const args = words.slice(1);
 	if (FETCHERS.has(name)) return true;
 	const subcommand = FETCHING_SUBCOMMANDS[name];
-	if (subcommand?.test(args.filter((a, k) => !a.startsWith("-") || k > 0).join(" "))) return true;
+	if (subcommand?.test(afterGlobalOptions(name, args).join(" "))) return true;
+	// The command inside a container prints here like any other.
+	if (CONTAINER_TOOLS.has(name) && /^(?:exec|run|compose)$/.test(args[0] ?? "")) {
+		return args.some((a) => FETCHERS.has(a) || FETCHER_IMAGE.test(a)) || args.some((a, k) => SHELLS.has(basename(a)) && inspect(args[k + 2] ?? "", cwd, depth + 1).fetches);
+	}
 	if (INTERPRETER.test(name)) return interpreterFetches(words, segment.stdin, cwd);
 	if (SHELLS.has(name) || name === "eval" || name === "source" || name === ".") {
 		if (name === "eval") return inspect(args.join(" "), cwd, depth + 1).fetches;
 		const c = args.findIndex((a) => /^-\w*c$/.test(a));
 		if (c >= 0) return inspect(args[c + 1] ?? "", cwd, depth + 1).fetches;
-		if (segment.stdin) return inspect(segment.stdin, cwd, depth + 1).fetches;
 		const script = args.find((a) => !a.startsWith("-"));
+		const input = script ? "" : shellInput(segment);
+		if (input) return inspect(input, cwd, depth + 1).fetches;
 		const code = script ? readScript(script, cwd) : null;
 		return code !== null && inspect(code, cwd, depth + 1).fetches;
 	}
 	if (name === "find") {
 		const x = args.findIndex((a) => /^-(?:exec|execdir|ok)$/.test(a));
-		return x >= 0 && segmentFetches({ words: args.slice(x + 1), writes: [], stdin: "" }, cwd, remoteUrlInCommand, depth);
+		return x >= 0 && segmentFetches({ words: args.slice(x + 1), writes: [], reads: [], stdin: "" }, cwd, remoteUrlInCommand, depth);
 	}
 	if (words[0].includes("/")) {
 		// A script run by its path: its first line says what reads it.
@@ -329,6 +370,25 @@ function segmentFetches(segment: Segment, cwd: string, remoteUrlInCommand: boole
 	return urls(text).remote || (remoteUrlInCommand && /\$/.test(text)) || (remoteUrlInCommand && name.startsWith("$"));
 }
 
+/** Files a command writes: redirections, `tee`, and the target of `cp` and `mv`. */
+function outputs(segments: Segment[]): string[] {
+	const files: string[] = [];
+	for (const s of segments) {
+		files.push(...s.writes);
+		const w = unwrap(s.words);
+		const names = w.slice(1).filter((a) => !a.startsWith("-"));
+		const program = basename(w[0] ?? "");
+		if (program === "tee") files.push(...names);
+		if ((program === "cp" || program === "mv") && names.length > 1) files.push(names[names.length - 1]);
+	}
+	return files.filter((f) => !/^(?:-|&?\d|\/dev\/.*)$/.test(f));
+}
+
+/** Files a command leaves behind, whether or not it fetches. */
+export function writtenFiles(command: string): string[] {
+	return outputs(split(command).segments);
+}
+
 /** Where curl and wget put what they fetched, besides a redirection. */
 function savedByFetcher(words: string[]): string[] {
 	const w = unwrap(words);
@@ -339,7 +399,9 @@ function savedByFetcher(words: string[]): string[] {
 	for (let k = 1; k < w.length; k++) {
 		const a = w[k];
 		const long = /^--(?:output|output-document|out)=(.+)$/.exec(a);
+		const glued = name === "curl" ? /^-[A-Za-z]*?o(.+)$/.exec(a) : null;
 		if (long) files.push(long[1]);
+		else if (glued) files.push(glued[1]);
 		else if (/^--(?:output|output-document|out)$/.test(a) || /^-[A-Za-z]*[oO]$/.test(a)) {
 			// curl's -O takes no name; wget's -O does, and its -o is the log.
 			if (name === "curl" && a.endsWith("O")) byRemoteName = true;
@@ -365,13 +427,8 @@ export function inspect(command: string, cwd: string, depth = 0): WebFetch {
 	fetches ||= segments.some((s) => segmentFetches(s, cwd, remote, depth));
 	if (!fetches) return { fetches, files: [] };
 
-	const files: string[] = [];
-	for (const s of segments) {
-		files.push(...s.writes, ...savedByFetcher(s.words));
-		const w = unwrap(s.words);
-		if (basename(w[0] ?? "") === "tee") files.push(...w.slice(1).filter((a) => !a.startsWith("-")));
-	}
-	return { fetches, files: files.filter((f) => !/^(?:-|&?\d|\/dev\/.*)$/.test(f)) };
+	const saved = segments.flatMap((s) => savedByFetcher(s.words)).filter((f) => f !== "-");
+	return { fetches, files: [...outputs(segments), ...saved] };
 }
 
 /**
@@ -389,8 +446,29 @@ export class WebFiles {
 		return this.names.has(basename(path));
 	}
 
-	/** Does a command name one of the files? */
+	/**
+	 * Does a command name one of the files: as a word, inside one (`--file=p.html`,
+	 * `open('p.html')`), through a glob, or as `< p.html`?
+	 */
 	usedBy(command: string): boolean {
-		return this.names.size > 0 && split(command).segments.some((s) => s.words.some((w) => this.has(w)));
+		if (!this.names.size) return false;
+		return split(command).segments.some((s) => s.words.concat(s.reads).some((w) => this.mentions(w)));
 	}
+
+	private mentions(word: string): boolean {
+		if (this.has(word)) return true;
+		const last = basename(word);
+		const glob = /[*?]/.test(last)
+			? new RegExp(`^${last.replace(/[.+^${}()|[\]\\]/g, "\\$&").replace(/\*/g, ".*").replace(/\?/g, ".")}$`)
+			: null;
+		return [...this.names].some((name) => glob?.test(name) || namedInside(word, name));
+	}
+}
+
+/** Is `name` a whole file name inside `text`, not the tail of a longer one? */
+function namedInside(text: string, name: string): boolean {
+	for (let at = text.indexOf(name); at >= 0; at = text.indexOf(name, at + 1)) {
+		if (!/[\w.-]/.test(text[at - 1] ?? "") && !/[\w-]/.test(text[at + name.length] ?? "")) return true;
+	}
+	return false;
 }
