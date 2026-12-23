@@ -14,7 +14,6 @@ import {
   CONTEXT_PRESSURE_PERCENT,
   HANDOFF_MAX_WINDOW_TOKENS,
   isBenignCompactionError,
-  isContextPressure,
   MAX_COMPRESSION_LEVEL,
 } from "../src/context-recovery.ts";
 import {
@@ -27,11 +26,24 @@ import {
 } from "../src/goal-check.ts";
 import { beginCompaction, compactionInFlight, endCompaction, LOOP_OWNER } from "../src/compaction-lock.ts";
 import { appendLogEntry, formatLoopStats, LOG_FILE, readLogEntries } from "../src/loop-log.ts";
+import {
+  decideInterrupted,
+  decideNext,
+  isEmptyTurn,
+  iterationCapReached,
+  NO_PROGRESS_WINDOW,
+  saysGoalReady,
+  type Claim,
+  type DirectiveKind,
+  type FinishedTurn,
+  type NextStep,
+  type TurnEvidence,
+} from "../src/next-step.ts";
+import { commitTurnMemory, detectStuck, isToollessVerdict } from "../src/stuck.ts";
 import { workspaceFingerprint } from "../src/workspace-progress.ts";
 import {
   defaultState,
   persistedLoopState,
-  PERSISTED_WINDOW,
   restoreLoopState,
   STATE_ENTRY_TYPE,
   type LoopState,
@@ -39,17 +51,14 @@ import {
 } from "../src/loop-state.ts";
 import {
   contentToText,
-  DEGENERATE_REPEATS,
   detectDegenerateRepetition,
   fingerprint,
   messageToRepetitionText,
   messageToText,
-  normalizeText,
   sanitizeDegenerateMessage,
   snippet,
   stripShorteningMarkers,
   tailSnippet,
-  textSimilarity,
 } from "../src/repetition.ts";
 
 export { detectDegenerateRepetition, sanitizeDegenerateText } from "../src/repetition.ts";
@@ -67,30 +76,9 @@ const MESSAGE_TYPE = "loop";
 const LOOP_RULES_MESSAGE_TYPE = "loop-rules";
 const BASE_BACKOFF_SECONDS = 5;
 const MAX_BACKOFF_SECONDS = 300;
-const NO_PROGRESS_WINDOW = 8;
 const AUTO_RESUME_DELAY_MS = 3_000;
-/** Near-duplicate threshold for consecutive assistant responses (Jaccard on word trigrams). */
-const SIMILARITY_THRESHOLD = 0.8;
-/** Same fingerprint seen this many times in the recent window counts as stuck. */
-const REPEAT_WINDOW_COUNT = 3;
-/** Turns without any tool call before a stuck intervention fires. */
-const MAX_TOOLLESS_TURNS = 3;
-/**
- * The narration-only rule's verdict, built here and recognised here.
- *
- * Two readers need to agree on which rule fired: `detectStuck` writes the
- * sentence and the streak-clearing guard in `agent_end` asks whether the streak
- * it is about to retire was armed by this rule. A string literal in both places
- * is a pair that can drift; the constant is the pair.
- */
-const TOOLLESS_REASON_PREFIX = "no tool usage for";
 /** Consecutive stuck interventions before the hard-reset escalation kicks in. */
 const HARD_RESET_AFTER = 3;
-// DEGENERATE_REPEATS is imported from ../src/repetition.ts, not declared here.
-// It was declared in both files, both `4`, with nothing keeping them equal —
-// and X5's argument (the sanitizer and rule 1 "share DEGENERATE_REPEATS", so
-// everything the rule could match had already been truncated) rests on them
-// being the same constant rather than the same number. One source now.
 /** During streaming, abort once the repeated-sentence count reaches this. */
 const DEGENERATE_STREAM_REPEATS = 6;
 /** Re-run the degeneration check every N new streamed characters. */
@@ -106,7 +94,7 @@ const CONTEXT_RECOVERY_ATTEMPTS = 3;
  * not change the answer. A provider error is usually transient, and an
  * unattended run should ride out a restarted llama-server rather than give up on
  * it. Against `backoffSeconds()` (5, 10, 20, 40, 80, 160, then 300 capped), ten
- * consecutive failures is roughly half an hour of nothing working, which is the
+ * consecutive failures is twenty minutes of nothing working, which is the
  * point at which "the provider is down" is a better description of the situation
  * than "the loop is retrying". See pauseForProviderFailure.
  */
@@ -140,14 +128,6 @@ const PENALTY_TURNS = 3;
  * sites already rely on.
  */
 const COMPACTION_WAIT_MS = 5_000;
-
-/** A marker at a word start, with the emphasis a model may put around the word but not the colon. */
-function markerPattern(word: string): RegExp {
-  return new RegExp(`(?<![A-Za-z0-9]_?)${word}[*_\`]*\\s*:`, "i");
-}
-const DONE_MARKER = markerPattern("LOOP_DONE");
-const BLOCKED_MARKER = markerPattern("LOOP_BLOCKED");
-const GOAL_READY_MARKER = markerPattern("GOAL_READY");
 
 type TurnKind =
   | "start"
@@ -386,11 +366,6 @@ function bannedOpenings(): string {
   return [...openings].join(", ") || "-";
 }
 
-function pushLimited<T>(items: T[], item: T, max: number): void {
-  items.push(item);
-  while (items.length > max) items.shift();
-}
-
 /**
  * Tools that change the working tree by definition. A successful call is the
  * evidence; nothing about its output has to be read.
@@ -468,9 +443,6 @@ function hasStateChange(toolName: string, text: string, isError: boolean): boole
   return CHANGE_WORDS.test(text);
 }
 
-/** The label a signature carries when a turn used more than one distinct tool. */
-const MIXED_TOOLS = "mixed";
-
 function recordToolResult(toolName: string, text: string, isError: boolean, input: unknown): void {
   // Buffered for this turn; `commitTurnMemory` collapses the turn into one
   // signature. The progress marker below stays per CALL — "did anything change"
@@ -493,84 +465,6 @@ function recordToolResult(toolName: string, text: string, isError: boolean, inpu
   if (hasStateChange(toolName, text, isError)) {
     state.lastStateChangeIteration = state.iterationCount + 1;
   }
-}
-
-/**
- * One turn's tool activity as a single comparable entry.
- *
- * The fingerprint covers the ordered (tool, result) pairs, so two turns match
- * only when the model made the same calls and got the same answers back — which
- * is a much stronger "stuck" signal than three identical results in a row, and
- * cannot be tripped by one turn that happened to run the same search three times.
- */
-function turnToolSignature(calls: readonly ToolSnapshot[]): ToolSnapshot {
-  const names = [...new Set(calls.map((call) => call.tool))];
-  return {
-    tool: names.length === 1 ? names[0] : MIXED_TOOLS,
-    fingerprint: fingerprint(calls.map((call) => `${call.tool}:${call.fingerprint}`).join("|")),
-    snippet: snippet(calls[calls.length - 1].snippet),
-    isError: calls.every((call) => call.isError),
-    time: Date.now(),
-  };
-}
-
-/**
- * Commit ONE turn to the repetition windows: its final answer, and one signature
- * for everything it called.
- *
- * A turn with no tool calls contributes no tool entry — three narration-only
- * turns are already `MAX_TOOLLESS_TURNS`' business, and pushing three identical
- * empty signatures would report the same fact twice under a worse name.
- *
- * Returns the text it committed, or undefined when the turn had none. The caller
- * compares THAT string rather than re-deriving one from the event: the window and
- * the rules that read it have to be about the same thing, and they were not. See
- * the note at the `detectStuck` call in `agent_end`.
- *
- * Forge fork: "the turn's final answer" is the turn's last ANSWER, and only the
- * turn's reasoning when the turn did not answer at all.
- *
- * `texts` is filled per message with `messageToText(m) || messageToRepetitionText(m)`,
- * so a turn that answered and then produced one reasoning-only message — pi runs
- * another assistant message inside the same turn whenever a steer arrives
- * mid-turn, and a background subagent's result is delivered exactly that way —
- * put that trailing THOUGHT in the fingerprint, snippet and text windows as
- * though it were the answer. Every rule in `detectStuck` then compared thoughts
- * with thoughts, in both directions. Measured against this module, with a
- * control at one message per turn:
- *
- *   MISSED   four byte-identical answers, each followed by a different
- *            reasoning-only message: no intervention at all, where the same four
- *            turns as single messages were caught on turn 2 and escalated to a
- *            streak of 3.
- *   INVENTED four genuinely different answers — a file edited every turn —
- *            each followed by the SAME trailing thought: "assistant repeated the
- *            same response" from turn 2 onward, charging sampling penalties, and
- *            at streak 3 a rescue-model switch, against a model doing real work.
- *
- * `answers` is preferred and `texts` is the fallback, so V1/V2's case is
- * untouched: a turn whose only output was reasoning still commits the reasoning
- * and is still compared on it. See X1 in
- * `context/design/subagents-loop-verifier-turns.md`.
- */
-function commitTurnMemory(
-  texts: readonly string[],
-  calls: readonly ToolSnapshot[],
-  answers: readonly string[] = [],
-): string | undefined {
-  const lastNonEmpty = (items: readonly string[]) => [...items].reverse().find((text) => text.trim());
-  const finalText = lastNonEmpty(answers) ?? lastNonEmpty(texts);
-  if (finalText) {
-    // The bounds come from PERSISTED_WINDOW so the in-memory window and the one
-    // that survives a restart cannot drift apart.
-    pushLimited(state.lastAssistantFingerprints, fingerprint(finalText), PERSISTED_WINDOW.fingerprints);
-    pushLimited(state.lastAssistantSnippets, snippet(finalText), PERSISTED_WINDOW.snippets);
-    pushLimited(state.lastAssistantTexts, finalText.slice(0, PERSISTED_WINDOW.textChars), PERSISTED_WINDOW.texts);
-  }
-  if (calls.length > 0) {
-    pushLimited(state.recentToolResults, turnToolSignature(calls), PERSISTED_WINDOW.toolResults);
-  }
-  return finalText;
 }
 
 function restoreState(ctx: ExtensionContext): void {
@@ -700,34 +594,10 @@ async function switchModel(pi: ExtensionAPI, ctx: ExtensionContext, spec: string
 /**
  * Hand the session back to the loop's own model, if a rescue turn is holding it.
  *
- * Forge fork, twenty-first pass (AL2). `interveneStuck` switches the WHOLE
- * SESSION's model — `pi.setModel` has no narrower scope — for what its own
- * notice calls a *rescue TURN*, singular. The undo lived in exactly one place:
- * the `state.rescueActive` block in `agent_end`, which is the seventh rung of an
- * eighteen-rung ladder. Five rungs return above it and three commands never
- * reach it at all:
- *
- * ```
- *   rung 1  softStopRequested  → finalizeSoftStop        return
- *   rung 2  context pressure   → …/pauseForContextFailure return
- *   rung 3  provider error     → backoff, retry, and at   return
- *           MAX_PROVIDER_ERRORS pauseForProviderFailure
- *   rung 5  operator abort     → paused                   return
- *   ─────── rung 7 is here, and it is the only stand-down ───────
- *   /loop stop   /loop end   /loop finish (idle branch)
- * ```
- *
- * Rung 3 is the one that costs most, and it is the likeliest: a rescue model is
- * named on the command line and never used until the third consecutive stuck
- * intervention, so the first time anybody finds out it is not loaded in
- * llama-server is the turn it takes over. `switchModel` has already returned
- * true by then — it only fails on "no API key" — so the failure surfaces as an
- * empty turn, rung 3 catches it, and the loop retries **on the rescue model**,
- * ten times, against an escalating backoff, before pausing on it.
- *
- * `/loop end` is the one that cannot be undone afterwards: it replaces `state`
- * with `defaultState()`, so `rescueReturnModel` — the only record of what the
- * session was on before — is destroyed along with it.
+ * `interveneStuck` switches the WHOLE session's model — `pi.setModel` has no
+ * narrower scope — for one turn, so everything that ends that turn or the run
+ * has to come through here: `endRescueTurn`, `deactivate`, a provider error, and
+ * the commands that replace or resume the run.
  *
  * The state is cleared SYNCHRONOUSLY and the switch is returned as a promise, so
  * a sync caller can `void` this and still persist a clean state on the next
@@ -1106,23 +976,71 @@ function scheduleWatchdogTurn(pi: ExtensionAPI, ctx: ExtensionContext, kind: Tur
   }, delayMs);
 }
 
-/** Finalizes a pending soft stop: the loop stays intact for /loop resume, but nothing new is scheduled. */
-function finalizeSoftStop(pi: ExtensionAPI, ctx: ExtensionContext, noticeSuffix = ""): void {
+/** Drop everything that belongs to a run in progress. Every start, stop and session change does this first. */
+function dropInFlight(): void {
   runToken++;
   clearPendingTimer();
-  void standDownRescue(pi, ctx);
   degenerateAbortPending = false;
   selfAbortThisRun = false;
   resetTurnBuffers();
   resetContextRecovery();
-  state.softStopRequested = false;
-  state.active = false;
-  state.status = "stopped";
-  state.lastNotice = `Soft stop: iteration finished, loop stopped by operator.${noticeSuffix}`;
+}
+
+/** One event of the run, said in every place somebody may look for it. */
+interface Report {
+  /** `state.lastNotice`; kept when absent. */
+  notice?: string;
+  /** Absent when the event is not part of the loop log. */
+  event?: string;
+  extra?: Record<string, unknown>;
+  message?: string;
+  level?: "info" | "warning" | "error";
+  pill: string;
+}
+
+/** Persist the state as it stands, then log it, tell the operator and set the status bar. */
+function report(pi: ExtensionAPI, ctx: ExtensionContext, what: Report): void {
+  if (what.notice !== undefined) {
+    state.lastNotice = what.notice;
+  }
   persistState(pi);
-  logIteration("soft_stop");
-  notify(ctx, "Loop stopped after finishing the current iteration. Use /loop resume to continue.", "info");
-  ctx.ui.setStatus("loop", "Loop stopped (soft)");
+  if (what.event) {
+    logIteration(what.event, what.extra);
+  }
+  if (what.message) {
+    notify(ctx, what.message, what.level);
+  }
+  ctx.ui.setStatus("loop", what.pill);
+}
+
+/**
+ * The one way a run ends with its state kept. The promise is only the model
+ * switch back from a rescue turn; everything else has happened on return, so
+ * nothing can run in between.
+ */
+function deactivate(
+  pi: ExtensionAPI,
+  ctx: ExtensionContext,
+  status: "stopped" | "paused" | "completed",
+  what: Report,
+): Promise<void> {
+  dropInFlight();
+  const handedBack = standDownRescue(pi, ctx);
+  state.active = false;
+  state.softStopRequested = false;
+  state.status = status;
+  report(pi, ctx, what);
+  return handedBack;
+}
+
+/** A requested soft stop takes effect: the run can be resumed, but nothing new is scheduled. */
+function finalizeSoftStop(pi: ExtensionAPI, ctx: ExtensionContext, noticeSuffix = ""): Promise<void> {
+  return deactivate(pi, ctx, "stopped", {
+    notice: `Soft stop: iteration finished, loop stopped by operator.${noticeSuffix}`,
+    event: "soft_stop",
+    message: "Loop stopped after finishing the current iteration. Use /loop resume to continue.",
+    pill: "Loop stopped (soft)",
+  });
 }
 
 function backoffSeconds(): number {
@@ -1172,17 +1090,15 @@ function notify(ctx: ExtensionContext, message: string, kind: "info" | "warning"
  * the run was aborted although the last message does not — Esc during a
  * provider-error retry leaves it at `error`). `where` only labels the log.
  */
-async function pauseForOperatorAbort(pi: ExtensionAPI, ctx: ExtensionContext, where: "turn" | "settled"): Promise<void> {
-  await standDownRescue(pi, ctx);
-  runToken++;
-  clearPendingTimer();
-  state.active = false;
-  state.status = "paused";
-  state.lastNotice = "Turn aborted by operator. Use /loop resume to continue.";
-  persistState(pi);
-  logIteration("operator_abort", { where });
-  notify(ctx, "Loop paused (turn aborted). Use /loop resume to continue.", "warning");
-  ctx.ui.setStatus("loop", "Loop paused (aborted)");
+function pauseForOperatorAbort(pi: ExtensionAPI, ctx: ExtensionContext, where: "turn" | "settled"): Promise<void> {
+  return deactivate(pi, ctx, "paused", {
+    notice: "Turn aborted by operator. Use /loop resume to continue.",
+    event: "operator_abort",
+    extra: { where },
+    message: "Loop paused (turn aborted). Use /loop resume to continue.",
+    level: "warning",
+    pill: "Loop paused (aborted)",
+  });
 }
 
 /** Appends one JSONL entry per loop event; used by /loop stats. Never throws. */
@@ -1204,19 +1120,14 @@ function statsText(): string {
   return formatLoopStats(readLogEntries(LOG_FILE), state.startTime, LOG_FILE);
 }
 
-function pauseForContextFailure(pi: ExtensionAPI, ctx: ExtensionContext, notice: string): void {
-  runToken++;
-  clearPendingTimer();
-  resetContextRecovery();
-  // AL2: above persistState, so the state written here is already stood down.
-  void standDownRescue(pi, ctx);
-  state.active = false;
-  state.status = "paused";
-  state.lastNotice = notice;
-  persistState(pi);
-  logIteration("context_circuit_open", { notice });
-  notify(ctx, `${notice} Use /compact, then /loop resume after reducing or repairing the context.`, "error");
-  ctx.ui.setStatus("loop", "Loop paused — context recovery required");
+function pauseForContextFailure(pi: ExtensionAPI, ctx: ExtensionContext, notice: string): Promise<void> {
+  return deactivate(pi, ctx, "paused", {
+    notice,
+    event: "context_circuit_open",
+    message: `${notice} Use /compact, then /loop resume after reducing or repairing the context.`,
+    level: "error",
+    pill: "Loop paused — context recovery required",
+  });
 }
 
 /**
@@ -1229,21 +1140,18 @@ function pauseForContextFailure(pi: ExtensionAPI, ctx: ExtensionContext, notice:
  * finish into one that could not, silently, while telling the model to fix a
  * spawn error.
  */
-function pauseForCheckFailure(pi: ExtensionAPI, ctx: ExtensionContext): void {
-  runToken++;
-  clearPendingTimer();
-  void standDownRescue(pi, ctx);
-  state.active = false;
-  state.status = "paused";
-  state.lastNotice = `Goal check could not run ${state.checkErrorStreak}× in a row: ${snippet(state.lastCheckError, 140)}`;
-  persistState(pi);
-  logIteration("check_unrunnable", { error: state.lastCheckError, streak: state.checkErrorStreak });
-  notify(ctx, 
-    `Loop paused: the goal check (${state.checkCommand}) could not run ${state.checkErrorStreak} times in a row — ` +
-      `${snippet(state.lastCheckError, 160)}. Fix or change the check, then /loop resume.`,
-    "error",
-  );
-  ctx.ui.setStatus("loop", "Loop paused — goal check cannot run");
+function pauseForCheckFailure(pi: ExtensionAPI, ctx: ExtensionContext): Promise<void> {
+  const { checkErrorStreak: streak, lastCheckError: error } = state;
+  return deactivate(pi, ctx, "paused", {
+    notice: `Goal check could not run ${streak}× in a row: ${snippet(error, 140)}`,
+    event: "check_unrunnable",
+    extra: { error, streak },
+    message:
+      `Loop paused: the goal check (${state.checkCommand}) could not run ${streak} times in a row — ` +
+      `${snippet(error, 160)}. Fix or change the check, then /loop resume.`,
+    level: "error",
+    pill: "Loop paused — goal check cannot run",
+  });
 }
 
 /**
@@ -1259,39 +1167,43 @@ function pauseForCheckFailure(pi: ExtensionAPI, ctx: ExtensionContext): void {
  * The threshold is deliberately much higher than the other two. A provider error
  * is usually transient — a restarted llama-server, a network blip — and an
  * unattended run should ride those out rather than give up at three. Ten
- * consecutive failures against the escalating backoff is roughly half an hour of
- * solid failure (5+10+20+40+80+160+300×4 s), by which point "the provider is
+ * consecutive failures against the escalating backoff is twenty minutes of
+ * solid failure (5+10+20+40+80+160+300×3 s), by which point "the provider is
  * down" is a better description than "the loop is retrying".
  */
-function pauseForProviderFailure(pi: ExtensionAPI, ctx: ExtensionContext, reason: string): void {
-  runToken++;
-  clearPendingTimer();
-  void standDownRescue(pi, ctx);
-  state.active = false;
-  state.status = "paused";
-  state.lastNotice = `Model/provider failed ${state.providerErrorStreak}× in a row: ${snippet(reason, 140)}`;
-  persistState(pi);
-  logIteration("provider_unavailable", { reason, streak: state.providerErrorStreak });
-  notify(ctx, 
-    `Loop paused: the model/provider failed ${state.providerErrorStreak} times in a row — ${snippet(reason, 160)}. ` +
+function pauseForProviderFailure(pi: ExtensionAPI, ctx: ExtensionContext, reason: string): Promise<void> {
+  const streak = state.providerErrorStreak;
+  return deactivate(pi, ctx, "paused", {
+    notice: `Model/provider failed ${streak}× in a row: ${snippet(reason, 140)}`,
+    event: "provider_unavailable",
+    extra: { reason, streak },
+    message:
+      `Loop paused: the model/provider failed ${streak} times in a row — ${snippet(reason, 160)}. ` +
       `Check the server, then /loop resume.`,
-    "error",
-  );
-  ctx.ui.setStatus("loop", "Loop paused — provider unavailable");
+    level: "error",
+    pill: "Loop paused — provider unavailable",
+  });
 }
 
-function iterationCapReached(): boolean {
-  return state.maxIterations > 0 && state.iterationCount >= state.maxIterations;
+function pauseAtIterationCap(pi: ExtensionAPI, ctx: ExtensionContext): Promise<void> {
+  return deactivate(pi, ctx, "paused", {
+    notice: `Paused after max iterations (${state.maxIterations}).`,
+    event: "max_reached",
+    message: `Loop paused after ${state.maxIterations} iterations. Use /loop resume [--max N] to continue.`,
+    level: "warning",
+    pill: "Loop paused (max iterations)",
+  });
 }
 
-function pauseAtIterationCap(pi: ExtensionAPI, ctx: ExtensionContext): void {
-  state.active = false;
-  state.status = "paused";
-  state.lastNotice = `Paused after max iterations (${state.maxIterations}).`;
-  persistState(pi);
-  logIteration("max_reached");
-  notify(ctx, `Loop paused after ${state.maxIterations} iterations. Use /loop resume [--max N] to continue.`, "warning");
-  ctx.ui.setStatus("loop", "Loop paused (max iterations)");
+function completeRun(pi: ExtensionAPI, ctx: ExtensionContext, by: "check" | "marker"): Promise<void> {
+  const byCheck = by === "check";
+  return deactivate(pi, ctx, "completed", {
+    notice: byCheck ? `Goal check passed: ${state.checkCommand}` : "Completion marker seen (until-done mode).",
+    event: "completed",
+    extra: { by },
+    message: `Loop completed${byCheck ? " — goal check passed" : ""}: ${state.description}`,
+    pill: byCheck ? "Loop completed (check passed)" : "Loop completed",
+  });
 }
 
 /** The run settled on a provider error, pi's own retries included: back off and try the turn again. */
@@ -1307,19 +1219,18 @@ async function retryAfterProviderFailure(pi: ExtensionAPI, ctx: ExtensionContext
     return;
   }
   if (state.providerErrorStreak >= MAX_PROVIDER_ERRORS) {
-    pauseForProviderFailure(pi, ctx, reason);
+    await pauseForProviderFailure(pi, ctx, reason);
     return;
   }
   const delay = backoffSeconds();
-  state.lastNotice = `Model/provider error (${reason}); retry #${state.providerErrorStreak} in ${delay}s.`;
-  persistState(pi);
-  logIteration("error", { reason, streak: state.providerErrorStreak });
-  notify(
-    ctx,
-    `Loop: model error, retrying in ${delay}s (attempt ${state.providerErrorStreak}/${MAX_PROVIDER_ERRORS}): ${reason}`,
-    "warning",
-  );
-  ctx.ui.setStatus("loop", `Loop retrying in ${delay}s (err #${state.totalErrorCount})`);
+  report(pi, ctx, {
+    notice: `Model/provider error (${reason}); retry #${state.providerErrorStreak} in ${delay}s.`,
+    event: "error",
+    extra: { reason, streak: state.providerErrorStreak },
+    message: `Loop: model error, retrying in ${delay}s (attempt ${state.providerErrorStreak}/${MAX_PROVIDER_ERRORS}): ${reason}`,
+    level: "warning",
+    pill: `Loop retrying in ${delay}s (err #${state.totalErrorCount})`,
+  });
   scheduleLoopTurn(pi, "recover", delay * 1000);
 }
 
@@ -1345,7 +1256,7 @@ function finishContextRecovery(
 ): void {
   if (!state.active) return;
   if (state.softStopRequested) {
-    finalizeSoftStop(pi, ctx, " (after context recovery)");
+    void finalizeSoftStop(pi, ctx, " (after context recovery)");
     return;
   }
   state.contextRecoveryCount++;
@@ -1376,14 +1287,14 @@ function finishContextRecovery(
 function enterContextCooldown(pi: ExtensionAPI, ctx: ExtensionContext, reason: string): void {
   if (!state.active) return;
   if (state.softStopRequested) {
-    finalizeSoftStop(pi, ctx, " (during context recovery)");
+    void finalizeSoftStop(pi, ctx, " (during context recovery)");
     return;
   }
   contextRecoveryPending = undefined;
   state.contextCooldownCount++;
   tightenEmergencySummary();
   if (state.contextCooldownCount > MAX_CONTEXT_COOLDOWNS) {
-    pauseForContextFailure(
+    void pauseForContextFailure(
       pi,
       ctx,
       `Context recovery exhausted after ${MAX_CONTEXT_COOLDOWNS} cooldowns (${reason}).`,
@@ -1429,40 +1340,11 @@ function requestEmergencyCompaction(pi: ExtensionAPI, ctx: ExtensionContext, rea
     finishContextRecovery(pi, ctx, reason, `${holder.owner} was already compacting this session`, false);
     return;
   }
-  const token = runToken;
   emergencyCompactionPending = true;
-  ownCompactionInFlight = true;
-  beginCompaction(LOOP_OWNER);
-  // Both flags are cleared only inside the two callbacks below, so a
-  // ctx.compact() that throws synchronously would leave them set for the rest of
-  // the session: session_compact would stop adopting pi's own recoveries, and
-  // session_before_compact would treat the next compaction of ANY reason as an
-  // emergency one. Nothing has been observed throwing; the flags are sticky
-  // enough that it is not worth depending on that.
-  try {
-  ctx.compact({
-    customInstructions: "Emergency loop recovery: preserve the saved goal, durable project state, and next concrete step.",
-    onComplete: () => {
-      emergencyCompactionPending = false;
-      ownCompactionInFlight = false;
-      endCompaction(LOOP_OWNER);
-      if (!state.active || token !== runToken) return;
-      if (state.softStopRequested) {
-        finalizeSoftStop(pi, ctx, " (during emergency compaction)");
-        return;
-      }
-      finishContextRecovery(pi, ctx, reason, "emergency compaction completed", true);
-    },
-    onError: (error) => {
-      emergencyCompactionPending = false;
-      ownCompactionInFlight = false;
-      endCompaction(LOOP_OWNER);
-      if (!state.active || token !== runToken) return;
-      if (state.softStopRequested) {
-        finalizeSoftStop(pi, ctx, " (emergency compaction failed)");
-        return;
-      }
-      const message = error instanceof Error ? error.message : String(error);
+  requestCompaction(pi, ctx, {
+    instructions: "Emergency loop recovery: preserve the saved goal, durable project state, and next concrete step.",
+    onDone: () => finishContextRecovery(pi, ctx, reason, "emergency compaction completed", true),
+    onFail: (message) => {
       // "Already compacted" / "Nothing to compact" mean the context is already as small as this
       // session can make it — no work to do, not a failure worth stopping an unattended run for.
       if (isBenignCompactionError(message)) {
@@ -1472,12 +1354,49 @@ function requestEmergencyCompaction(pi: ExtensionAPI, ctx: ExtensionContext, rea
       enterContextCooldown(pi, ctx, `emergency compaction failed: ${snippet(message, 120)}`);
     },
   });
-  } catch (error) {
+}
+
+interface CompactionRequest {
+  instructions: string;
+  onDone: () => void;
+  onFail: (message: string) => void;
+}
+
+/**
+ * Ask pi to compact, holding the shared lock until it has. The callbacks run
+ * only for the run that asked, and not once a soft stop is due.
+ */
+function requestCompaction(pi: ExtensionAPI, ctx: ExtensionContext, request: CompactionRequest): void {
+  const token = runToken;
+  const settle = (then: () => void) => {
     emergencyCompactionPending = false;
     ownCompactionInFlight = false;
     endCompaction(LOOP_OWNER);
-    if (!state.active || token !== runToken) return;
-    enterContextCooldown(pi, ctx, `compaction request threw: ${snippet(String(error), 120)}`);
+    if (!state.active || token !== runToken) {
+      return;
+    }
+    if (state.softStopRequested) {
+      void finalizeSoftStop(pi, ctx, " (during compaction)");
+      return;
+    }
+    then();
+  };
+  const fail = (error: unknown) =>
+    settle(() => request.onFail(error instanceof Error ? error.message : String(error)));
+
+  ownCompactionInFlight = true;
+  beginCompaction(LOOP_OWNER);
+  // compact() aborts the run it is called in; agent_settled must not read that
+  // as the operator's Esc. Between runs there is none to abort, and the flag
+  // would hide a real Esc in the next one.
+  selfAbortThisRun = !ctx.isIdle();
+  try {
+    ctx.compact({ customInstructions: request.instructions, onComplete: () => settle(request.onDone), onError: fail });
+  } catch (error) {
+    // A stale extension runtime throws here. Without this the lock and the flags
+    // would stay set and nothing would be scheduled.
+    selfAbortThisRun = false;
+    fail(error);
   }
 }
 
@@ -1699,144 +1618,6 @@ function visibleCommand(command: string): string {
   );
 }
 
-/**
- * `repetitionTexts` is the turn's messages, not one string.
- *
- * Forge fork: the degenerate-repetition rule below is about ONE response — its
- * own helper counts a sentence repeated inside a single message — and it used to
- * be handed `messageToRepetitionText(lastAssistant)`, the last MESSAGE of the
- * turn. A turn that answered and then produced one more assistant message (a
- * mid-turn steer; since 2026-08-17 that message can be reasoning-only) therefore
- * had its ANSWER scanned by nobody. Measured: an answer repeating one sentence
- * nine times was caught on arrival as a one-message turn and missed entirely with
- * one thought appended. Scanning each message keeps the unit the rule is written
- * in — a single response — while covering the whole turn; a caller passing one
- * string still gets exactly the old behaviour. See X2 in
- * `context/design/subagents-loop-verifier-turns.md`.
- */
-function detectStuck(
-  lastAssistantText: string,
-  repetitionTexts: string | readonly string[] = lastAssistantText,
-  emptyTurn = false,
-  calledTools = true,
-): string | undefined {
-  const prints = state.lastAssistantFingerprints;
-
-  // An EMPTY turn — no answer, no tool call — is a failed turn, not narration.
-  //
-  // Forge fork. `emptyResponse` is computed in `agent_end` and had exactly one
-  // reader: the context-pressure rung, which only looks at it when the window is
-  // near full. Below that threshold an empty turn fell through to the ordinary
-  // accounting and was counted as one narration turn, so THREE of them were
-  // needed before anything fired.
-  //
-  // They are not narration and three of them is not a cheap wait. Measured on a
-  // live unattended run against the local stack: 20+ consecutive turns where
-  // llama-server generated the full 8,192-token cap (~85 s of GPU each) and forge
-  // returned `content: []` with no usage, no finish_reason and no log line —
-  // the model had been cut off mid-tool-call, and forge's tool-error budget
-  // (`FORGE_MAX_TOOL_ERRORS=2`) outlived its ATTEMPT budget
-  // (`FORGE_MAX_RETRIES=0`), so `run_inference` fell out of its own loop and
-  // returned None. See `patches/forge_empty_turn.py` for that half.
-  //
-  // Nothing a text rule reads exists on such a turn: no fingerprint, no answer,
-  // nothing to compare. So it gets its own rule, and it fires on the FIRST one.
-  if (emptyTurn) {
-    return "the model produced no answer and called no tool (empty turn)";
-  }
-
-  // Degenerate generation: one sentence, word, or short phrase repeated many times within a single response.
-  for (const text of typeof repetitionTexts === "string" ? [repetitionTexts] : repetitionTexts) {
-    const degenerate = detectDegenerateRepetition(text, DEGENERATE_REPEATS);
-    if (degenerate) {
-      return `response degenerated: same ${degenerate.kind} repeated ${degenerate.repeats}× ("${snippet(degenerate.unit, 60)}")`;
-    }
-  }
-
-  // Narration-only loops: several turns without a single tool call.
-  if (state.turnsWithoutTools >= MAX_TOOLLESS_TURNS) {
-    return `${TOOLLESS_REASON_PREFIX} ${state.turnsWithoutTools} turns (narration only)`;
-  }
-
-  const lastTwo = prints.slice(-2);
-  if (lastTwo.length === 2 && lastTwo[0] === lastTwo[1] && normalizeText(lastAssistantText).length > 80) {
-    return "assistant repeated the same response";
-  }
-
-  const lastThree = prints.slice(-3);
-  if (lastThree.length === 3 && lastThree.every((p) => p === lastThree[0]) && normalizeText(lastAssistantText).length > 0) {
-    return "assistant repeated the same response three times";
-  }
-
-  // Near-duplicate responses: exact fingerprints miss slight rephrasings ("…continue with improvements on X/Y").
-  const texts = state.lastAssistantTexts;
-  const previousText = texts.length >= 2 ? texts[texts.length - 2] : undefined;
-  if (previousText && normalizeText(lastAssistantText).length > 60) {
-    // Forge fork: both sides cut to the window's own bound.
-    //
-    // `commitTurnMemory` stores `PERSISTED_WINDOW.textChars` of each answer, and
-    // this used to compare the CURRENT answer in full against that stored prefix.
-    // `textSimilarity` is Jaccard over word trigrams, so a prefix scores
-    // |shingles(prefix)| / |shingles(full)| — about textChars/length — and above
-    // roughly 1,875 characters the rule could not reach SIMILARITY_THRESHOLD even
-    // for a byte-identical repeat. What that lost is the case this rule is the
-    // ONLY rule for: a model that keeps saying almost the same LONG thing, which
-    // is also the model that is ignoring the 1,200-character output budget the
-    // loop asks for. See W2 in
-    // `context/design/subagents-loop-verifier-readers.md`.
-    const similarity = textSimilarity(lastAssistantText.slice(0, PERSISTED_WINDOW.textChars), previousText);
-    if (similarity >= SIMILARITY_THRESHOLD) {
-      return `assistant response ~${Math.round(similarity * 100)}% similar to previous`;
-    }
-  }
-
-  // Alternating repetition (A-B-A-B…): same fingerprint several times in the recent window.
-  //
-  // Forge fork: gated on the CURRENT turn's text, like rules 3, 4, 5 and 8.
-  // `prints` is the window, and its last entry belongs to the previous turn on a
-  // turn that committed nothing — a pure tool-call turn, or one whose whole
-  // output was filtered away. So this rule could re-fire a verdict about a turn
-  // that had already been charged for it, and charge the ladder again: a fresh
-  // streak increment, three more turns of sampling penalties, `turnsWithoutTools`
-  // reset. The HARD RESET directive asks for "a tool call with zero preamble
-  // text", which is exactly the shape that produces it — so the escalation could
-  // punish the model for doing what it was just told to do.
-  //
-  // The other five rules already ask this question; this one is a fact about the
-  // window and needed to be made a fact about the turn as well.
-  const currentPrint = prints[prints.length - 1];
-  if (
-    currentPrint &&
-    normalizeText(lastAssistantText).length > 0 &&
-    prints.filter((p) => p === currentPrint).length >= REPEAT_WINDOW_COUNT
-  ) {
-    return `same response repeated ${REPEAT_WINDOW_COUNT}+ times in recent turns`;
-  }
-
-  // One entry per TURN (see commitTurnMemory): three identical entries mean the
-  // model made the same calls and got the same answers back three turns running.
-  const recentTools = state.recentToolResults.slice(-REPEAT_WINDOW_COUNT);
-  if (
-    // A turn that called nothing adds no entry, so the window is still the last verdict's.
-    calledTools &&
-    recentTools.length === REPEAT_WINDOW_COUNT &&
-    recentTools.every((result) => result.tool === recentTools[0].tool && result.fingerprint === recentTools[0].fingerprint)
-  ) {
-    const label = recentTools[0].tool === MIXED_TOOLS ? "tool" : recentTools[0].tool;
-    return recentTools.every((result) => result.isError)
-      ? `the same ${label} calls failed the same way ${REPEAT_WINDOW_COUNT} turns running`
-      : `the same ${label} calls returned the same thing ${REPEAT_WINDOW_COUNT} turns running`;
-  }
-
-  const asksQuestion = /\?\s*$/.test(lastAssistantText.trim());
-  const lastSnippets = state.lastAssistantSnippets.slice(-2);
-  if (asksQuestion && lastSnippets.length === 2 && lastSnippets[0] === lastSnippets[1]) {
-    return "same question repeated";
-  }
-
-  return undefined;
-}
-
 function formatElapsed(): string {
   if (state.startTime <= 0) return "0m";
   let seconds = Math.round((Date.now() - state.startTime) / 1000);
@@ -2021,7 +1802,7 @@ async function interveneStuck(
   // one line down. The streak-clearing guard in `agent_end` is the only reader;
   // see `LoopState.lastStuckWasToolless` for why the two counters cannot both be
   // reset here and still add up.
-  state.lastStuckWasToolless = reason.startsWith(TOOLLESS_REASON_PREFIX);
+  state.lastStuckWasToolless = isToollessVerdict(reason);
   state.turnsWithoutTools = 0;
   // Fight repetition at the sampling level too (applied via before_provider_request).
   state.penaltyTurnsRemaining = PENALTY_TURNS;
@@ -2082,49 +1863,12 @@ async function interveneStuck(
         : `Loop: stuck ${state.consecutiveStuckCount}x — compacting context to break the pattern.`,
       "warning",
     );
-    beginCompaction(LOOP_OWNER);
-    // compact() aborts the run this handler is still part of; agent_settled must
-    // not read that as the operator's Esc.
-    selfAbortThisRun = true;
-    // Wrapped for the same reason `requestEmergencyCompaction`'s is: `agent_end`
-    // has already called `clearPendingTimer()` and the whole ladder has already
-    // been charged, so a synchronous throw out of `ctx.compact()` would leave the
-    // loop with `status: "stuck"`, no timer and nothing scheduled — stopped
-    // without saying so, which is the one outcome an unattended run must not
-    // have. `ctx.compact` itself is fire-and-forget (`agent-session.js:1911`
-    // wraps the whole thing in an async IIFE), so the only throw that can reach
-    // here is `runner.assertActive()` on a stale extension runtime — rare, and
-    // exactly the case where a silent stall would be hardest to diagnose.
-    try {
-      ctx.compact({
-        customInstructions:
-          "Summarize the work so far concisely. Explicitly EXCLUDE repetitive filler sentences and repeated failed attempts; keep the goal, the current project state, and concrete next steps.",
-        onComplete: () => {
-          endCompaction(LOOP_OWNER);
-          if (!state.active || token !== runToken) return;
-          if (state.softStopRequested) {
-            finalizeSoftStop(pi, ctx, " (during compaction)");
-            return;
-          }
-          scheduleLoopTurn(pi, "stuck", 0);
-        },
-        onError: () => {
-          endCompaction(LOOP_OWNER);
-          if (!state.active || token !== runToken) return;
-          if (state.softStopRequested) {
-            finalizeSoftStop(pi, ctx, " (during compaction)");
-            return;
-          }
-          scheduleLoopTurn(pi, "stuck", delayMs);
-        },
-      });
-    } catch (error) {
-      endCompaction(LOOP_OWNER);
-      if (!state.active || token !== runToken) return;
-      state.lastNotice = `Compaction request threw: ${snippet(String(error), 120)}; retrying the turn instead.`;
-      logIteration("compact_threw", { reason, error: snippet(String(error), 200) });
-      scheduleLoopTurn(pi, "stuck", delayMs);
-    }
+    requestCompaction(pi, ctx, {
+      instructions:
+        "Summarize the work so far concisely. Explicitly EXCLUDE repetitive filler sentences and repeated failed attempts; keep the goal, the current project state, and concrete next steps.",
+      onDone: () => scheduleLoopTurn(pi, "stuck", 0),
+      onFail: () => scheduleLoopTurn(pi, "stuck", delayMs),
+    });
     return;
   }
 
@@ -2181,13 +1925,317 @@ async function interveneStuck(
   sendLoopTurn(pi, "stuck", ctx, { queueOnly: true });
 }
 
-function runLoop(pi: ExtensionAPI, ctx: ExtensionContext): void {
-  runToken++;
-  clearPendingTimer();
+type AgentMessages = readonly { role: string; content?: unknown }[];
+
+const lastNonEmpty = (texts: readonly string[]) => [...texts].reverse().find((text) => text.trim());
+
+/** The turn's facts for the decision, and its material for the repetition windows. */
+interface DrainedTurn extends FinishedTurn {
+  texts: readonly string[];
+  answers: readonly string[];
+  emitted: readonly string[];
+  calls: readonly ToolSnapshot[];
+}
+
+/**
+ * Take the turn that just ended out of the per-turn buffers. They are emptied
+ * here, before anything can return early, so no turn's count or text is ever
+ * read as the next one's.
+ *
+ * The last message is the fallback for a turn whose messages were never
+ * buffered, because the loop became active in the middle of it.
+ */
+function drainTurn(ctx: ExtensionContext, messages: AgentMessages): DrainedTurn {
+  const last = [...messages].reverse().find((message) => message.role === "assistant") as
+    | { content?: unknown; stopReason?: string; errorMessage?: string; usage?: { output?: number } }
+    | undefined;
+  const emitted = lastNonEmpty(turnRepetitionTexts) ? turnRepetitionTexts : [messageToRepetitionText(last)];
+  const turn: DrainedTurn = {
+    hasAssistant: last !== undefined,
+    stopReason: last?.stopReason,
+    errorMessage: last?.errorMessage,
+    outputTokens: last?.usage?.output,
+    contextPercent: contextUsage(ctx)?.percent ?? null,
+    answer: lastNonEmpty(turnAnswerTexts) ?? messageToText(last),
+    emittedChars: emitted.reduce((total, text) => total + text.trim().length, 0),
+    toolCalls: state.toolCallsThisTurn,
+    degenerateAbort: degenerateAbortPending,
+    texts: turnAssistantTexts,
+    answers: turnAnswerTexts,
+    emitted,
+    calls: turnToolCalls,
+  };
   degenerateAbortPending = false;
-  selfAbortThisRun = false;
   resetTurnBuffers();
-  resetContextRecovery();
+  return turn;
+}
+
+/** The end of a `/loop prepare` turn, which runs while no loop is active. */
+function finishPreparation(pi: ExtensionAPI, ctx: ExtensionContext, messages: AgentMessages): void {
+  if (state.status !== "preparing") {
+    return;
+  }
+  const { answer } = drainTurn(ctx, messages);
+  if (!saysGoalReady(answer)) {
+    return;
+  }
+  state.preparedAt = Date.now();
+  state.status = "stopped";
+  state.lastNotice = "Goal prepared.";
+  persistState(pi);
+  notify(ctx, `Goal preparation complete. Review ${state.goalFile}, then start with /loop run [--model M].`, "info");
+}
+
+/**
+ * Count a completed turn and measure what `decideNext` needs to know about it.
+ * Undefined when the run was stopped or replaced meanwhile.
+ */
+async function assessTurn(
+  pi: ExtensionAPI,
+  ctx: ExtensionContext,
+  turn: DrainedTurn,
+  token: number,
+): Promise<TurnEvidence | undefined> {
+  const superseded = () => !state.active || token !== runToken;
+
+  // A turn that completed proves the context fits and the provider answers.
+  state.consecutiveErrorCount = 0;
+  state.providerErrorStreak = 0;
+  state.contextCooldownCount = 0;
+  state.contextCompressionLevel = 0;
+  contextRecoveryPending = undefined;
+  state.iterationCount++;
+
+  // The first fingerprint is a baseline, not progress. Without one (no git work
+  // tree, or the probe failed) the wording of tool results is the only signal.
+  const workspace = await workspaceFingerprint(pi.exec.bind(pi), ctx.cwd);
+  if (superseded()) {
+    return undefined;
+  }
+  if (workspace !== undefined) {
+    if (state.lastWorkspaceFingerprint && workspace !== state.lastWorkspaceFingerprint) {
+      state.lastStateChangeIteration = state.iterationCount;
+    }
+    state.lastWorkspaceFingerprint = workspace;
+  }
+
+  state.turnsWithoutTools = turn.toolCalls === 0 ? state.turnsWithoutTools + 1 : 0;
+  const committed = commitTurnMemory(state, turn.texts, turn.calls, turn.answers);
+  if (state.rescueActive) {
+    // Judged by the loop's own model on the next turn, not by the check.
+    return {};
+  }
+
+  // The committed text, not the event's: the rules compare it with the window.
+  const stuckReason = detectStuck(state, committed ?? "", turn.emitted, isEmptyTurn(turn), turn.calls.length > 0);
+  // An intervention zeroes `turnsWithoutTools`, so the next silent turn cannot be
+  // stuck by the narration rule yet. It is no evidence against it either: only a
+  // tool call clears a streak that rule armed, or the ladder never gets past rung 1.
+  if (!stuckReason && !(state.lastStuckWasToolless && turn.toolCalls === 0)) {
+    state.consecutiveStuckCount = 0;
+    state.lastStuckWasToolless = false;
+  }
+  if (!state.checkCommand) {
+    return { stuckReason };
+  }
+
+  const outcome = await runGoalCheck(pi);
+  if (superseded()) {
+    return undefined;
+  }
+  const regressed = applyCheckOutcome(state, outcome);
+  if (outcome.execFailed) {
+    notify(
+      ctx,
+      `Loop: goal check could not run (${state.checkErrorStreak}/${MAX_CHECK_ERRORS}): ${outcome.output}`,
+      "warning",
+    );
+    logIteration("check_error", { error: outcome.output, streak: state.checkErrorStreak });
+  }
+  return { stuckReason, check: { passed: outcome.passed, couldNotRun: outcome.execFailed, regressed } };
+}
+
+/** Carry out a decision: update the counters, report it, and schedule or stop. */
+async function takeStep(pi: ExtensionAPI, ctx: ExtensionContext, step: NextStep, turn: FinishedTurn): Promise<void> {
+  switch (step.type) {
+    case "soft-stop":
+      if (step.turnCompleted) {
+        state.iterationCount++;
+      }
+      return finalizeSoftStop(pi, ctx);
+    case "recover-context":
+      return recoverContext(pi, ctx, step.reason, turn.contextPercent);
+    case "await-provider":
+      // pi may still retry it, so it is counted once the run settles.
+      providerFailurePending = { reason: step.reason, token: runToken };
+      return;
+    case "operator-abort":
+      return pauseForOperatorAbort(pi, ctx, "turn");
+    case "rescue-over":
+      return endRescueTurn(pi, ctx);
+    case "pause":
+      return step.because === "cap" ? pauseAtIterationCap(pi, ctx) : pauseForCheckFailure(pi, ctx);
+    case "complete":
+      if (step.by === "marker") {
+        state.doneSignalCount++;
+      }
+      return completeRun(pi, ctx, step.by);
+    case "intervene":
+      if (step.claim) {
+        report(pi, ctx, claimReport(ctx, step.claim, turn.answer, step.reason));
+      }
+      return interveneStuck(pi, ctx, step.reason, { runAborted: step.runAborted });
+    case "directive":
+      report(pi, ctx, directiveReport(ctx, step.kind, turn.answer));
+      deliverLoopTurn(pi, ctx, step.kind, state.delaySeconds * 1000);
+      return;
+    case "continue":
+      state.status = "running";
+      report(pi, ctx, { notice: "", event: "continue", pill: statusBarText(ctx) });
+      continueLoop(pi, ctx);
+  }
+}
+
+/** Any turn advances the loop, so one that is already coming is enough. */
+function continueLoop(pi: ExtensionAPI, ctx: ExtensionContext): void {
+  if (!ctx.hasPendingMessages()) {
+    scheduleLoopTurn(pi, "continue", state.delaySeconds * 1000, ctx);
+  }
+}
+
+/** Compact at the settle, after pi's own overflow recovery has had its turn, or cool down. */
+function recoverContext(pi: ExtensionAPI, ctx: ExtensionContext, reason: string, contextPercent: number | null): void {
+  state.consecutiveErrorCount++;
+  state.totalErrorCount++;
+  // Pressure that survived a recovery means the last summary did not free enough
+  // room; the next one is built tighter.
+  if (state.consecutiveErrorCount > 1) {
+    tightenEmergencySummary();
+  }
+  if (state.consecutiveErrorCount >= CONTEXT_RECOVERY_ATTEMPTS) {
+    enterContextCooldown(pi, ctx, `${state.consecutiveErrorCount} consecutive context failures (${reason})`);
+    return;
+  }
+  const attempt = `${state.consecutiveErrorCount}/${CONTEXT_RECOVERY_ATTEMPTS}`;
+  state.status = "retrying";
+  report(pi, ctx, {
+    notice: `Context pressure ${attempt}: ${reason}.`,
+    event: "context_pressure",
+    extra: { reason, contextPercent, level: state.contextCompressionLevel },
+    message: `Loop: context pressure detected (${attempt}) — recovering.`,
+    level: "warning",
+    pill: "Loop recovering saturated context",
+  });
+  contextRecoveryPending = { reason, token: runToken };
+}
+
+/** The rescue model has had its one turn; the regular model takes the next. */
+async function endRescueTurn(pi: ExtensionAPI, ctx: ExtensionContext): Promise<void> {
+  const token = runToken;
+  state.consecutiveStuckCount = 0;
+  state.lastStuckWasToolless = false;
+  await standDownRescue(pi, ctx);
+  if (!state.active || token !== runToken) {
+    return;
+  }
+  state.status = "running";
+  report(pi, ctx, {
+    notice: "Rescue turn completed; back to loop model.",
+    event: "rescue_end",
+    pill: statusBarText(ctx),
+  });
+  if (iterationCapReached(state)) {
+    return pauseAtIterationCap(pi, ctx);
+  }
+  continueLoop(pi, ctx);
+}
+
+/**
+ * Count a marker and say what the loop makes of it. With `stuckReason` the turn
+ * also repeated itself and the stuck ladder answers instead of the directive.
+ */
+function claimReport(ctx: ExtensionContext, claim: Claim, answer: string, stuckReason?: string): Report {
+  state.status = "running";
+  const extra = { stuck: stuckReason };
+  const but = "but the turn repeated itself — intervening instead of continuing.";
+  if (claim === "blocked") {
+    const count = ++state.blockedSignalCount;
+    return {
+      notice: `Blocked signal #${count}; instructed to assume and continue.`,
+      event: "blocked",
+      extra,
+      message: stuckReason
+        ? `Loop: blocked reported (#${count}), ${but}`
+        : `Loop: blocked reported (${snippet(answer, 120)}); continuing with assumptions.`,
+      level: "warning",
+      pill: statusBarText(ctx),
+    };
+  }
+
+  const count = ++state.doneSignalCount;
+  if (claim === "done") {
+    return {
+      notice: `Done signal #${count}; continuing with improvements.`,
+      event: "done",
+      extra,
+      message: stuckReason
+        ? `Loop: goal reported done (#${count}), ${but}`
+        : `Loop: goal reported done (#${count}); continuing with improvement work.`,
+      level: stuckReason ? "warning" : "info",
+      pill: statusBarText(ctx),
+    };
+  }
+  const unrunnable = state.checkErrorStreak > 0;
+  return {
+    notice: unrunnable
+      ? `LOOP_DONE claimed but the goal check could not run (${state.checkErrorStreak}/${MAX_CHECK_ERRORS}).`
+      : `LOOP_DONE claimed but goal check fails (streak ${state.checkFailStreak}).`,
+    event: "check_failed",
+    extra: { unrunnable, ...extra },
+    message: unrunnable
+      ? "Loop: LOOP_DONE claimed, but the goal check could not be run — continuing, and asking for the check to be fixed."
+      : "Loop: LOOP_DONE claimed, but the goal check fails — continuing.",
+    level: "warning",
+    pill: statusBarText(ctx),
+  };
+}
+
+/** What the operator is told about a directive; charges the counters it stands for. */
+function directiveReport(ctx: ExtensionContext, kind: DirectiveKind, answer: string): Report {
+  switch (kind) {
+    case "improve":
+      return claimReport(ctx, "done", answer);
+    case "unblock":
+      return claimReport(ctx, "blocked", answer);
+    case "check_failed":
+      return claimReport(ctx, "check_failed", answer);
+    case "regression":
+      state.interventionCount++;
+      state.status = "running";
+      return {
+        notice: `Score regression: ${state.lastCheckScore} (best ${state.bestCheckScore}).`,
+        event: "regression",
+        message: `Loop: goal check score regressed to ${state.lastCheckScore} — requesting fix.`,
+        level: "warning",
+        pill: statusBarText(ctx),
+      };
+    case "audit":
+      // Restarts the window, so the nudge comes once per window and not every turn.
+      state.lastStateChangeIteration = state.iterationCount;
+      state.interventionCount++;
+      state.status = "running";
+      return {
+        notice: `No concrete changes for ${NO_PROGRESS_WINDOW} iterations; audit nudge sent.`,
+        event: "audit",
+        message: `Loop: no concrete progress for ${NO_PROGRESS_WINDOW} iterations — requesting tangible output.`,
+        level: "warning",
+        pill: statusBarText(ctx),
+      };
+  }
+}
+
+function runLoop(pi: ExtensionAPI, ctx: ExtensionContext): void {
+  dropInFlight();
   state.active = true;
   state.startTime = Date.now();
   state.iterationCount = 0;
@@ -2461,7 +2509,7 @@ export default function (pi: ExtensionAPI) {
       if (command === "start") {
         if (!remainder) {
           notify(ctx, 
-            'Usage: /loop start <goal[. Done when: criteria]> [--max N] [--delay S] [--check "CMD"] [--check-timeout S] [--model M] [--rescue-model M] [--until-done]',
+            'Usage: /loop start <goal[. Done when: criteria]> [--max N] [--delay T] [--check "CMD"] [--check-timeout T] [--file F] [--model M] [--rescue-model M] [--until-done]',
             "error",
           );
           return;
@@ -2568,7 +2616,7 @@ export default function (pi: ExtensionAPI) {
         }
         state.rescueReturnModel = "";
         applyRunFlags(parsed);
-        if (state.maxIterations > 0 && state.iterationCount >= state.maxIterations) {
+        if (iterationCapReached(state)) {
           state.maxIterations = 0;
           notify(ctx, "Iteration cap was exhausted; resuming without a cap (endless).", "warning");
         }
@@ -2641,25 +2689,11 @@ export default function (pi: ExtensionAPI) {
         }
         if (ctx.isIdle()) {
           // Between iterations (delay timer pending): nothing to finish — stop right away.
-          await standDownRescue(pi, ctx);
-          runToken++;
-          clearPendingTimer();
-          // The tenth lifecycle transition, and the second one found missing from
-          // §2.8's table (the eighth pass found `/loop resume`). Not reachable as
-          // a defect today — idle means `agent_end` has already drained the
-          // buffers — but every other stop path does this, and the next person to
-          // add per-turn state will read the table, not this branch.
-          degenerateAbortPending = false;
-          selfAbortThisRun = false;
-          resetTurnBuffers();
-          resetContextRecovery();
-          state.softStopRequested = false;
-          state.active = false;
-          state.status = "stopped";
-          state.lastNotice = "Soft stop while idle; state preserved.";
-          persistState(pi);
-          notify(ctx, "Loop stopped (was idle between iterations). Use /loop resume to continue.", "info");
-          ctx.ui.setStatus("loop", "Loop stopped");
+          await deactivate(pi, ctx, "stopped", {
+            notice: "Soft stop while idle; state preserved.",
+            message: "Loop stopped (was idle between iterations). Use /loop resume to continue.",
+            pill: "Loop stopped",
+          });
           return;
         }
         state.softStopRequested = true;
@@ -2670,42 +2704,33 @@ export default function (pi: ExtensionAPI) {
       }
 
       if (command === "stop") {
-        await standDownRescue(pi, ctx);
-        runToken++;
-        clearPendingTimer();
-        degenerateAbortPending = false;
-        selfAbortThisRun = false;
-        resetTurnBuffers();
-        resetContextRecovery();
         const wasActive = state.active;
-        state.active = false;
-        state.softStopRequested = false;
-        state.status = "stopped";
-        state.lastNotice = "Stopped by operator; state preserved.";
-        persistState(pi);
-        // Abort the in-flight turn and drop queued loop messages; otherwise the
-        // current turn (and any already-queued loop follow-up) keeps the agent running.
-        if (wasActive && !opts.suppressAbort && !ctx.isIdle()) ctx.abort();
-        notify(ctx, "Loop stopped. Use /loop resume to continue, /loop start to replace, or /loop end to clear.", "info");
-        ctx.ui.setStatus("loop", "Loop stopped");
+        const handedBack = deactivate(pi, ctx, "stopped", {
+          notice: "Stopped by operator; state preserved.",
+          message: "Loop stopped. Use /loop resume to continue, /loop start to replace, or /loop end to clear.",
+          pill: "Loop stopped",
+        });
+        // Otherwise the turn in flight, and any loop message already queued behind
+        // it, keeps the agent running.
+        if (wasActive && !opts.suppressAbort && !ctx.isIdle()) {
+          ctx.abort();
+        }
+        await handedBack;
         return;
       }
 
       if (command === "end" || command === "clear") {
-        // AL2: BEFORE `state = defaultState()` below. `rescueReturnModel` is the
-        // only record of what the session was on before the rescue turn took it,
-        // and that line destroys it.
-        await standDownRescue(pi, ctx);
-        runToken++;
-        clearPendingTimer();
-        degenerateAbortPending = false;
-        selfAbortThisRun = false;
-        resetTurnBuffers();
-        resetContextRecovery();
         const wasActive = state.active;
+        dropInFlight();
+        // Before the state is cleared: it holds the only record of the model a
+        // rescue turn borrowed.
+        const handedBack = standDownRescue(pi, ctx);
         state = defaultState();
         persistState(pi);
-        if (wasActive && !opts.suppressAbort && !ctx.isIdle()) ctx.abort();
+        if (wasActive && !opts.suppressAbort && !ctx.isIdle()) {
+          ctx.abort();
+        }
+        await handedBack;
         notify(ctx, "Loop ended and state cleared.", "info");
         // AL8. `setStatus("loop", …)` appears thirty times in this file and
         // `setStatus("loop", undefined)` appeared none, so nothing this
@@ -2737,13 +2762,14 @@ export default function (pi: ExtensionAPI) {
       if (command === "help") {
         notify(ctx, 
           "Workflow: /loop goal <goal> → /loop prepare [--model M] → /loop run [--model M]\n" +
-            '/loop goal <goal[. Done when: criteria]> [--max N] [--delay S] [--check "CMD"] [--check-timeout S] [--file GOAL.md] [--model M] [--rescue-model M] [--until-done] — set goal without starting\n' +
+            '/loop goal <goal[. Done when: criteria]> [--max N] [--delay T] [--check "CMD"] [--check-timeout T] [--file GOAL.md] [--model M] [--rescue-model M] [--until-done] — set goal without starting\n' +
             "/loop prepare [--model M] [--file F] — have a (strong) model write the goal spec + check script\n" +
-            "/loop run [--model M] — start the loop, optionally with a different model\n" +
+            "/loop run [flags] — start the loop; flags override what the goal was set with\n" +
             "/loop start <goal> [flags] — goal + run in one step\n" +
-            '/loop resume [--max N] [--check "CMD"] [--model M] [--rescue-model M] | /loop status | /loop stats | /loop finish | /loop stop | /loop end\n' +
+            '/loop resume [flags] | /loop status | /loop stats | /loop finish | /loop stop | /loop end\n' +
             "/loop finish — soft stop: finish the current iteration, then stop (state preserved for /loop resume)\n" +
             "--rescue-model M — stronger model that takes over for one turn after 3 stuck interventions in a row\n" +
+            "T is seconds or a duration: 90, 45s, 5m, 1h. A flag that cannot be read is an error and changes nothing.\n" +
             "Default: endless — runs until /loop stop. --until-done stops when the goal check passes (or LOOP_DONE without check).\n" +
             'Goal check: shell command, exit 0 = done criteria met, optional "SCORE: n" output for progress/regression tracking.\n' +
             `Per-iteration JSONL log in ${LOG_FILE} — inspect with /loop stats.`,
@@ -2936,7 +2962,7 @@ export default function (pi: ExtensionAPI) {
         };
       }
       // `/loop resume` lifts a spent cap, which is the operator's decision to make.
-      if (action === "resume" && iterationCapReached()) {
+      if (action === "resume" && iterationCapReached(state)) {
         return {
           content: [
             {
@@ -3016,7 +3042,7 @@ export default function (pi: ExtensionAPI) {
     // just this one; the note stays because this is the failure that found the
     // whole class.
     //
-    // AM4: `runToken++`, and it belongs here for the reason it belongs on every
+    // AM4: `dropInFlight` bumps `runToken`, and that belongs here for the reason it belongs on every
     // other transition. Its own docstring says it is "incremented on every
     // start/resume/stop/end" so that "all async continuations … capture it and
     // bail out when it changed" — and a SESSION swap is the transition that
@@ -3037,29 +3063,22 @@ export default function (pi: ExtensionAPI) {
     // a compaction that belonged to the last one, and `persistState(pi)` threw
     // `assertActive` out of a callback pi invokes from a `void`ed async IIFE,
     // i.e. as an unhandled rejection rather than a caught error.
-    runToken++;
-    clearPendingTimer();
+    dropInFlight();
     // AN5: the write memo is per SESSION and this module is per PROCESS. See
     // `lastPersisted` — a new session whose restored state happens to equal the
     // previous session's last write would otherwise never write an entry of its
     // own, and a later restore would find nothing.
     resetPersistMemo();
-    resetContextRecovery();
     restoreState(ctx);
-    // AFTER the restore, not before it. `resetTurnBuffers` now also drops
-    // `state.toolCallsThisTurn`, which is part of the state `restoreLoopState`
-    // brings back — a persist taken mid-turn (`/loop stop` writes one) carries a
-    // non-zero count into the next session, and clearing before the restore
-    // would put it straight back. See X4 in
-    // `context/design/subagents-loop-verifier-turns.md`.
-    resetTurnBuffers();
+    // A state persisted in mid-turn carries that turn's tool count.
+    state.toolCallsThisTurn = 0;
     if (!state.active) return;
 
     ctx.ui.setStatus("loop", statusBarText(ctx));
 
     // A soft stop that never finalized (pi exited mid-iteration): stop now instead of resuming.
     if (state.softStopRequested) {
-      finalizeSoftStop(pi, ctx, " (finalized after restart)");
+      await finalizeSoftStop(pi, ctx, " (finalized after restart)");
       return;
     }
 
@@ -3092,13 +3111,8 @@ export default function (pi: ExtensionAPI) {
     // two — pi tears the old session down before it builds the new one — so a
     // compaction callback that fires between shutdown and start is invalidated
     // here rather than a moment later.
-    runToken++;
-    clearPendingTimer();
-    // AN5, and the same argument as `session_start`'s: this is the earlier of
-    // the two transitions, so the memo is dropped before anything can be built.
+    dropInFlight();
     resetPersistMemo();
-    resetTurnBuffers();
-    resetContextRecovery();
   });
 
   // Final safety net for /loop finish requested while agent_end awaited checks/model switches.
@@ -3113,7 +3127,7 @@ export default function (pi: ExtensionAPI) {
       return;
     }
     if (state.active && state.softStopRequested) {
-      finalizeSoftStop(pi, ctx, " (finalized after agent settled)");
+      await finalizeSoftStop(pi, ctx, " (finalized after agent settled)");
       return;
     }
     if (!state.active) return;
@@ -3322,631 +3336,28 @@ export default function (pi: ExtensionAPI) {
 
   pi.on("agent_end", async (event, ctx) => {
     if (!state.active) {
-      // Goal preparation turn: watch for the readiness marker.
-      if (state.status === "preparing") {
-        // Forge fork: the turn's ANSWER, by the same argument and the same
-        // mechanism as `turnAnswerText` below — and this is the reader W1 left
-        // behind, because the buffer it needed was gated on `state.active`.
-        //
-        // The marker is the whole of what `/loop prepare` produces: `preparedAt`
-        // is what makes the first turn of the run say "First read <goalFile> to
-        // load the full specification" and what puts the "Specification: …" line
-        // in every turn's instructions. A prepare turn that said GOAL_READY and
-        // then produced one reasoning-only message — a settled background
-        // subagent, delivered mid-turn — left `preparedAt` at 0, the status stuck
-        // at "preparing" for the rest of the session, and the spec a strong model
-        // was spent producing never mentioned to the model that has to follow it.
-        // That is V8's failure arriving by a different route. The fallback keeps
-        // every path that never reached `message_end` behaving as before. See X3
-        // in `context/design/subagents-loop-verifier-turns.md`.
-        const prepAssistant = [...event.messages].reverse().find((message) => message.role === "assistant");
-        const prepBuffered = [...turnAnswerTexts].reverse().find((text) => text.trim());
-        const prepText = prepBuffered ?? messageToText(prepAssistant);
-        // The prepare branch returns without reaching the drain below, so this is
-        // where its turn ends.
-        resetTurnBuffers();
-        if (GOAL_READY_MARKER.test(prepText)) {
-          state.preparedAt = Date.now();
-          state.status = "stopped";
-          state.lastNotice = "Goal prepared.";
-          persistState(pi);
-          notify(ctx, `Goal preparation complete. Review ${state.goalFile}, then start with /loop run [--model M].`, "info");
-        }
-      }
+      finishPreparation(pi, ctx, event.messages);
       return;
     }
     clearPendingTimer();
     providerFailurePending = undefined;
-    // Captured so that a /loop stop|end|start issued while this handler awaits
-    // (goal check, model switch …) invalidates the rest of the handler.
+    // A /loop stop, end or start issued while this handler awaits (the goal check,
+    // a model switch) invalidates the rest of it.
     const token = runToken;
-
-    // Forge fork: read the per-TURN tool counter once, and clear it here rather
-    // than on the happy path only.
-    //
-    // `tool_result` increments `state.toolCallsThisTurn`; the reset used to sit
-    // below the abort/error branches, so every early return in this handler —
-    // soft stop, context pressure, model error, degenerate abort, operator abort
-    // — left it holding the PREVIOUS turn's count. `emptyResponse` below requires
-    // it to be zero, and `isContextPressure`'s starvation rung requires
-    // `emptyResponse`, so a stale count switched off the 87%-cliff detection for
-    // exactly the turn most likely to be starved: the retry of a turn that had
-    // already failed.
-    //
-    // Reproduced against this module: with a 90%-full window, a starved turn on
-    // its own is routed to context recovery ("context pressure detected (1/3) —
-    // recovering"); the identical starved turn preceded by a two-tool turn that
-    // died on a provider error produced no notice at all, burned an iteration,
-    // and scheduled another turn into the same saturated context — which is the
-    // failure the starvation rung exists to prevent.
-    const toolCallsThisTurn = state.toolCallsThisTurn;
-    state.toolCallsThisTurn = 0;
-
-    // Same argument, same place: the turn's buffered assistant text and tool
-    // results are read once here and dropped, so no early return can leak this
-    // turn's material into the next one's comparison.
-    const turnTexts = turnAssistantTexts;
-    const turnCalls = turnToolCalls;
-    const turnAnswers = turnAnswerTexts;
-    const turnEmitted = turnRepetitionTexts;
-    resetTurnBuffers();
-
-    // Forge fork: age the sampling penalties here too, for the same reason and
-    // by the same argument.
-    //
-    // `interveneStuck()` sets `penaltyTurnsRemaining = PENALTY_TURNS` and
-    // `before_provider_request` rewrites the payload — frequency 0.5, presence
-    // 0.5, temperature +0.2 — while it is above zero. The only decrement used to
-    // be in the "Normal continue" block at the BOTTOM of this handler, below all
-    // thirteen earlier returns. Two of those are not exceptional at all:
-    // LOOP_DONE in endless mode ("continue with improvements") and LOOP_BLOCKED
-    // ("continue with assumptions") are the loop's own every-iteration outcomes,
-    // so an endless run that keeps reporting done kept the penalties on for the
-    // rest of the session — a deliberate, temporary anti-fixation measure applied
-    // as a permanent sampling change.
-    //
-    // Measured against this module: three normal turns retire them, exactly as
-    // PENALTY_TURNS says; six LOOP_DONE turns did not retire them at all.
-    //
-    // The turn that just ended is the turn that spent the penalty, so this is
-    // where it is counted. Doing it above interveneStuck() is deliberate and
-    // changes nothing for the arming path: that call re-sets the counter to
-    // PENALTY_TURNS afterwards, which is what the old bottom-of-handler position
-    // achieved by returning early.
-    if (state.penaltyTurnsRemaining > 0) state.penaltyTurnsRemaining--;
-
-    // Forge fork: read into a local and cleared HERE, with the buffers.
-    //
-    // The flag is set mid-stream by `message_update` and consumed by one branch
-    // near the bottom of this handler, so it could not go into
-    // `resetTurnBuffers()` — the drain runs above the reader. Every exit BETWEEN
-    // the two therefore left it set: an abort that landed on a turn whose final
-    // message reports `error`, or on a turn routed to context recovery, kept a
-    // stale flag, and the operator's next Esc was read as a degenerate abort and
-    // answered with `interveneStuck` instead of a pause.
-    //
-    // Reading it into a local at the drain and testing the LOCAL below is T2's
-    // and X4's repair, for the one piece of per-turn state that could not use
-    // their fix directly.
-    const degenerateAbortThisTurn = degenerateAbortPending;
-    degenerateAbortPending = false;
-
-    const lastAssistant = [...event.messages].reverse().find((message) => message.role === "assistant") as
-      | { role: string; content?: unknown; stopReason?: string; errorMessage?: string; usage?: { output?: number } }
-      | undefined;
-    const lastAssistantText = messageToText(lastAssistant);
-    const lastAssistantRepetitionText = messageToRepetitionText(lastAssistant);
-    const stopReason = lastAssistant?.stopReason;
-
-    // Forge fork: everything the TURN emitted, in message order, with the last
-    // message as the fallback for a turn whose messages never reached
-    // `message_end`. Two readers below take it, and both used to read the last
-    // message alone: `detectStuck`'s degenerate-repetition rule (which is about
-    // one response, so it scans each) and the "reasoning-only" half of the
-    // starvation notice (which asks whether the turn thought at all). See
-    // `turnRepetitionTexts` and X2 in
-    // `context/design/subagents-loop-verifier-turns.md`.
-    const turnEmittedTexts = turnEmitted.some((text) => text.trim())
-      ? turnEmitted
-      : [lastAssistantRepetitionText];
-    const turnThinkingChars = turnEmittedTexts.reduce((total, text) => total + text.trim().length, 0);
-
-    // Forge fork: the turn's ANSWER, which is not always the last message's text.
-    //
-    // Everything below that asks "what did the model say this turn" — the
-    // starvation rung, LOOP_DONE, LOOP_BLOCKED — used to read
-    // `messageToText(lastAssistant)`. That is the last MESSAGE, and a turn can
-    // end on a message that is not its answer: pi's loop runs another assistant
-    // message whenever a steer or follow-up arrives mid-turn, and a background
-    // subagent's result is delivered exactly that way. Since 2026-08-17 that
-    // extra message can also be reasoning-only, which has no text at all.
-    //
-    // The buffer is the turn's own material, so this cannot reach into an
-    // earlier turn the way a scan of `event.messages` could. `lastAssistantText`
-    // is the fallback, so a turn whose messages never reached `message_end` —
-    // the loop became active mid-turn, a handler was skipped — behaves exactly
-    // as it did before. See W1 in
-    // `context/design/subagents-loop-verifier-readers.md`.
-    const turnAnswerText = [...turnAnswers].reverse().find((text) => text.trim()) ?? lastAssistantText;
-
-    // --- Soft stop: the just-finished iteration was the last one; do not schedule anything new. ---
-    if (state.softStopRequested) {
-      if (lastAssistant && stopReason !== "error" && stopReason !== "aborted") state.iterationCount++;
-      finalizeSoftStop(pi, ctx);
-      return;
+    const turn = drainTurn(ctx, event.messages);
+    // The turn that just ended is the one that spent the penalty.
+    if (state.penaltyTurnsRemaining > 0) {
+      state.penaltyTurnsRemaining--;
     }
 
-    // --- Context pressure: compact without the saturated model, then retry at most twice. ---
-    const usage = contextUsage(ctx);
-    const contextPercent = usage?.percent ?? null;
-    // No answer and nothing called. On a saturated context that is starvation, not
-    // fixation — routing it here keeps the stuck ladder from answering an out-of-room model with a
-    // longer prompt.
-    //
-    // Forge fork: this used to require `!lastAssistantRepetitionText.trim()` as
-    // well, i.e. no THINKING either — which was the same test as "no content
-    // blocks at all" for as long as a reasoning-only turn arrived empty.
-    //
-    // `patches/forge_reasoning_passthrough.py` (2026-08-17) changed that. forge
-    // had been discarding `reasoning_content` whenever there was no accompanying
-    // text, so pi received `content: []`; the patch restored it, so the same turn
-    // now arrives as `content: [thinking]`. `vendor/prinny-channel` was changed in
-    // the same commit to keep noticing ("said nothing is not the same as has no
-    // blocks"); this was not, and the extra clause silently switched off the
-    // starvation rung for exactly the turn it was written for.
-    //
-    // Measured against this module: a 126-token reasoning-only turn at 90% of a
-    // 32k window routed to context recovery before the patch and produced NO
-    // NOTICE AT ALL after it — counted as a successful iteration, which also
-    // resets consecutiveErrorCount, contextCooldownCount and
-    // contextCompressionLevel, so the recovery ladder could never accumulate. The
-    // cliff those numbers exist for: below 87% of the window, 3 empty assistant
-    // turns out of 196; at or above it, 33 out of 63. See V1 in
-    // context/design/subagents-loop-verifier-shapes.md.
-    //
-    // The question this flag asks is "did the model produce an ANSWER", and an
-    // answer is text or a tool call. Thinking is neither.
-    const emptyResponse = Boolean(lastAssistant) && !turnAnswerText.trim() && toolCallsThisTurn === 0;
-    // Kept apart so the operator is told which of the two it was. A turn that
-    // burned 126 tokens on reasoning and produced no answer is not the same event
-    // as a turn that produced nothing at all, and the difference is the first
-    // thing worth knowing when the notice appears in a log.
-    const reasoningOnlyResponse = emptyResponse && turnThinkingChars > 0;
-    if (
-      lastAssistant &&
-      isContextPressure({
-        stopReason,
-        errorMessage: lastAssistant.errorMessage,
-        outputTokens: lastAssistant.usage?.output,
-        contextPercent,
-        emptyResponse,
-      })
-    ) {
-      state.consecutiveErrorCount++;
-      state.totalErrorCount++;
-      const starved = emptyResponse && stopReason === "stop";
-      const starvedDetail = reasoningOnlyResponse
-        ? `reasoning-only response at ${Math.round(contextPercent ?? 0)}% context (${turnThinkingChars} chars of thinking, no answer, no tool call)`
-        : `empty response at ${Math.round(contextPercent ?? 0)}% context (no text, no thinking, no tool call)`;
-      const reason = snippet(
-        lastAssistant.errorMessage ?? (starved ? starvedDetail : `stop reason ${stopReason}`),
-        140,
-      );
-      // Pressure that survived a recovery means the last summary did not free enough room; the next
-      // one is built tighter rather than reproducing a context the model has already refused.
-      if (state.consecutiveErrorCount > 1) tightenEmergencySummary();
-      if (state.consecutiveErrorCount >= CONTEXT_RECOVERY_ATTEMPTS) {
-        enterContextCooldown(pi, ctx, `${state.consecutiveErrorCount} consecutive context failures (${reason})`);
+    let step = decideInterrupted(turn, state);
+    if (!step) {
+      const evidence = await assessTurn(pi, ctx, turn, token);
+      if (!evidence) {
         return;
       }
-      state.status = "retrying";
-      state.lastNotice = `Context pressure ${state.consecutiveErrorCount}/${CONTEXT_RECOVERY_ATTEMPTS}: ${reason}.`;
-      persistState(pi);
-      logIteration("context_pressure", { reason, contextPercent, level: state.contextCompressionLevel });
-      notify(ctx, 
-        `Loop: context pressure detected (${state.consecutiveErrorCount}/${CONTEXT_RECOVERY_ATTEMPTS}) — recovering.`,
-        "warning",
-      );
-      ctx.ui.setStatus("loop", "Loop recovering saturated context");
-      // Deferred to agent_settled: pi's own overflow recovery runs first and usually handles this.
-      contextRecoveryPending = { reason, token: runToken };
-      return;
+      step = decideNext({ ...turn, ...evidence }, state);
     }
-
-    // --- Model/provider error: pi may still retry it, so it is judged once the run settles. ---
-    if (!lastAssistant || stopReason === "error") {
-      providerFailurePending = {
-        reason: snippet(lastAssistant?.errorMessage || lastAssistantText || "no assistant message", 140),
-        token,
-      };
-      return;
-    }
-
-    // --- Degenerate-repetition abort (ours, not the operator's): treat as stuck, keep looping. ---
-    if (stopReason === "aborted" && degenerateAbortThisTurn) {
-      await interveneStuck(pi, ctx, "response degenerated into repeating a sentence, word, or phrase; turn aborted mid-stream", {
-        runAborted: true,
-      });
-      return;
-    }
-
-    // --- Operator abort (Esc): respect it, but keep state for /loop resume. ---
-    //
-    // Forge fork, fourteenth pass (AE1): `state.active = false`, like every
-    // other pause in this file.
-    //
-    // This branch set `status = "paused"` and nothing else, and `state.active`
-    // is what every one of the thirteen handlers above tests at its first line.
-    // So the loop went on OWNING the session while claiming to be paused, and
-    // the claim was undone by the next `agent_end` from any source: the ladder
-    // ran, `iterationCount` advanced, and the fall-through scheduled the next
-    // iteration — silently, with no notice, on a run the operator had just
-    // stopped by hand.
-    //
-    // The turn that does it is not exotic. `/loop status` is a slash command and
-    // produces none, but a question typed into the terminal does; so does a
-    // Matrix message (`prinny-channel` → `sendUserMessage` → `prompt()`); so
-    // does a background subagent settling (`SpawnCoordinator.emitIndividualNudge`
-    // → `sendMessage({triggerTurn:true})`). The likeliest of the three is the
-    // operator answering the notice they were just shown.
-    //
-    // The other three pauses — `pauseForContextFailure`, `pauseForCheckFailure`,
-    // `pauseForProviderFailure` — and the iteration cap all clear `active`, and
-    // all four say the same sentence about `/loop resume`. This was the one that
-    // said it without meaning it. `runToken++` for the same reason they do it: a
-    // compaction callback or a recovery marker captured before the abort must
-    // not fire into a stopped run.
-    //
-    // Nothing is lost for the resume: `/loop resume` needs only
-    // `state.description`, which is untouched, and `session_start`'s auto-resume
-    // has always ignored `paused`. Measured:
-    // `context/testing/probes/r1-the-pause-that-keeps-running.mjs`.
-    if (stopReason === "aborted") {
-      await pauseForOperatorAbort(pi, ctx, "turn");
-      return;
-    }
-
-    state.consecutiveErrorCount = 0;
-    state.providerErrorStreak = 0;
-    // A turn that completed proves the context fits again: retire the recovery ladder entirely.
-    state.contextCooldownCount = 0;
-    state.contextCompressionLevel = 0;
-    contextRecoveryPending = undefined;
-    state.iterationCount++;
-
-    // Workspace progress for the audit rung, which tool-result wording alone
-    // misses on a bash-only model (see src/workspace-progress.ts). The first
-    // fingerprint is a baseline, not progress. No fingerprint (not a git work
-    // tree, probe failed) leaves the wording heuristic as the only signal.
-    const workspace = await workspaceFingerprint(pi.exec.bind(pi), ctx.cwd);
-    if (!state.active || token !== runToken) return;
-    if (workspace !== undefined) {
-      if (state.lastWorkspaceFingerprint && workspace !== state.lastWorkspaceFingerprint) {
-        state.lastStateChangeIteration = state.iterationCount;
-      }
-      state.lastWorkspaceFingerprint = workspace;
-    }
-
-    // Track narration-only turns (no tool calls at all). Read from the local
-    // captured at the top of the handler — the field was cleared there so an
-    // early return cannot carry this turn's count into the next one.
-    if (toolCallsThisTurn === 0) {
-      state.turnsWithoutTools++;
-    } else {
-      state.turnsWithoutTools = 0;
-    }
-
-    // The turn is over and it completed: commit its ONE entry to the repetition
-    // windows before anything reads them, and keep what was committed — that is
-    // the string the comparison rules have to be about.
-    const committedText = commitTurnMemory(turnTexts, turnCalls, turnAnswers);
-
-    // --- Rescue turn finished: hand control back to the regular loop model. ---
-    if (state.rescueActive) {
-      state.consecutiveStuckCount = 0;
-      // The marker belongs to the streak: every path that retires one retires
-      // the other, or the next narration-only turn is judged against a rule that
-      // fired for a run of stuck turns this rescue has already ended.
-      state.lastStuckWasToolless = false;
-      // AL2: one stand-down, called from here and from every other path that
-      // ends a rescue turn. It clears the two fields synchronously and returns
-      // the switch, so this await is the switch and nothing else.
-      await standDownRescue(pi, ctx);
-      if (!state.active || token !== runToken) return;
-      state.status = "running";
-      state.lastNotice = "Rescue turn completed; back to loop model.";
-      persistState(pi);
-      logIteration("rescue_end");
-      if (iterationCapReached()) {
-        pauseAtIterationCap(pi, ctx);
-        return;
-      }
-      ctx.ui.setStatus("loop", statusBarText(ctx));
-      // `continue`, so the guard stands: any turn advances the loop, and the
-      // human's own is one. See deliverLoopTurn for where the line is drawn.
-      if (!ctx.hasPendingMessages()) scheduleLoopTurn(pi, "continue", state.delaySeconds * 1000, ctx);
-      return;
-    }
-
-    // Forge fork: the stuck verdict is computed HERE, above the branches that
-    // used to return past it.
-    //
-    // `detectStuck` owns every fixation check the loop has — degenerate
-    // repetition, the narration-only counter, both identical-response tests, the
-    // near-duplicate test, the repeated-tool-signature test, the repeated-question
-    // test — and it used to be the seventh guard on this path, below LOOP_DONE
-    // (third) and LOOP_BLOCKED (fourth). Both of those `return`, so a response
-    // carrying either marker could not be detected as stuck at all.
-    //
-    // That is not an edge case, it is the steady state. This is ENDLESS mode by
-    // default, and `loopInstructions()` asks the model for the marker by name —
-    // "if the core goal appears complete, say LOOP_DONE: <one-line summary>" —
-    // then answers each one with the `improve` directive, which invites another.
-    // Measured against this module: the same byte-identical, tool-free response
-    // eight times produced seven interventions plain and ZERO with the marker,
-    // and the turn after the marker came off reported "no tool usage for 9 turns"
-    // — `turnsWithoutTools` had been incremented above the markers and read only
-    // below them, so nine turns of evidence sat unread.
-    //
-    // Completion still wins: the untilDone paths above and below return before
-    // this is consulted, because a loop that is genuinely finished must be
-    // allowed to finish. What loses to a stuck verdict is CONTINUING with a
-    // marker — the improve directive, the unblock directive, and re-sending
-    // check_failed to a model that has already ignored it once.
-    //
-    // Forge fork: the comparison subject is what was COMMITTED, not what the
-    // event's last message happens to say.
-    //
-    // `commitTurnMemory` fills the fingerprint, snippet and text windows from
-    // `messageToText(m) || messageToRepetitionText(m)` — the answer, or the
-    // reasoning when there is no answer. `detectStuck` was then handed
-    // `messageToText(lastAssistant)`, and three of its comparisons are gated on
-    // that string's length while a fourth tests whether it ends in "?". For a
-    // message with a thinking block and no text those guards measure the empty
-    // string, so the window held a value the rules could not see.
-    //
-    // That was harmless while a reasoning-only turn arrived as `content: []` and
-    // contributed nothing. `patches/forge_reasoning_passthrough.py` (2026-08-17)
-    // made it `content: [thinking]`. Measured: four turns of the same paragraph
-    // rephrased at exactly SIMILARITY_THRESHOLD were caught on turn 2 as text and
-    // NEVER as thinking; byte-identical repeats were caught a turn late and under
-    // the wrong rule's name. See V2 in
-    // context/design/subagents-loop-verifier-shapes.md.
-    //
-    // Passing the committed string makes the window and the rules agree in both
-    // directions: a turn that committed nothing compares nothing (every gated
-    // rule is skipped by its own length test), and a turn whose only output was
-    // reasoning is compared on the reasoning — which is what is in the window and
-    // what the model is repeating.
-    const stuckReason = detectStuck(committedText ?? "", turnEmittedTexts, emptyResponse, turnCalls.length > 0);
-    // The streak is "in a row", and every rung of interveneStuck's ladder spends
-    // it — the rescue model at 3, the compaction at 5, the HARD RESET block at 3.
-    // It used to be cleared on two of this handler's eighteen exits (the
-    // fall-through and the rescue-turn end), so a healthy LOOP_DONE turn between
-    // two stuck ones left it standing and "3 in a row" could span a whole run.
-    //
-    // Forge fork: a turn that is silent in the SAME way does not clear it.
-    //
-    // `interveneStuck` sets `turnsWithoutTools = 0`, so after a narration-only
-    // verdict the very next turn cannot be stuck under that rule however silent
-    // it is — the rule needs MAX_TOOLLESS_TURNS of them and the counter was just
-    // zeroed. Clearing on any non-stuck turn therefore retired the streak one
-    // turn after every intervention, and the ladder could never reach rung 2.
-    // Measured on a live unattended run, `.pi-loop-log.jsonl`: six `stuck`
-    // events over 33 iterations, EVERY one of them `"stuckStreak":1`, with the
-    // hard reset (3), the rescue model (3) and the compaction (5) unreachable
-    // for the whole run while the operator watched the same notice three times.
-    //
-    // The guard is narrow on purpose. It stands only while the streak was armed
-    // by the narration rule, and only until a turn calls a tool — which is
-    // precisely the evidence that rule is missing. Every other rule is about
-    // what the model SAID, and a turn that says something different is evidence
-    // on its own, so those clear exactly as they always did.
-    if (!stuckReason && !(state.lastStuckWasToolless && toolCallsThisTurn === 0)) {
-      state.consecutiveStuckCount = 0;
-      state.lastStuckWasToolless = false;
-    }
-
-    // --- Objective goal function (if configured). ---
-    let scoreRegressed = false;
-    if (state.checkCommand) {
-      const outcome = await runGoalCheck(pi);
-      if (!state.active || token !== runToken) return;
-      scoreRegressed = applyCheckOutcome(state, outcome);
-      if (outcome.execFailed) {
-        // Not a failing check — an absent one. `applyCheckOutcome` leaves the
-        // check state at its last real value and counts this separately.
-        notify(ctx, 
-          `Loop: goal check could not run (${state.checkErrorStreak}/${MAX_CHECK_ERRORS}): ${outcome.output}`,
-          "warning",
-        );
-        logIteration("check_error", { error: outcome.output, streak: state.checkErrorStreak });
-        if (state.checkErrorStreak >= MAX_CHECK_ERRORS) {
-          pauseForCheckFailure(pi, ctx);
-          return;
-        }
-      }
-
-      // Verified completion: in until-done mode the check decides, not the model.
-      if (state.untilDone && outcome.passed && !outcome.execFailed) {
-        state.active = false;
-        state.status = "completed";
-        state.lastNotice = `Goal check passed: ${state.checkCommand}`;
-        persistState(pi);
-        logIteration("completed", { by: "check" });
-        notify(ctx, `Loop completed — goal check passed: ${state.description}`, "info");
-        ctx.ui.setStatus("loop", "Loop completed (check passed)");
-        return;
-      }
-    }
-
-    const doneClaimed = DONE_MARKER.test(turnAnswerText);
-    // "The check decides" covers a check that could not run: its last known
-    // verdict is not a verdict on this turn.
-    const checkDisagrees = Boolean(state.checkCommand) && (state.lastCheckPassed !== true || state.checkErrorStreak > 0);
-
-    // --- Optional iteration cap. Above the markers: every one of them continues the run. ---
-    if (iterationCapReached() && !(state.untilDone && doneClaimed && !checkDisagrees)) {
-      pauseAtIterationCap(pi, ctx);
-      return;
-    }
-
-    // --- Completion marker. ---
-    if (doneClaimed) {
-      state.doneSignalCount++;
-      if (state.untilDone) {
-        // `!== true` rather than `=== false`: a check that could not RUN leaves
-        // `lastCheckPassed` at its last real value, which may be undefined, and
-        // "the check decides" cannot mean "the model decides when the check is
-        // broken" — that is exactly the mode's contract. The unrunnable case
-        // gets its own notice and its own directive; three in a row pauses the
-        // loop (pauseForCheckFailure), so this cannot spin forever.
-        //
-        // Forge fork, twelfth pass (AC2): `checkErrorStreak > 0` is the second
-        // half of the same sentence, and without it the guard had a hole shaped
-        // exactly like the thing it guards against. `applyCheckOutcome` leaves
-        // the verdict at its LAST REAL VALUE when a check could not run — which
-        // `/loop status` prints, honestly, as "passing — LAST KNOWN". A last
-        // known `true` is not a check that passed; it is a check that passed
-        // BEFORE, and the streak is the field that says so.
-        //
-        // Reachable, and measured: an `--until-done` run completes (leaving
-        // `lastCheckPassed = true`), `/loop resume` restarts it without
-        // resetting the check state — deliberately, a resumed run IS the same
-        // run — and the check is now killed by the OOM killer. Iteration 1
-        // reported "the check could not run (1/3)" and then completed the run on
-        // the model's first `LOOP_DONE:`, printing `Status: completed` beside
-        // `Check status: passing — LAST KNOWN; the check has not run`. That is
-        // AB1's damage one layer up, through the one guard written to stop it.
-        if (checkDisagrees) {
-          const unrunnable = state.checkErrorStreak > 0;
-          state.status = "running";
-          state.lastNotice = unrunnable
-            ? `LOOP_DONE claimed but the goal check could not run (${state.checkErrorStreak}/${MAX_CHECK_ERRORS}).`
-            : `LOOP_DONE claimed but goal check fails (streak ${state.checkFailStreak}).`;
-          persistState(pi);
-          logIteration("check_failed", { unrunnable, stuck: stuckReason });
-          notify(ctx, 
-            unrunnable
-              ? "Loop: LOOP_DONE claimed, but the goal check could not be run — continuing, and asking for the check to be fixed."
-              : "Loop: LOOP_DONE claimed, but the goal check fails — continuing.",
-            "warning",
-          );
-          ctx.ui.setStatus("loop", statusBarText(ctx));
-          // Re-sending check_failed to a model that has already been sent it and
-          // repeated itself is the fixation this ladder exists for.
-          if (stuckReason) {
-            await interveneStuck(pi, ctx, stuckReason);
-            return;
-          }
-          deliverLoopTurn(pi, ctx, "check_failed", state.delaySeconds * 1000);
-          return;
-        }
-        state.active = false;
-        state.status = "completed";
-        state.lastNotice = "Completion marker seen (until-done mode).";
-        persistState(pi);
-        logIteration("completed", { by: "marker" });
-        notify(ctx, `Loop completed: ${state.description}`, "info");
-        ctx.ui.setStatus("loop", "Loop completed");
-        return;
-      }
-      // Endless mode. A done signal here is a routine every-iteration outcome, so
-      // it must not also be a way past the fixation ladder: the signal is still
-      // counted and logged, and then a stuck turn is treated as a stuck turn.
-      if (stuckReason) {
-        logIteration("done", { stuck: stuckReason });
-        notify(ctx, 
-          `Loop: goal reported done (#${state.doneSignalCount}), but the turn repeated itself — intervening instead of continuing.`,
-          "warning",
-        );
-        await interveneStuck(pi, ctx, stuckReason);
-        return;
-      }
-      state.status = "running";
-      state.lastNotice = `Done signal #${state.doneSignalCount}; continuing with improvements.`;
-      persistState(pi);
-      logIteration("done");
-      notify(ctx, `Loop: goal reported done (#${state.doneSignalCount}); continuing with improvement work.`, "info");
-      ctx.ui.setStatus("loop", statusBarText(ctx));
-      deliverLoopTurn(pi, ctx, "improve", state.delaySeconds * 1000);
-      return;
-    }
-
-    // --- Blocked marker: never wait for the operator; force assumptions. ---
-    if (BLOCKED_MARKER.test(turnAnswerText)) {
-      state.blockedSignalCount++;
-      // Same argument as LOOP_DONE: "continue with assumptions" is a routine
-      // outcome of this loop, not an exemption from the fixation ladder.
-      if (stuckReason) {
-        logIteration("blocked", { stuck: stuckReason });
-        notify(ctx, 
-          `Loop: blocked reported (#${state.blockedSignalCount}), but the turn repeated itself — intervening instead of continuing.`,
-          "warning",
-        );
-        await interveneStuck(pi, ctx, stuckReason);
-        return;
-      }
-      state.status = "running";
-      state.lastNotice = `Blocked signal #${state.blockedSignalCount}; instructed to assume and continue.`;
-      persistState(pi);
-      logIteration("blocked");
-      notify(ctx, `Loop: blocked reported (${snippet(turnAnswerText, 120)}); continuing with assumptions.`, "warning");
-      ctx.ui.setStatus("loop", statusBarText(ctx));
-      deliverLoopTurn(pi, ctx, "unblock", state.delaySeconds * 1000);
-      return;
-    }
-
-    // --- Score regression: a change made the objective measure worse. ---
-    if (scoreRegressed) {
-      state.interventionCount++;
-      state.status = "running";
-      state.lastNotice = `Score regression: ${state.lastCheckScore} (best ${state.bestCheckScore}).`;
-      persistState(pi);
-      logIteration("regression");
-      notify(ctx, `Loop: goal check score regressed to ${state.lastCheckScore} — requesting fix.`, "warning");
-      ctx.ui.setStatus("loop", statusBarText(ctx));
-      deliverLoopTurn(pi, ctx, "regression", state.delaySeconds * 1000);
-      return;
-    }
-
-    // --- Stuck detection: intervene with rotating strategies, never pause. ---
-    // (computed above, so the marker branches can consult it too)
-    if (stuckReason) {
-      await interveneStuck(pi, ctx, stuckReason);
-      return;
-    }
-
-    // --- No-progress audit: analysis-only loops must produce artifacts. ---
-    if (state.iterationCount - state.lastStateChangeIteration >= NO_PROGRESS_WINDOW) {
-      state.lastStateChangeIteration = state.iterationCount;
-      state.interventionCount++;
-      state.status = "running";
-      state.lastNotice = `No concrete changes for ${NO_PROGRESS_WINDOW} iterations; audit nudge sent.`;
-      persistState(pi);
-      logIteration("audit");
-      notify(ctx, `Loop: no concrete progress for ${NO_PROGRESS_WINDOW} iterations — requesting tangible output.`, "warning");
-      ctx.ui.setStatus("loop", statusBarText(ctx));
-      deliverLoopTurn(pi, ctx, "audit", state.delaySeconds * 1000);
-      return;
-    }
-
-    // --- Normal continue. ---
-    // (penaltyTurnsRemaining is aged at the top of this handler, and
-    // consecutiveStuckCount is cleared with the stuck verdict above, so every
-    // exit path ages and clears them rather than only this one.)
-    state.status = "running";
-    state.lastNotice = "";
-    persistState(pi);
-    logIteration("continue");
-    ctx.ui.setStatus("loop", statusBarText(ctx));
-
-    // The one exit that really does only need *a* turn to happen: with a message
-    // pending the loop drops its own "keep going" rather than putting 1,200
-    // characters of loop rules onto a turn the operator typed. The five exits
-    // that carry a DIRECTIVE go through `deliverLoopTurn` instead — see there.
-    if (!ctx.hasPendingMessages()) {
-      scheduleLoopTurn(pi, "continue", state.delaySeconds * 1000, ctx);
-    }
+    await takeStep(pi, ctx, step, turn);
   });
 }

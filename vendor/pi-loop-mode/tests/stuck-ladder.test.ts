@@ -248,7 +248,7 @@ describe("U2 — the repetition windows count turns, not messages", () => {
       await host.start("tidy the importer");
       const notice = await host.turn(
         ["Removing the shim, and confirming nothing still references it.", "Done — the shim is gone."],
-        order as { tool: string; text: string }[],
+        [...order],
       );
       await host.stop();
       assert.equal(isStuck(notice), false, `one turn must not read as repetition (${label})`);

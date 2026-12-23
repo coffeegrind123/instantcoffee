@@ -38,6 +38,7 @@ import {
   endCompaction,
   resetCompactionLock,
 } from "../src/compaction-lock.ts";
+import { makeHost, type Host } from "./host.ts";
 import * as prinny from "../../prinny-channel/src/compaction-lock.ts";
 import * as subagents from "../../pi-subagents-lite/src/spawn/compaction-lock.ts";
 import * as guard from "../../../.pi/extensions/compaction-guard/src/compaction-lock.ts";
@@ -147,7 +148,7 @@ describe("the four implementations agree", () => {
     // cross-vendor import, which is the thing the protocol exists to avoid.
     const source = readFileSync(join(PACKAGE_ROOT, "src", "compaction-lock.ts"), "utf8");
     assert.doesNotMatch(source, /from ["'].*prinny-channel/, "this package must not import that one");
-    assert.notEqual(prinny.LOOP_OWNER, LOOP_OWNER, "the other copy has its own owner name");
+    assert.ok(!("LOOP_OWNER" in prinny), "the other copy has its own owner name");
     assert.equal(prinny.PRINNY_OWNER, "prinny-channel");
   });
 
@@ -162,33 +163,93 @@ describe("the four implementations agree", () => {
   });
 });
 
-describe("§11.12 — the wiring", () => {
-  const source = readFileSync(join(PACKAGE_ROOT, "extensions", "index.ts"), "utf8");
+describe("the loop's own compactions use the lock", () => {
+  /** Three narration-only turns on a full context: the stuck ladder's compaction rung. */
+  async function saturatedAndStuck(host: Host) {
+    await host.run("start ship it");
+    for (const word of ["alpha", "beta", "gamma"]) {
+      await host.turn(`Thinking about ${word}`);
+    }
+  }
+  const overflow = { stopReason: "error", errorMessage: "prompt is too long: 40000 tokens" };
 
-  it("the context ladder adopts another extension's compaction rather than racing it", () => {
-    const fn = source.slice(source.indexOf("function requestEmergencyCompaction"));
-    const body = fn.slice(0, fn.indexOf("\n}\n"));
-    const checked = body.indexOf("const holder = compactionInFlight();");
-    const asked = body.indexOf("ctx.compact({");
-    assert.ok(checked > 0, "it asks whether somebody is already compacting");
-    assert.ok(checked < asked, "…before it asks pi to compact");
-    assert.match(body, /finishContextRecovery\(pi, ctx, reason, `\$\{holder\.owner\} was already compacting/);
-    assert.match(body, /beginCompaction\(LOOP_OWNER\)/);
-    // Released on all three paths pi can take: onComplete, onError, and the
-    // synchronous throw out of a stale runtime.
-    assert.equal((body.match(/endCompaction\(LOOP_OWNER\)/g) ?? []).length, 3);
+  it("the context ladder adopts another extension's compaction rather than racing it", async () => {
+    const host = await makeHost();
+    await host.run("start ship it");
+    prinny.beginCompaction(prinny.PRINNY_OWNER);
+    await host.turn("", overflow);
+    assert.equal(host.compactions.length, 0);
+    assert.match(host.notices.join("\n"), /prinny-channel was already compacting/);
+    assert.equal(compactionInFlight()?.owner, prinny.PRINNY_OWNER, "and leaves its hold alone");
+    await host.run("end");
   });
 
-  it("the stuck ladder waits for it instead of asking again", () => {
-    const fn = source.slice(source.indexOf("async function interveneStuck"));
-    const body = fn.slice(0, fn.indexOf("\n}\n"));
-    const checked = body.indexOf("const holder = compactionInFlight();");
-    const asked = body.indexOf("ctx.compact({");
-    assert.ok(checked > 0 && checked < asked);
-    // The rung wants the WINDOW cleared, and somebody else's compaction clears
-    // the same window — so the rung is spent and the turn is still scheduled.
-    assert.match(body, /is already compacting — waiting for that instead of asking again/);
-    assert.match(body, /scheduleLoopTurn\(pi, "stuck", delayMs\);\s*\n\s*return;/);
-    assert.equal((body.match(/endCompaction\(LOOP_OWNER\)/g) ?? []).length, 3);
+  it("the stuck ladder waits for it instead of asking again", async (t) => {
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    const host = await makeHost({ percent: 90 });
+    prinny.beginCompaction(prinny.PRINNY_OWNER);
+    await saturatedAndStuck(host);
+    assert.equal(host.compactions.length, 0);
+    assert.match(host.notices.join("\n"), /prinny-channel is already compacting — waiting/);
+    host.sent.length = 0;
+    prinny.endCompaction(prinny.PRINNY_OWNER);
+    t.mock.timers.tick(60_000);
+    assert.equal(host.sent.at(-1)?.details.kind, "stuck", "the turn is still scheduled");
+    await host.run("end");
+  });
+
+  const requests: [string, () => Promise<Host>][] = [
+    [
+      "the context ladder",
+      async () => {
+        const host = await makeHost();
+        await host.run("start ship it");
+        await host.turn("", overflow);
+        return host;
+      },
+    ],
+    [
+      "the stuck ladder",
+      async () => {
+        const host = await makeHost({ percent: 90 });
+        await saturatedAndStuck(host);
+        return host;
+      },
+    ],
+  ];
+  for (const [name, ask] of requests) {
+    it(`${name} holds it until pi reports back`, async () => {
+      for (const finish of ["onComplete", "onError"] as const) {
+        const host = await ask();
+        assert.equal(compactionInFlight()?.owner, LOOP_OWNER);
+        host.compactions[0][finish]?.(new Error("summarizer failed"));
+        assert.equal(compactionInFlight(), undefined, finish);
+        await host.run("end");
+      }
+    });
+
+    it(`${name} releases it when the run was stopped meanwhile, and starts nothing`, async () => {
+      const host = await ask();
+      await host.run("stop");
+      host.sent.length = 0;
+      host.compactions[0].onComplete?.(new Error("unused"));
+      assert.equal(compactionInFlight(), undefined);
+      assert.equal(host.sent.length, 0);
+      await host.run("end");
+    });
+  }
+
+  it("a compact() that throws releases it and the loop goes on", async (t) => {
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    const host = await makeHost({ percent: 90 });
+    host.ctx.compact = () => {
+      throw new Error("stale runtime");
+    };
+    await saturatedAndStuck(host);
+    assert.equal(compactionInFlight(), undefined);
+    host.sent.length = 0;
+    t.mock.timers.tick(60_000);
+    assert.equal(host.sent.at(-1)?.details.kind, "stuck");
+    await host.run("end");
   });
 });

@@ -16,7 +16,7 @@ describe("a compaction the loop asked for", () => {
     assert.match(await host.status(), /Active: true/);
     host.setPercent(10);
     host.sent.length = 0;
-    host.compactions[0].onComplete?.();
+    host.compactions[0].onComplete?.({});
     assert.equal(host.sent.at(-1)?.details.kind, "stuck", "and the run goes on afterwards");
     await host.run("end");
   });
@@ -38,7 +38,7 @@ describe("a compaction the loop asked for", () => {
     await host.run("start improve it");
     for (let cycle = 0; cycle < 3; cycle++) {
       await host.turn("", { stopReason: "error", errorMessage: "prompt is too long: 40000 tokens" });
-      host.compactions.at(-1)?.onComplete?.();
+      host.compactions.at(-1)?.onComplete?.({});
     }
     assert.match(await host.status(), /cooldown 1\/3/);
     await host.run("end");
@@ -48,7 +48,7 @@ describe("a compaction the loop asked for", () => {
     const host = await makeHost();
     await host.run("start improve it");
     await host.turn("", { stopReason: "error", errorMessage: "prompt is too long: 40000 tokens" });
-    host.compactions.at(-1)?.onComplete?.();
+    host.compactions.at(-1)?.onComplete?.({});
     await host.turn("Edited the parser", { tools: [edit("a.ts")] });
     assert.match(await host.status(), /, 0 consecutive/);
     await host.run("end");

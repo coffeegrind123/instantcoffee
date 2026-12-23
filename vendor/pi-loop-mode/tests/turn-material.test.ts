@@ -125,7 +125,7 @@ function makeHost(percent = 20) {
    * `agent_end`'s `messages` are those same objects. Replaying that is the whole
    * of X5's evidence.
    */
-  const fire = async (name: string, event: { message?: Record<string, unknown> } = {}) => {
+  const fire = async (name: string, event: { message?: Record<string, unknown>; [field: string]: unknown } = {}) => {
     const results: unknown[] = [];
     for (const fn of handlers.get(name) ?? []) results.push(await fn(event, ctx));
     if (name !== "message_end" || !event.message) return;
