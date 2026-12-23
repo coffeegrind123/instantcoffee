@@ -2,7 +2,7 @@
 //
 // Every decision lives in ../src/normalize.ts, which imports nothing so it can
 // be tested with bare node. This file is the pi coupling and nothing else — the
-// same split vendor/pi-persona and vendor/rtk-pi use.
+// same split pi-persona uses.
 //
 // ── WHY A `tool_result` HANDLER IS THE FIX, AND WHY IT WORKS ────────────────
 //
@@ -70,6 +70,7 @@ import { normalizeContent } from "../src/normalize.ts"
 interface ToolResultLike {
   toolName?: string
   content?: unknown
+  structuredContent?: unknown
 }
 
 export default function toolResultGuard(pi: ExtensionAPI) {
@@ -100,11 +101,14 @@ export default function toolResultGuard(pi: ExtensionAPI) {
           repair.recovered ? "warning" : "error",
         )
       }
-      // `content` only. Returning `details`/`isError`/`usage` would overwrite
-      // them with copies of themselves — harmless but untrue to what this
-      // package claims to touch, and `emitToolResult` carries the originals
-      // through on its own once `modified` is set.
-      return { content: repair.content as never }
+      // `content`, plus the structured content it came with: pi drops that when a
+      // handler replaces only `content`, and it is what a codemode script reads.
+      // `details`/`isError`/`usage` are left out: `emitToolResult` carries the
+      // originals through on its own once `modified` is set.
+      return {
+        content: repair.content as never,
+        ...(e.structuredContent === undefined ? {} : { structuredContent: e.structuredContent as never }),
+      }
     } catch (err) {
       // A guard that throws is worse than no guard: `emitToolResult` catches it
       // and reports an extension error, and the malformed result then sails on

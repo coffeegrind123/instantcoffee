@@ -156,8 +156,10 @@ describe("source guarantees", () => {
     assert.ok(source.includes("return undefined"), "no repair must mean no modification")
   })
 
-  test("only content is returned, never details or isError", () => {
-    assert.ok(source.includes("return { content: repair.content as never }"))
-    assert.ok(!/return \{[^}]*isError/.test(source))
+  test("only content and its structured content are returned, never details or isError", () => {
+    const returned = /return \{\s*content: repair\.content[\s\S]*?\n {6}\}/.exec(source)?.[0]
+    assert.ok(returned, "the repair is no longer returned where this test looks")
+    assert.ok(returned.includes("structuredContent"))
+    assert.ok(!/isError|details|usage/.test(returned))
   })
 })

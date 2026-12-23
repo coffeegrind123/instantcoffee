@@ -164,3 +164,14 @@ test("a tool with no name still gets a truthful placeholder", async () => {
   const blocks = (out as { content: Array<{ text: string }> }).content
   assert.ok(blocks[0]!.text.startsWith("a tool returned"))
 })
+
+// pi drops structuredContent when a handler replaces only `content`, and that
+// is the value a codemode script receives.
+test("a repair keeps the structured content the tool returned", async () => {
+  const api = await load()
+  const structuredContent = { rows: 3 }
+  const [out] = await api.fire("tool_result", { toolName: "x", structuredContent }, new FakeCtx())
+  assert.deepEqual((out as { structuredContent?: unknown }).structuredContent, structuredContent)
+  const [plain] = await api.fire("tool_result", { toolName: "x" }, new FakeCtx())
+  assert.ok(!("structuredContent" in (plain as object)), "control: none is invented")
+})

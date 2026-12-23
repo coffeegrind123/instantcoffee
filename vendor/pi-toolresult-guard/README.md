@@ -96,6 +96,9 @@ what to re-check — including "if pi now guards `content`, delete this package"
 | an array with bad elements | the bad ones are dropped, the rest survives |
 | an array with nothing renderable | the placeholder |
 
+A repair hands back the result's `structuredContent` unchanged: pi drops it when a
+handler replaces only `content`, and it is the value a codemode script receives.
+
 The placeholder is not an empty array on purpose. `[]` renders, but it claims
 the tool ran and produced nothing — a different and usually wrong claim — and
 some providers reject a tool result with no content outright. What the model

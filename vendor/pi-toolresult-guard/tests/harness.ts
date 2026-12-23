@@ -7,9 +7,8 @@
 // is to keep a session alive — a suite that skips itself on a box without pi is
 // no use against a bug whose symptom is the session exiting.
 //
-// pi is resolved from the `pi` binary on PATH rather than an absolute path, for
-// the reason vendor/rtk-pi's version-probe suite spells out: an absolute path
-// is true of one box and of nowhere else, and it took CI down for nine days.
+// pi is resolved from the `pi` binary on PATH rather than an absolute path,
+// which is true of one box and of nowhere else.
 
 import { existsSync, realpathSync } from "node:fs"
 import { registerHooks } from "node:module"
