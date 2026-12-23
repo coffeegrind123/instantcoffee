@@ -1,0 +1,3 @@
+incoai prose: prompt 40 prefill 105 decode 79.9 tok/s over 2199 draft 1353/5922 reasoning 2808 content 6478
+incoai prose: prompt 33 prefill 86 decode 79.0 tok/s over 1897 draft 1172/5075 reasoning 2392 content 5407
+incoai deep: prompt 88976 prefill 2131 decode 84.6 tok/s over 1500 draft 1161/2359 reasoning 1601 content 4882

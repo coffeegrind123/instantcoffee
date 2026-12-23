@@ -1,0 +1,3 @@
+rh-q4km prose: prompt 40 prefill 113 decode 84.0 tok/s over 1827 draft 1182/4508 reasoning 2553 content 5324
+rh-q4km prose: prompt 33 prefill 84 decode 81.2 tok/s over 1879 draft 1193/4802 reasoning 2256 content 5503
+rh-q4km deep: prompt 88976 prefill 2113 decode 84.5 tok/s over 1500 draft 1168/2314 reasoning 3866 content 1018

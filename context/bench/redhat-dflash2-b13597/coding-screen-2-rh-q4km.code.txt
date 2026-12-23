@@ -1,0 +1,10 @@
+t00 s0 prompt   2932 cache      0 pp  1250.7 tg  155.2 n   559 draft 459/700 stop
+t00 s1 prompt   2865 cache     63 pp  1452.7 tg  148.8 n  1024 draft 817/1437 length
+t01 s0 prompt   2858 cache   3491 pp  1890.7 tg  102.3 n   780 draft 620/1120 stop
+t01 s1 prompt   2851 cache   3951 pp  1667.4 tg  145.3 n   878 draft 710/1176 stop
+t02 s0 prompt   2852 cache   7129 pp  1757.0 tg  190.3 n   397 draft 340/399 stop
+t02 s1 prompt   2853 cache   7680 pp  1764.0 tg  176.8 n   558 draft 470/616 stop
+t03 s0 prompt   2847 cache  10378 pp  1607.7 tg  171.9 n   461 draft 390/497 stop
+t03 s1 prompt   2866 cache  11091 pp  1543.6 tg  172.5 n   371 draft 314/399 stop
+
+rh-q4km-code: decode first half 137.9 tok/s, second half 177.9 tok/s (+29.0%), 8 turns, deepest prompt 2932 tokens

@@ -1,0 +1,10 @@
+t00 s0 prompt   3213 cache      0 pp   932.2 tg  153.1 n   656 draft 526/910 stop
+t00 s1 prompt   2865 cache    344 pp  1647.3 tg  167.6 n   517 draft 422/665 stop
+t01 s0 prompt   2858 cache   3869 pp  1944.5 tg  114.6 n  1006 draft 750/1792 stop
+t01 s1 prompt   2849 cache   3726 pp  1379.4 tg  150.4 n   633 draft 524/763 stop
+t02 s0 prompt   2852 cache   7733 pp  1406.8 tg  153.2 n   620 draft 521/693 stop
+t02 s1 prompt   2853 cache   7208 pp  1393.4 tg  151.3 n   561 draft 469/644 stop
+t03 s0 prompt   2847 cache  11205 pp  1354.8 tg  141.8 n   668 draft 552/812 stop
+t03 s1 prompt   2866 cache  10622 pp  1376.4 tg  183.8 n   378 draft 321/399 stop
+
+incoai-zh: decode first half 146.4 tok/s, second half 157.5 tok/s (+7.6%), 8 turns, deepest prompt 3213 tokens

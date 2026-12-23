@@ -14,6 +14,27 @@ used, against 99.9% of all tokens in English and code. **Q4_0 is out for every m
 `THINK_LANG=zh`**, which is all the coding ones. It stays a candidate for `prose` only.
 The Q4_K_M has the full vocabulary and goes on to step 3, so that runs A B B A.
 
+Step 3 (`coding-screen-*`), run A B B A. **The Q4_K_M fails the gate: it is out for the
+coding modes too.**
+
+| `coding` | incoai, runs 1 and 4 | RedHat Q4_K_M, runs 2 and 3 |
+| --- | --- | --- |
+| code, tok/s | 169.9, 150.5 | 146.9, 137.5 |
+| code, accepted | 0.70 | 0.65 |
+| Chinese prompt, tok/s | 144.5, 140.0 | 138.6, 132.5 |
+| Chinese prompt, accepted | 0.61 | 0.57 |
+| code after 89K tokens, tok/s | 91.4, 84.6 | 77.3, 84.5 |
+| prose, two answers, tok/s | 78.6 83.1, 79.9 79.0 | 83.1 84.5, 84.0 81.2 |
+| VRAM idle, highest MiB | 22,657-22,748, 22,990 | 22,810-22,894, 23,040 |
+
+Speed moved about 11% between the two incoai runs, partly because a repo audit was running on the box
+for some of them. Acceptance does not depend on load, repeats exactly, and is lower for
+RedHat on both. Only 12-13% of the reasoning characters were Chinese under
+`think-zh.md`, so the Chinese arm is mostly English and code: a weak test of Chinese.
+
+Prose looked ~4% faster, so step 4 runs anyway, on `prose` with all three files. It picks
+its own drafter, and the Q4_0 is still open there.
+
 ## State
 
 - `coding`, `uc-coding`, `prose` and `coding-192k` draft with incoai's Q4_K_M at
