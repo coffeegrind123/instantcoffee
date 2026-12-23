@@ -93,24 +93,29 @@ jobs:
             echo "  $f: OK"
           done
 
-      # The extension SUITES, which nothing ran until 2026-08-24: the syntax
-      # check above proves they parse, and seven compaction-guard test files
-      # (75 assertions) plus the browser guard's own had never been executed by
-      # CI at all. The browser guard's is the one that matters most — it pins
-      # that a browser tool FAILURE is recognised from its text rather than from
-      # `isError`, which pi sets only when a tool throws, and which the browser
-      # MCP server therefore never sets.
+      # Before every suite below: several load pi's own modules and skip without
+      # it. Latest on purpose, because PI_AUTO_UPDATE installs latest too.
+      - name: Install pi
+        run: |
+          npm install -g --ignore-scripts @earendil-works/pi-coding-agent
+          pi --version
+
+      # The syntax check above only parses. This checks every extension against
+      # the types of the pi just installed, so an API pi changed fails here and
+      # not in a session.
+      - name: Typecheck the extensions against pi
+        run: ./scripts/typecheck-extensions.sh
+
+      # A skip here means pi was not found, which once hid a failing test.
       - name: Extension unit tests
         run: |
+          set -o pipefail
           node --experimental-strip-types --no-warnings --test \
             .pi/extensions/tests/*.test.ts \
             .pi/extensions/compaction-guard/tests/*.test.ts \
             .pi/extensions/observe/tests/*.test.ts \
-            vendor/ovis-patches/tests/*.test.ts
-
-      # The suites below load pi's own modules, so it is installed first.
-      - name: Install pi
-        run: npm install -g @earendil-works/pi-coding-agent
+            vendor/ovis-patches/tests/*.test.ts | tee /tmp/ext.txt
+          grep -q '^# skipped 0' /tmp/ext.txt || { echo 'a test skipped'; exit 1; }
 
       # /persona is a port carried in this repo (vendor/pi-persona/FORK.md), so
       # its regressions are ours. Two failure modes make it worth a CI step of
@@ -125,7 +130,7 @@ jobs:
       #     inventing a URL rather than fetching one, and it fails as a
       #     plausible-looking answer rather than as an error.
       #
-      # Runs after `Install pi`: the extension suite redirects pi's bare
+      # The extension suite redirects pi's bare
       # specifier onto the installed package so the factory runs against the same
       # import a session would. Without pi those tests skip and the source
       # assertions still run, so this step is green either way — but the point of
@@ -371,7 +376,7 @@ jobs:
                      BROWSER_MCP_ENABLED ZENDRIVER_MCP_BIN BROWSER_MCP_HOST
                      BROWSER_MCP_PORT BROWSER_MCP_DISPLAY BROWSER_MCP_AUTOSTART
                      BROWSER_MCP_TIMEOUT
-                     BROWSER_MCP_NATIVE BROWSER_MCP_AUTOUP PI_TELEMETRY PI_OFFLINE
+                     BROWSER_MCP_NATIVE BROWSER_MCP_AUTOUP PI_OFFLINE
                      GHIDRA_MCP_ENABLED GHIDRA_MCP_BIN GHIDRA_INSTALL_DIR GHIDRA_JAVA_HOME
                      TEAM_SOLVE_ENABLED
                      TEAM_SOLVE_DEFAULT_PROFILE TEAM_SOLVE_MAX_ROUNDS
