@@ -2,16 +2,17 @@
 """Stop forge answering an agent turn with a silent, well-formed nothing.
 
 THE BUG (forge-guardrails 0.9.0, still present with patches 1-7 applied, and
-still present on 0.9.5 — re-verified 2026-08-30; STILL PRESENT ON 0.11.1,
-re-verified 2026-12-19). At 0.11.1 the loop is ``core/inference.py:81-181``:
+still present on 0.9.5 — re-verified 2026-08-30; STILL PRESENT ON 0.11.4,
+re-verified 2026-12-23; ``core/inference.py`` is byte-identical to 0.11.1's, only
+the handler's second exit was re-anchored). At 0.11.4 the loop is ``core/inference.py:81-181``:
 ``limit = error_tracker.max_retries + 1`` (line 81), the budget split at lines
 123-131, the silent ``if attempt + 1 == limit: return None`` at lines 146-149,
-and the handler's empty exits at ``proxy/handler.py:491-493`` and ``:533-534``.
+and the handler's empty exits at ``proxy/handler.py:488-490`` and ``:512-513``.
 0.11.1's own fix (#175, replay rejected arguments as ``{}``) is about the RETRY
 that follows; with ``FORGE_MAX_RETRIES=0`` there is no retry, so it does not
 reach this. test_forge_patches.py drives the real run_inference and the
 "malformed tool call with no attempt left raises" check fails on an unpatched
-0.11.1 image. The shape, as it was at 0.9.x:
+0.11.4 image. The shape, as it was at 0.9.x:
 
 ``run_inference`` has TWO budgets and one loop, and the loop is bounded by only
 one of them::
@@ -174,22 +175,23 @@ HANDLER_NONE_NEW = '''    # run_inference returns None when max_attempts exhaust
         return _emit_text("", model_name, protocol, is_stream)
 '''
 
-HANDLER_EMPTY_OLD = '''    # Shouldn't happen, but handle empty tool_calls gracefully
-    return _emit_text("", model_name, protocol, is_stream, usage=usage)
+HANDLER_EMPTY_OLD = '''    else:
+        return _emit_text("", model_name, protocol, is_stream, usage=usage)
 '''
 
-HANDLER_EMPTY_NEW = '''    # Shouldn't happen, but handle empty tool_calls gracefully — out loud. A
-    # validated EMPTY tool-call list passes every check in ResponseValidator
-    # (nothing unknown, no bad args) and arrives here as a success, so the client
-    # gets an empty assistant message reported as a natural stop. Same shape as
-    # the None exit above, same reason for the log. See patches/forge_empty_turn.py.
-    logger.error(
-        "EMPTY RESPONSE: validation passed with zero tool calls and no text "
-        "(attempts=%s, usage=%s); returning an empty 200.",
-        getattr(result, "attempts", "?"),
-        usage,
-    )
-    return _emit_text("", model_name, protocol, is_stream, usage=usage)
+HANDLER_EMPTY_NEW = '''    else:
+        # Out loud: a validated EMPTY tool-call list passes every check in
+        # ResponseValidator (nothing unknown, no bad args) and arrives here as a
+        # success, so the client gets an empty assistant message reported as a
+        # natural stop. Same shape as the None exit above, same reason for the
+        # log. See patches/forge_empty_turn.py.
+        logger.error(
+            "EMPTY RESPONSE: validation passed with zero tool calls and no text "
+            "(attempts=%s, usage=%s); returning an empty 200.",
+            getattr(result, "attempts", "?"),
+            usage,
+        )
+        return _emit_text("", model_name, protocol, is_stream, usage=usage)
 '''
 
 

@@ -3,7 +3,7 @@
 
 THE BUG (forge-guardrails 0.9.0, still present with patches 1-6 applied, and
 still present on 0.9.5 — re-verified 2026-08-30; STILL PRESENT ON 0.11.1,
-re-verified 2026-12-19 — see "AT 0.11.1" below):
+and on 0.11.4, re-verified 2026-12-23 — see "AT 0.11.4" below):
 
 ``handler.py`` has two places that hand a text response back to the client. One
 of them was fixed by ``forge_reasoning_passthrough.py``::
@@ -73,16 +73,11 @@ and the operator sees an answer that stops mid-word. This is
 identical to a finished one"* — on the one path that patch did not cover, and
 it is the path that carries the agent loop.
 
-AT 0.11.1 (re-read 2026-12-19; PORTED). The branch is unchanged in shape:
-
-    proxy/handler.py:474-489  except ToolCallError: _emit_text(raw, ..., usage=usage)
-    core/inference.py:31-36   _ToolCallExhausted carries message, raw_response, usage
-    core/inference.py:141-145 the one raise site passes exactly those three
-
-The reasoning now survives as far as the reply's ``ReasoningPart``s, and the raise
-site has the reply in hand, so it is dropped AT the exception: two lines of
-carrier, the same as before. test_forge_patches.py's carrier and branch-wiring
-checks fail on an unpatched 0.11.1 image.
+AT 0.11.4 (re-read 2026-12-23; RE-ANCHORED). 0.11.2 returns reasoning on every
+SUCCESSFUL reply, and its migration guide says exactly that. This branch is not
+one: ``proxy/handler.py:471-486`` still calls ``_emit_text(raw, ..., usage=usage)``
+and ``core/inference.py:31-36`` still carries message, raw_response and usage
+only. So upstream's rework does not reach the majority path of an agent loop.
 
 THE FIX: carry the two fields across the exception, the way ``usage`` already
 is. ``_ToolCallExhausted`` exists to carry the final attempt's facts out of the
@@ -93,16 +88,20 @@ The handler reads them with ``getattr``, matching the ``usage`` line directly
 above it: the ``except`` clause catches the PUBLIC ``ToolCallError``, which any
 other caller may raise without the internal subclass's fields.
 
+``_emit_text`` then builds a reply and hands it to upstream's ``_emit_reply``, so
+the agent turn, the plain chat and the tool-call turn share one renderer on both
+wires, streaming or not, and one replay policy (``none`` hides the reasoning here
+too). This replaced patch 9, which taught ``text_to_sse_events`` the same two
+fields; ``_emit_text`` was that function's only caller.
+
 Note what this does NOT do, and it is the same distinction patch three drew:
 reasoning goes to ``reasoning_content``, never into ``content``. pi maps that
 onto a thinking block, and ``vendor/prinny-channel`` forwards ``text`` blocks
 only — so the model's deliberation becomes visible to the harness without being
 relayed to whoever is on the other end of a Matrix room.
 
-DEPENDS ON PATCH THREE. ``RichMessage.finish_reason`` and ``_emit_text``'s
-``reasoning``/``finish_reason`` parameters are what ``forge_reasoning_passthrough.py``
-adds; on a pristine forge they do not exist. This verifies that before touching
-anything, so the ordering in Dockerfile.forge cannot silently drift.
+DEPENDS ON PATCH THREE, which adds ``RichMessage.finish_reason``. Verified before
+touching anything, so the ordering in Dockerfile.forge cannot silently drift.
 
 Applied at image build time rather than vendored, so the upstream package stays a
 pinned dependency. It verifies the exact source text before rewriting and exits
@@ -258,7 +257,53 @@ HANDLER_NEW = '''    except ToolCallError as exc:
             is_stream,
             usage=usage,
             reasoning=reasoning, finish_reason=finish_reason,
+            reasoning_replay=reasoning_replay,
         )
+'''
+
+HANDLER_IMPORT_OLD = (
+    "from forge.core.messages import ConversationState, ReasoningPart, RichMessage, "
+    "ToolCallPart, TextPart\n"
+)
+HANDLER_IMPORT_NEW = (
+    "from forge.core.messages import (\n"
+    "    ConversationState, MessageRole, ReasoningPart, RichMessage, ToolCallPart, TextPart,\n"
+    ")\n"
+)
+
+# --- 4. and _emit_text has to render them -------------------------------------
+
+EMIT_OLD = '''    usage: Any | None = None,
+) -> dict[str, Any] | list[dict[str, Any]]:
+    """Protocol-aware text response emitter."""
+    if protocol == "anthropic":
+        if is_stream:
+            return text_to_anthropic_sse(text, model=model, usage=usage)
+        return text_response_to_anthropic(text, model=model, usage=usage)
+    if is_stream:
+        return text_to_sse_events(text, model=model, usage=usage)
+    return text_response_to_openai(text, model=model, usage=usage)
+'''
+
+EMIT_NEW = '''    usage: Any | None = None,
+    reasoning: str | None = None,
+    finish_reason: str | None = None,
+    reasoning_replay: ReasoningReplay = "full",
+) -> dict[str, Any] | list[dict[str, Any]]:
+    """Protocol-aware text response emitter.
+
+    Renders through _emit_reply, so a text turn and a tool-call turn cannot
+    disagree about where reasoning and finish_reason go.
+    patches/forge_toolcall_passthrough.py.
+    """
+    parts: list[Any] = [TextPart(text)]
+    if reasoning:
+        # field_name marks it as unsigned: never an Anthropic `thinking` block.
+        parts.insert(0, ReasoningPart(reasoning, field_name="reasoning_content"))
+    return _emit_reply(
+        RichMessage(MessageRole.ASSISTANT, parts, finish_reason=finish_reason),
+        model, protocol, is_stream, usage, reasoning_replay,
+    )
 '''
 
 
@@ -289,24 +334,19 @@ def _apply(path: Path, rel: str, edits: list[tuple[str, str, int]], marker: str)
 def _require_patch_three(root: Path) -> None:
     """The fields this carries have to exist before it can carry them.
 
-    ``RichMessage.finish_reason`` and ``_emit_text``'s ``reasoning`` /
-    ``finish_reason`` parameters are added by ``forge_reasoning_passthrough.py``.
+    ``RichMessage.finish_reason`` is added by ``forge_reasoning_passthrough.py``.
     Applied out of order, every edit below would succeed and the result would
     raise at the first exhausted turn — in production, on the majority path.
     Checked instead.
     """
-    for rel, needle in (
-        (MESSAGES_REL, "finish_reason: str | None = None"),
-        (HANDLER_REL, "def _forge_reply_reasoning("),
-    ):
-        path = root / rel
-        if not path.is_file():
-            fail(f"{path} not found — is this a forge install?")
-        if needle not in path.read_text():
-            fail(
-                f"{rel} has no `{needle}` — apply forge_reasoning_passthrough.py "
-                "before this patch (see the COPY/RUN order in Dockerfile.forge)."
-            )
+    path = root / MESSAGES_REL
+    if not path.is_file():
+        fail(f"{path} not found — is this a forge install?")
+    if "def text_finish_reason(" not in path.read_text():
+        fail(
+            f"{MESSAGES_REL} has no finish_reason — apply forge_reasoning_passthrough.py "
+            "before this patch (see the COPY/RUN order in Dockerfile.forge)."
+        )
 
 
 def main(argv: list[str]) -> int:
@@ -340,7 +380,11 @@ def main(argv: list[str]) -> int:
     _apply(
         root / HANDLER_REL,
         HANDLER_REL,
-        [(HANDLER_OLD, HANDLER_NEW, 1)],
+        [
+            (HANDLER_IMPORT_OLD, HANDLER_IMPORT_NEW, 1),
+            (HANDLER_OLD, HANDLER_NEW, 1),
+            (EMIT_OLD, EMIT_NEW, 1),
+        ],
         marker="This is the branch an AGENT turn takes",
     )
     return 0

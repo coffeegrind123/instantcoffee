@@ -40,6 +40,12 @@ RUN pip install --no-cache-dir \
 # are dropped (1 and 14), eleven are ported, and patch 15 is new. The patch
 # docstrings carry the 0.11.1 file:line for each defect that is still live.
 #
+# PORTED TO forge 0.11.4 (2026-12-23). 0.11.2 keeps reasoning out of visible text
+# and returns it in its own field on every SUCCESSFUL reply, under the `full`
+# policy this stack runs. That drops patches 4 and 9 and shrinks 3, 6 and 7. It
+# does not cover a text reply to a request with tools, which forge handles as an
+# exception, nor finish_reason on any path. Same method, same document.
+#
 # PATCH 1 (merge_consecutive) — DROPPED at forge 0.11.1. _merge_consecutive()
 # used to concatenate message content with `+`, which raised TypeError the
 # moment a message carried a LIST of content blocks — any retyped request after
@@ -56,29 +62,18 @@ RUN pip install --no-cache-dir \
 # to f_sim_best 0.988. Measured as a matched pair against both ports, not
 # inferred. See patches/forge_cached_tokens.py.
 #
-# The third patch stops forge destroying a reasoning-only turn. TextResponse
-# carries content and nothing else, so when the model produces reasoning and no
-# text — which Qwen does — the client builds TextResponse(content="") and
-# everything generated is gone before the response is assembled. Matched pair
-# against both ports: llama-server returned finish_reason "length" with 490
-# chars of reasoning_content; forge returned "stop" with no reasoning key at
-# all, and pi recorded a clean, successful, EMPTY turn. Reasoning is emitted as
-# reasoning_content, never merged into content, so a harness sees it as thinking
-# and a chat channel that relays assistant text does not relay it.
+# The third patch reports why the backend stopped. forge drops finish_reason and
+# answers "stop" for every text turn, so one cut off at max_tokens looks finished
+# and pi records it as a clean, completed turn. It used to restore the reasoning
+# of a reasoning-only turn as well; forge does that itself since 0.11.2.
 # See patches/forge_reasoning_passthrough.py.
 #
-# The fourth patch stops forge destroying the model's own words on a TOOL-CALL
-# turn. A forge ToolCall carries `reasoning` and has NO content field, so the
-# assistant text that came with the call has nowhere to live, and
-# tool_calls_to_openai fills `content` with the reasoning instead. Matched pair,
-# identical request: llama returned content "I'm going to look up the current
-# weather in Paris for you." plus separate reasoning; forge returned the
-# REASONING as content, no reasoning_content key, and the sentence gone. With
-# FORGE_REASONING_REPLAY=full that reasoning is a text block — which is exactly
-# what the third patch's docstring says must not happen, on the path it does not
-# cover. The replay policy itself is untouched: it is really implemented inbound
-# by filter_openai_reasoning_messages. See patches/forge_toolcall_content.py and
-# context/design/forge-on-the-tool-call-path.md.
+# PATCH 4 (toolcall_content) — DROPPED at forge 0.11.4. With
+# FORGE_REASONING_REPLAY=full, forge put the model's reasoning into `content` on
+# every tool-call turn, the field a client renders as the answer and a chat
+# channel forwards. 0.11.2 sends it as reasoning_content instead. The
+# toolcall_content checks in test_forge_patches.py pass on an unpatched 0.11.4
+# image and stay. Background: context/design/forge-on-the-tool-call-path.md.
 #
 # The fifth patch stops _merge_consecutive folding every user turn into the
 # FIRST user message. That merge is upstream's workaround for llama-server's
@@ -90,19 +85,17 @@ RUN pip install --no-cache-dir \
 # forge it is flat at 352 -> 352. Adjacent same-role merges (the retry nudge)
 # still happen; the cross-tool case is opt-in via FORGE_MERGE_ACROSS_TOOLS=1.
 # See patches/forge_merge_across_tools.py.
-# The sixth patch closes patch three's hole on the ANTHROPIC wire, where it was
-# not merely absent but inverted. tool_calls_to_anthropic emitted the model's
-# reasoning as a `text` block — the one block type vendor/prinny-channel
-# forwards to a Matrix room — and text_response_to_anthropic had neither a
-# `reasoning` nor a `finish_reason` parameter at all, so a reasoning-only turn
-# lost everything and every response claimed "end_turn" whether it finished or
-# was cut at max_tokens. Reasoning now lands on a top-level reasoning_content
-# key, mirroring the OpenAI wire; NOT as an Anthropic `thinking` block, because
-# that carries a `signature` the API issues and verifies and this proxy cannot
-# mint one — a fabricated signature is a forged attestation in a durable
-# transcript. Applied LAST: it edits the _emit_text that
-# forge_reasoning_passthrough.py rewrites, so it must see the patched text.
-# See patches/forge_anthropic_reasoning.py.
+#
+# The sixth patch keeps the reasoning and a truthful stop_reason on the ANTHROPIC
+# wire. Since 0.11.2 forge no longer labels reasoning as `text` there, but it
+# drops reasoning that has no signature, which is all of llama-server's, and it
+# still answers "end_turn" for a turn cut at max_tokens. The reasoning goes on a
+# top-level reasoning_content key, mirroring the OpenAI wire; NOT in a `thinking`
+# block, because that carries a `signature` the API issues and verifies and this
+# proxy cannot mint one — a fabricated signature is a forged attestation in a
+# durable transcript. Applied AFTER forge_reasoning_passthrough.py, whose
+# finish_reason it maps. See patches/forge_anthropic_reasoning.py.
+#
 # The seventh patch closes patch three's hole on the path an AGENT turn takes.
 # handler.py hands a text response back in two places; patch three fixed the
 # first and did not touch the second, four lines below it — the `except
@@ -119,7 +112,7 @@ RUN pip install --no-cache-dir \
 # to the end of the CONTENT, reported as finish_reason "stop", with the tool call
 # that llama had actually emitted gone. pi records that as a clean completed turn,
 # so nothing retries and the loop stops. Applied AFTER forge_reasoning_passthrough.py,
-# whose TextResponse fields it carries; it verifies that ordering and refuses to
+# whose finish_reason it carries; it verifies that ordering and refuses to
 # run otherwise. See patches/forge_toolcall_passthrough.py.
 #
 # Patch 8 closes the one exit from run_inference that said NOTHING on the way
@@ -138,15 +131,11 @@ RUN pip install --no-cache-dir \
 # real finish_reason; it verifies that ordering and refuses to run otherwise.
 # See patches/forge_empty_turn.py.
 #
-# Patch 9 finishes what patches 3 and 7 started, on the one path that matters
-# most here. `_emit_text` routes four ways and its own docstring ended "The
-# OpenAI SSE path is still the one place neither is carried" — neither the
-# reasoning nor the backend's finish_reason — and OpenAI STREAMING is what pi
-# uses for every turn. Measured against the live pair: llama-server reports
-# finish_reason "length" for a request cut off at max_tokens, streaming and not;
-# forge reported "stop". A turn that ran out of budget mid-sentence was therefore
-# indistinguishable from one the model chose to end, which is exactly how the
-# wedged turns above hid. See patches/forge_text_sse_passthrough.py.
+# PATCH 9 (text_sse_passthrough) — DROPPED at forge 0.11.4, not because upstream
+# fixed text_to_sse_events (it still ends every stream on "stop") but because
+# nothing here calls it any more: patch 7 renders text turns through the same
+# reply builder forge uses for tool-call turns, streaming or not. Its checks stay
+# and fail without patch 7. OpenAI streaming is what pi uses on every turn.
 #
 # PATCH 10 (stream_timeout) — DROPPED at forge 0.10.0 (2026-10-31). It gave
 # OpenAICompatClient.send_stream() a ReadTimeout->BackendError(408) handler that
@@ -219,14 +208,13 @@ RUN pip install --no-cache-dir \
 # See patches/forge_image_ingress.py.
 #
 # ORDER MATTERS and is enforced by the patches themselves: reasoning_passthrough
-# before anthropic_reasoning, toolcall_passthrough and text_sse_passthrough;
+# before anthropic_reasoning and toolcall_passthrough;
 # toolcall_passthrough before empty_turn; sse_error_shape before
 # backend_error_detail. Each refuses to run out of order.
 COPY patches/forge_cached_tokens.py \
-     patches/forge_reasoning_passthrough.py patches/forge_toolcall_content.py \
+     patches/forge_reasoning_passthrough.py \
      patches/forge_merge_across_tools.py patches/forge_anthropic_reasoning.py \
      patches/forge_toolcall_passthrough.py patches/forge_empty_turn.py \
-     patches/forge_text_sse_passthrough.py \
      patches/forge_llamafile_timeout.py patches/forge_sse_error_shape.py \
      patches/forge_backend_error_detail.py patches/forge_atem_rescue.py \
      patches/forge_image_ingress.py \
@@ -234,12 +222,10 @@ COPY patches/forge_cached_tokens.py \
 RUN SITE="$(python -c 'import site; print(site.getsitepackages()[0])')" \
     && python /tmp/patches/forge_cached_tokens.py "$SITE" \
     && python /tmp/patches/forge_reasoning_passthrough.py "$SITE" \
-    && python /tmp/patches/forge_toolcall_content.py "$SITE" \
     && python /tmp/patches/forge_merge_across_tools.py "$SITE" \
     && python /tmp/patches/forge_anthropic_reasoning.py "$SITE" \
     && python /tmp/patches/forge_toolcall_passthrough.py "$SITE" \
     && python /tmp/patches/forge_empty_turn.py "$SITE" \
-    && python /tmp/patches/forge_text_sse_passthrough.py "$SITE" \
     && python /tmp/patches/forge_llamafile_timeout.py "$SITE" \
     && python /tmp/patches/forge_sse_error_shape.py "$SITE" \
     && python /tmp/patches/forge_backend_error_detail.py "$SITE" \

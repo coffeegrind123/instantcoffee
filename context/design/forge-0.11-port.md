@@ -1,4 +1,70 @@
-# forge 0.10.0 -> 0.11.1: the build-time patches, re-judged
+# forge 0.10.0 -> 0.11.1 -> 0.11.4: the build-time patches, re-judged
+
+Two passes. The 0.11.4 one is first; everything from "The 0.11.1 pass" on is the
+2026-12-19 record as written, and its file:line references are to 0.11.1.
+
+## The 0.11.4 pass
+
+2026-12-23. Five files on the proxy's path changed between the versions
+(`clients/llamafile.py`, `core/codecs.py`, `proxy/convert*.py`,
+`proxy/handler.py`; `context/strategies.py` is compaction, which the proxy never
+does). 0.11.2 keeps reasoning out of visible text and returns it as
+`reasoning_content` or a `thinking` block under `keep-last` and `full`. `.env`
+runs `FORGE_REASONING_REPLAY=full`, so that applies here. Its own notes say
+"successful replies", and two things fall outside that:
+
+- A text reply to a request with tools. forge raises on it and, with
+  `FORGE_MAX_RETRIES=0`, answers from the `except ToolCallError` branch, which
+  still sends the bare text. That is most turns of an agent loop.
+- `finish_reason`. Still read nowhere, on any path.
+
+Method as before: read the code, then run `test_forge_patches.py` against
+pristine 0.11.4. This time in a venv (Python 3.13, the wheel from PyPI, the
+scripts applied in Dockerfile order), not in the image.
+
+| # | patch | verdict | evidence at 0.11.4 |
+|---|---|---|---|
+| 2 | cached_tokens | keep, unchanged | `clients/llamafile.py` `_record_usage` still builds three counters |
+| 3 | reasoning_passthrough | **SHRINK** to `finish_reason` | reasoning of a plain chat survives (`proxy/handler.py:448-452`, `proxy/convert.py:134-139`); `"stop"` still hardcoded at `convert.py:42` |
+| 4 | toolcall_content | **DROP** | `proxy/convert.py:134-139`: `reasoning_content` under both policies, `content` is the text. 11/11 checks pass unpatched |
+| 5 | merge_across_tools | keep, unchanged | function untouched |
+| 6 | anthropic_reasoning | **SHRINK** to one function | reasoning is never a `text` block now, but `core/codecs.py:306-310` returns no block for reasoning without a signature, so llama's is dropped; `end_turn` still hardcoded |
+| 7 | toolcall_passthrough | **RE-ANCHOR**, takes over 9 | `core/inference.py` identical; `proxy/handler.py:471-486` still text only |
+| 8 | empty_turn | **RE-ANCHOR** | only the handler's second empty exit moved |
+| 9 | text_sse_passthrough | **DROP** | its one caller, `_emit_text`, now renders through `_emit_reply` (patch 7) |
+| 11, 12, 13, 15, 16 | the rest | keep, unchanged | their code did not change; each one's checks fail without it |
+
+Eleven scripts remain. Leaving any one of them out fails the suite.
+
+`_emit_text` used to need the two fields in four separate builders (patches 3, 6
+and 9). 0.11.2's `_emit_reply` is already one renderer for both wires, so patch 7
+builds a reply and hands it over.
+
+What a client sees, from a 240-cell comparison of patched 0.11.1 and patched
+0.11.4 (wire, tools, streaming, policy, ten reply shapes), and from pi 1.11's own
+stream parser against both over loopback:
+
+- `full`, request with tools: the same text, reasoning, calls, finish_reason and
+  usage. Reasoning and text now share one SSE delta instead of two. pi reads
+  reasoning before content within a delta, so its blocks are unchanged.
+- `full`, request without tools, model calls one anyway: forge strips the call.
+  finish_reason is now `stop`; it was `tool_calls`, with no calls to act on.
+- `none`: reasoning is hidden from the client on every branch. Our patches used
+  to show it on text turns regardless. Upstream's documented policy; not ours.
+
+Test file: no check was deleted. Two groups called builder signatures that patches 3
+and 6 no longer add (`text_response_to_openai(reasoning=...)` and the Anthropic
+pair); they make the same assertions through `reply_to_openai` /
+`reply_to_anthropic*`, which is what the proxy calls. New checks: replay policy
+on both text branches, stripped calls, the streamed no-tools path, plain chat on
+`/v1/messages`, signed native thinking.
+
+Pristine 0.11.4: `104/171 passed, 67 FAILED`. Patched: `238/238 passed`. A failed
+group stops at its first exception, so the totals differ.
+
+Not done: an image build, and a run against a real llama-server.
+
+## The 0.11.1 pass
 
 2026-12-19. forge-guardrails 0.11.0 (2026-11-24) replaced forge's message model
 with "canonical conversation primitives": `RichMessage` with ordered parts

@@ -78,30 +78,25 @@ APPLY: same shape as every other patch here — run against a site-packages
 directory, refuses if the upstream block is not exactly what it expects, and is
 idempotent via a marker.
 
-AT 0.11.1 (re-read 2026-12-19; all three defects STILL PRESENT, PORTED):
+AT 0.11.4 (re-read 2026-12-23; SHRUNK). Defect 1 is FIXED upstream since 0.11.2:
+reasoning is never a ``text`` block. But ``anthropic_thinking_block``
+(``core/codecs.py:306-310``) returns None for reasoning that came off an OpenAI
+wire, since there is no signature to give it, the same argument as above. Every
+reply from llama.cpp is such a reply, so on this stack ``/v1/messages`` drops the
+reasoning in silence under ``full`` too. Defects 2 and 3 moved: plain replies now
+go through ``reply_to_anthropic``, which still takes the builder's literal
+``"end_turn"``.
 
-    proxy/convert_anthropic.py:146-147  reply_to_anthropic, mode == "full":
-                                        blocks.append({"type": "text", "text": part.text})
-                                        for every ReasoningPart — defect 1, now
-                                        driven off the reply's parts
-    proxy/convert_anthropic.py:71-86    text_response_to_anthropic(text, model, usage)
-                                        — no reasoning, "stop_reason": "end_turn"
-    proxy/convert_anthropic.py:92-131   text_to_anthropic_sse(text, model, usage)
-                                        — same, streaming
-    proxy/convert_anthropic.py:169-183  reply_to_anthropic_sse builds message_start
-                                        from reply_to_anthropic's dict, so it
-                                        inherits whatever that one does
+THE FIX, at 0.11.4, all in ``reply_to_anthropic`` (``reply_to_anthropic_sse``
+copies that dict into message_start and message_delta):
 
-The test_forge_patches.py checks on all three fail on an unpatched 0.11.1 image.
+- the reasoning ``anthropic_thinking_block`` refuses goes on the top-level
+  ``reasoning_content`` key, under any policy but ``none``. Signed native
+  thinking stays upstream's block and is not repeated on the key.
+- ``stop_reason`` is the backend's finish_reason, mapped.
 
-0.11.0 does one thing differently that matters here: Anthropic-BOUND requests
-now replay native thinking with its signature (``core/codecs.py:334-344``) and
-drop OpenAI-origin reasoning rather than inventing an unsigned block. That is the
-backend direction and is untouched. This patch is the CLIENT direction, where
-forge still has no signature to give and still says "text".
-
-DEPENDS ON patches/forge_reasoning_passthrough.py: ``_emit_text`` must already
-take ``reasoning`` and ``finish_reason``. Checked, not assumed.
+DEPENDS ON patches/forge_reasoning_passthrough.py for ``RichMessage.finish_reason``.
+Checked, not assumed.
 """
 
 from __future__ import annotations
@@ -110,12 +105,12 @@ import sys
 from pathlib import Path
 
 CONVERT_REL = "forge/proxy/convert_anthropic.py"
-HANDLER_REL = "forge/proxy/handler.py"
+MESSAGES_REL = "forge/core/messages.py"
 
 
-# ── the stop-reason table and the reasoning carrier, above the first emitter ──
+# ── the stop-reason table and the reasoning carrier, above the emitter ──
 
-HELPER_ANCHOR = "def text_response_to_anthropic(\n"
+HELPER_ANCHOR = "def reply_to_anthropic(\n"
 
 HELPER = '''# OpenAI finish_reason -> Anthropic stop_reason. Written out rather than hidden
 # behind a bare .get() so that a value forge starts emitting and this table does
@@ -142,212 +137,38 @@ def _anthropic_stop_reason(finish_reason: str | None) -> str:
     return _ANTHROPIC_STOP_REASON.get(finish_reason, "end_turn")
 
 
-def _attach_reasoning(payload: dict[str, Any], reasoning: str | None) -> dict[str, Any]:
-    """Put reasoning on the response, NEVER into ``content``.
-
-    ``content`` is what downstream forwards. vendor/prinny-channel allowlists
-    ``text`` blocks, so anything placed there can reach a Matrix room; a
-    ``thinking`` block would avoid that today but needs a ``signature`` this
-    proxy cannot mint, and a fabricated one is a forged attestation in a durable
-    transcript. A top-level key is the shape that is safe without depending on
-    another repo's allowlist. Mirrors ``reasoning_content`` on the OpenAI wire.
-    """
-    if reasoning:
-        payload["reasoning_content"] = reasoning
-    return payload
-
-
 '''
 
-# ── defect 2: the non-streaming text builder ─────────────────────────────────
+# ── the one builder both shapes come from ────────────────────────────────────
 
-TEXT_OLD = '''def text_response_to_anthropic(
-    text: str,
-    model: str = "forge",
-    usage: Any | None = None,
-) -> dict[str, Any]:
-    """Convert a text response to an Anthropic Messages API response object."""
-    return {
-        "id": f"msg_{uuid.uuid4().hex[:24]}",
-        "type": "message",
-        "role": "assistant",
-        "model": model,
-        "content": [{"type": "text", "text": text}],
-        "stop_reason": "end_turn",
-        "stop_sequence": None,
-        "usage": _anthropic_usage(usage),
-    }
+REPLY_OLD = '''    response = text_response_to_anthropic("", model, usage)
+    blocks = []
 '''
 
-TEXT_NEW = '''def text_response_to_anthropic(
-    text: str,
-    model: str = "forge",
-    usage: Any | None = None,
-    reasoning: str | None = None,
-    finish_reason: str | None = None,
-) -> dict[str, Any]:
-    """Convert a text response to an Anthropic Messages API response object.
-
-    ``reasoning`` goes on a top-level ``reasoning_content`` key, never into
-    ``content``; ``finish_reason`` is the backend's, mapped onto stop_reason.
-    See patches/forge_anthropic_reasoning.py.
-    """
-    return _attach_reasoning({
-        "id": f"msg_{uuid.uuid4().hex[:24]}",
-        "type": "message",
-        "role": "assistant",
-        "model": model,
-        "content": [{"type": "text", "text": text}],
-        "stop_reason": _anthropic_stop_reason(finish_reason),
-        "stop_sequence": None,
-        "usage": _anthropic_usage(usage),
-    }, reasoning)
-'''
-
-# ── defect 3: the streaming text builder ─────────────────────────────────────
-
-SSE_TEXT_OLD = '''def text_to_anthropic_sse(
-    text: str,
-    model: str = "forge",
-    usage: Any | None = None,
-) -> list[dict[str, Any]]:
-    """Build the Anthropic SSE event sequence for a text response."""
-    au = _anthropic_usage(usage)
-    msg_id = f"msg_{uuid.uuid4().hex[:24]}"
-    return [
-        {
-            "type": "message_start",
-            "message": {
-                "id": msg_id,
-                "type": "message",
-                "role": "assistant",
-                "model": model,
-                "content": [],
-                "stop_reason": None,
-                "stop_sequence": None,
-                "usage": {"input_tokens": au["input_tokens"], "output_tokens": 1},
-            },
-        },
-'''
-
-SSE_TEXT_NEW = '''def text_to_anthropic_sse(
-    text: str,
-    model: str = "forge",
-    usage: Any | None = None,
-    reasoning: str | None = None,
-    finish_reason: str | None = None,
-) -> list[dict[str, Any]]:
-    """Build the Anthropic SSE event sequence for a text response.
-
-    Reasoning rides on ``message_start`` as ``reasoning_content`` — never in a
-    content block or a delta. See patches/forge_anthropic_reasoning.py.
-    """
-    au = _anthropic_usage(usage)
-    msg_id = f"msg_{uuid.uuid4().hex[:24]}"
-    return [
-        {
-            "type": "message_start",
-            "message": _attach_reasoning({
-                "id": msg_id,
-                "type": "message",
-                "role": "assistant",
-                "model": model,
-                "content": [],
-                "stop_reason": None,
-                "stop_sequence": None,
-                "usage": {"input_tokens": au["input_tokens"], "output_tokens": 1},
-            }, reasoning),
-        },
-'''
-
-SSE_TEXT_STOP_OLD = '''        {
-            "type": "message_delta",
-            "delta": {"stop_reason": "end_turn", "stop_sequence": None},
-            "usage": {"output_tokens": au["output_tokens"]},
-        },
-'''
-
-SSE_TEXT_STOP_NEW = '''        {
-            "type": "message_delta",
-            "delta": {
-                "stop_reason": _anthropic_stop_reason(finish_reason),
-                "stop_sequence": None,
-            },
-            "usage": {"output_tokens": au["output_tokens"]},
-        },
-'''
-
-# ── defect 1: reasoning as a `text` block on the tool-call reply ─────────────
-#
-# reply_to_anthropic_sse copies this dict into message_start, so fixing it here
-# fixes the streaming tool-call shape too: no text block, and the key rides on
-# message_start.
-
-REPLY_OLD = '''        if isinstance(part, TextPart) and part.text:
-            blocks.append({"type": "text", "text": part.text})
-        elif isinstance(part, ReasoningPart) and mode == "full" and part.text:
-            blocks.append({"type": "text", "text": part.text})
-        elif isinstance(part, ToolCallPart):
-'''
-
-REPLY_NEW = '''        if isinstance(part, TextPart) and part.text:
-            blocks.append({"type": "text", "text": part.text})
-        elif isinstance(part, ToolCallPart):
+REPLY_NEW = '''    response = text_response_to_anthropic("", model, usage)
+    # The builder says "end_turn" even for a turn cut off at max_tokens; a reply
+    # with calls overrides this below. patches/forge_anthropic_reasoning.py.
+    response["stop_reason"] = _anthropic_stop_reason(reply.text_finish_reason)
+    blocks = []
 '''
 
 REPLY_TAIL_OLD = '''    response["content"] = blocks
-    if reply.tool_calls:
-        response["stop_reason"] = "tool_use"
     return response
 '''
 
 REPLY_TAIL_NEW = '''    response["content"] = blocks
-    if reply.tool_calls:
-        response["stop_reason"] = "tool_use"
-    # Reasoning used to be a `text` block here under "full" — the one block type
-    # a chat channel forwards. It is a top-level key under any policy but
-    # "none". patches/forge_anthropic_reasoning.py.
-    if mode != "none":
-        _attach_reasoning(
-            response,
-            "\\n".join(
-                p.text for p in reply.parts if isinstance(p, ReasoningPart) and p.text
-            ) or None,
-        )
+    # Reasoning with no signature has no native block, so it would vanish here.
+    # A top-level key, NEVER `content`: that is what a chat channel forwards.
+    # patches/forge_anthropic_reasoning.py.
+    unsigned = "\\n".join(
+        p.text
+        for p in reply.parts
+        if isinstance(p, ReasoningPart) and p.text and anthropic_thinking_block(p) is None
+    )
+    if unsigned and mode != "none":
+        response["reasoning_content"] = unsigned
     return response
 '''
-
-
-HANDLER_OLD = '''    """Protocol-aware text response emitter.
-
-    ``reasoning`` and ``finish_reason`` are only carried on the non-streaming
-    OpenAI path by patches/forge_reasoning_passthrough.py; the other three
-    routes are patched separately.
-    """
-    if protocol == "anthropic":
-        if is_stream:
-            return text_to_anthropic_sse(text, model=model, usage=usage)
-        return text_response_to_anthropic(text, model=model, usage=usage)'''
-
-HANDLER_NEW = '''    """Protocol-aware text response emitter.
-
-    ``reasoning`` and ``finish_reason`` are carried on both protocols. On the
-    Anthropic wire reasoning lands on a top-level ``reasoning_content`` key
-    rather than in ``content``; patches/forge_anthropic_reasoning.py has the
-    argument for why not a ``thinking`` block.
-
-    The OpenAI SSE path is still the one place neither is carried.
-    """
-    if protocol == "anthropic":
-        if is_stream:
-            return text_to_anthropic_sse(
-                text, model=model, usage=usage,
-                reasoning=reasoning, finish_reason=finish_reason,
-            )
-        return text_response_to_anthropic(
-            text, model=model, usage=usage,
-            reasoning=reasoning, finish_reason=finish_reason,
-        )'''
 
 
 def fail(message: str) -> None:
@@ -381,10 +202,10 @@ def main(argv: list[str]) -> int:
     if not root.is_dir():
         fail(f"{root} is not a directory")
 
-    handler_src = (root / HANDLER_REL).read_text() if (root / HANDLER_REL).is_file() else ""
-    if "def _forge_reply_reasoning(" not in handler_src:
+    messages = root / MESSAGES_REL
+    if not messages.is_file() or "def text_finish_reason(" not in messages.read_text():
         fail(
-            "_emit_text does not carry reasoning/finish_reason yet — apply "
+            "RichMessage does not carry finish_reason yet — apply "
             "forge_reasoning_passthrough.py before this patch (see the COPY/RUN "
             "order in Dockerfile.forge)."
         )
@@ -394,14 +215,9 @@ def main(argv: list[str]) -> int:
     # it cannot be matched by anything this patch did not write.
     _apply(root / CONVERT_REL, CONVERT_REL,
            [(HELPER_ANCHOR, HELPER + HELPER_ANCHOR, 1),
-            (TEXT_OLD, TEXT_NEW, 1),
-            (SSE_TEXT_OLD, SSE_TEXT_NEW, 1),
-            (SSE_TEXT_STOP_OLD, SSE_TEXT_STOP_NEW, 1),
             (REPLY_OLD, REPLY_NEW, 1),
             (REPLY_TAIL_OLD, REPLY_TAIL_NEW, 1)],
            marker="def _anthropic_stop_reason(")
-    _apply(root / HANDLER_REL, HANDLER_REL, [(HANDLER_OLD, HANDLER_NEW, 1)],
-           marker="patches/forge_anthropic_reasoning.py has the")
     return 0
 
 

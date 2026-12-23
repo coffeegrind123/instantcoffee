@@ -1,5 +1,8 @@
 #!/usr/bin/env python3
-"""Stop forge destroying a reasoning-only turn on the way to the client.
+"""Report why the backend stopped, instead of a hardcoded "stop".
+
+Historically this also stopped forge destroying a reasoning-only turn; upstream
+took that half over in 0.11.2 (see "AT 0.11.4").
 
 THE BUG (forge-guardrails 0.9.0; STILL PRESENT ON 0.9.5, re-verified
 2026-08-30 by a clean build plus test_forge_patches.py inside the image):
@@ -34,24 +37,20 @@ forwarded as though it were the answer. Reconstructed from the session that
 prompted this: 126 tokens generated, at 43% of the context window, none of them
 delivered anywhere.
 
-AT 0.11.1 (re-read 2026-12-19; PORTED, not dropped). 0.11.0 replaced
-TextResponse with ``RichMessage`` and ordered parts, so the reasoning of a
-text-only turn now SURVIVES the client as a ``ReasoningPart``
-(``clients/replies.py:118-135``). It is destroyed one layer later instead:
+AT 0.11.4 (re-read 2026-12-23; SHRUNK). 0.11.0 kept the reasoning as a
+``ReasoningPart`` but filtered it out at the proxy's last step; 0.11.2 fixed that
+half. A plain chat now goes through ``_emit_reply`` (``proxy/handler.py:448-452``)
+and ``reply_to_openai`` sets ``reasoning_content`` under ``keep-last`` and
+``full`` (``proxy/convert.py:134-139``), so with this stack's
+``FORGE_REASONING_REPLAY=full`` the reasoning-only turn is upstream's to keep.
+Under ``none`` upstream hides reasoning from the client on purpose; this patch no
+longer overrides that.
 
-    proxy/handler.py:448   text = "\n".join(p.text for p in response.parts
-                                             if isinstance(p, TextPart))
-    proxy/handler.py:537   def _emit_text(text, model, protocol, is_stream, usage)
-    proxy/convert.py:42    "finish_reason": "stop",
-
-``_emit_text`` takes the TEXT parts only, so the reasoning is filtered out at the
-last step and a reasoning-only turn still reaches the client as ``content: ""``
-with no ``reasoning_content``. And ``finish_reason`` is not read anywhere any
-more: ``LlamafileClient.send`` (``clients/llamafile.py:633-636``) and the shared
-stream parser (``clients/replies.py:148-199``) both drop
-``choices[0]["finish_reason"]``, and ``RichMessage`` has no field for it.
-scripts/test_forge_patches.py drives both halves, and both fail on an unpatched
-0.11.1 image.
+What is left is ``finish_reason``, still read nowhere: ``LlamafileClient.send``
+(``clients/llamafile.py:632-635``) and the shared stream parser
+(``clients/replies.py:58-109``) both drop ``choices[0]["finish_reason"]``,
+``RichMessage`` has no field for it, and ``text_response_to_openai`` hardcodes
+``"stop"`` (``proxy/convert.py:42``).
 
 Note what this does NOT do: it does not put reasoning into ``content``. That
 distinction is the whole safety argument. pi maps ``reasoning_content`` onto a
@@ -62,10 +61,9 @@ whoever is on the other end of a chat channel. Setting
 ``--reasoning-format none`` on llama-server would have recovered the same tokens
 by putting them in ``content``, and would have leaked them to Matrix.
 
-``finish_reason`` is fixed here too. ``text_response_to_openai`` hardcodes
-``"stop"``, so every text response claims the model finished naturally whether it
-did or not — llama-server said ``length`` for the truncated control above and
-forge said ``stop``.
+``text_response_to_openai`` hardcodes ``"stop"``, so every text response claims
+the model finished naturally whether it did or not — llama-server said
+``length`` for the truncated control above and forge said ``stop``.
 
 That is not only a diagnostic loss. A truncated ANSWER looks identical to a
 finished one: the model writes past ``max_tokens``, gets cut mid-sentence, and pi
@@ -74,7 +72,7 @@ forwarded to a chat channel as though the model had said its piece. Nothing
 downstream can tell. With a truthful ``length`` the harness can continue
 generation instead of shipping a fragment.
 
-THE FIX, at 0.11.1:
+THE FIX, at 0.11.4:
 
 1. ``RichMessage`` gains ``finish_reason: str | None = None``. It is a field the
    renderers never read (``render_openai`` / ``render_anthropic`` read named
@@ -84,12 +82,15 @@ THE FIX, at 0.11.1:
 2. ``LlamafileClient.send`` and ``openai_stream`` (shared by the llama.cpp and
    OpenAI-compatible stream paths) record the backend's finish_reason on the
    reply they return.
-3. ``text_response_to_openai`` takes ``reasoning`` and ``finish_reason``;
-   ``_emit_text`` takes both and passes them on the non-streaming OpenAI path;
-   the no-tools passthrough supplies them from the reply's parts.
+3. ``reply_to_openai`` reports it for a reply without calls, and
+   ``reply_to_sse_events`` copies it from there. ``"tool_calls"`` is not
+   reported for a reply whose calls were stripped (respond(), or a call nobody
+   asked for): the client would wait on calls it was never given.
+4. The handler rebuilds the reply twice on its way out, which would lose the
+   field; both rebuilds pass it on.
 
-The other three ``_emit_text`` routes are patches 6 (Anthropic) and 9 (OpenAI
-SSE); the agent-turn passthrough is patch 7. All three verify this one ran.
+Patch 6 maps the same field onto the Anthropic wire and patch 7 carries it
+across the agent-turn exception. Both verify this one ran.
 
 Applied at image build time rather than vendored, so the upstream package stays a
 pinned dependency. It verifies the exact source text before rewriting and exits
@@ -123,6 +124,13 @@ MESSAGES_NEW = """    # Preserve an explicit whole-message empty field; never de
     # PURPOSE: render_openai copies extra_fields into the history it replays to
     # the backend, and no renderer reads this. patches/forge_reasoning_passthrough.py.
     finish_reason: str | None = None
+
+    @property
+    def text_finish_reason(self) -> str | None:
+        # For a client that is being given no tool calls.
+        if self.finish_reason in ("tool_calls", "function_call"):
+            return None
+        return self.finish_reason
 """
 
 # --- 2. the clients have to stop dropping it ----------------------------------
@@ -177,154 +185,49 @@ REPLIES_EDITS = [
     ),
 ]
 
-# --- 3. the response builder has to emit both ----------------------------------
+# --- 3. the response builder has to report it ---------------------------------
 
-CONVERT_OLD = '''def text_response_to_openai(
-    text: str,
-    model: str = "forge",
-    usage: Any | None = None,
-) -> dict[str, Any]:
-    """Convert a text response to an OpenAI chat completions response object."""
-    response = {
-        "id": f"chatcmpl-{uuid.uuid4().hex[:12]}",
-        "object": "chat.completion",
-        "model": model,
-        "choices": [
-            {
-                "index": 0,
-                "message": {
-                    "role": "assistant",
-                    "content": text,
-                },
-                "finish_reason": "stop",
-            }
-        ],
-'''
+CONVERT_OLD = """    response = text_response_to_openai(text, model, usage)
+    message = response["choices"][0]["message"]
+"""
 
-CONVERT_NEW = '''def text_response_to_openai(
-    text: str,
-    model: str = "forge",
-    usage: Any | None = None,
-    reasoning: str | None = None,
-    finish_reason: str | None = None,
-) -> dict[str, Any]:
-    """Convert a text response to an OpenAI chat completions response object.
+CONVERT_NEW = """    response = text_response_to_openai(text, model, usage)
+    # The backend's reason, not the builder's hardcoded "stop"; a reply with
+    # calls overrides it below. patches/forge_reasoning_passthrough.py.
+    response["choices"][0]["finish_reason"] = reply.text_finish_reason or "stop"
+    message = response["choices"][0]["message"]
+"""
 
-    ``reasoning`` is emitted as ``reasoning_content``, never merged into
-    ``content``: consumers treat the two differently, and a channel that relays
-    assistant text to a person must not relay chain-of-thought with it.
+# --- 4. and the handler must not lose it when it rebuilds the reply ------------
 
-    ``finish_reason`` comes from the backend. It used to be hardcoded ``"stop"``,
-    which made a response truncated at ``max_tokens`` indistinguishable from one
-    the model chose to end. ``"stop"`` remains the default for callers that have
-    nothing better to say. See patches/forge_reasoning_passthrough.py.
-    """
-    message: dict[str, Any] = {
-        "role": "assistant",
-        "content": text,
-    }
-    if reasoning:
-        message["reasoning_content"] = reasoning
-    response = {
-        "id": f"chatcmpl-{uuid.uuid4().hex[:12]}",
-        "object": "chat.completion",
-        "model": model,
-        "choices": [
-            {
-                "index": 0,
-                "message": message,
-                "finish_reason": finish_reason or "stop",
-            }
-        ],
-'''
-
-# --- 4. and the handler has to pass them along ---------------------------------
-
-HANDLER_OLD = '''def _emit_text(
-    text: str,
-    model: str,
-    protocol: str,
-    is_stream: bool,
-    usage: Any | None = None,
-) -> dict[str, Any] | list[dict[str, Any]]:
-    """Protocol-aware text response emitter."""
-    if protocol == "anthropic":
-        if is_stream:
-            return text_to_anthropic_sse(text, model=model, usage=usage)
-        return text_response_to_anthropic(text, model=model, usage=usage)
-    if is_stream:
-        return text_to_sse_events(text, model=model, usage=usage)
-    return text_response_to_openai(text, model=model, usage=usage)
-'''
-
-HANDLER_NEW = '''def _emit_text(
-    text: str,
-    model: str,
-    protocol: str,
-    is_stream: bool,
-    usage: Any | None = None,
-    reasoning: str | None = None,
-    finish_reason: str | None = None,
-) -> dict[str, Any] | list[dict[str, Any]]:
-    """Protocol-aware text response emitter.
-
-    ``reasoning`` and ``finish_reason`` are only carried on the non-streaming
-    OpenAI path by patches/forge_reasoning_passthrough.py; the other three
-    routes are patched separately.
-    """
-    if protocol == "anthropic":
-        if is_stream:
-            return text_to_anthropic_sse(text, model=model, usage=usage)
-        return text_response_to_anthropic(text, model=model, usage=usage)
-    if is_stream:
-        return text_to_sse_events(text, model=model, usage=usage)
-    return text_response_to_openai(
-        text, model=model, usage=usage, reasoning=reasoning,
-        finish_reason=finish_reason,
-    )
-'''
-
-# The no-tools passthrough: the one call site that has the backend reply in hand.
-HANDLER_CALL_OLD = '''        text = "\\n".join(p.text for p in response.parts if isinstance(p, TextPart))
-        return _emit_text(
-            text,
-            model_name,
-            protocol,
-            is_stream,
-            usage=usage,
+HANDLER_EDITS = [
+    (
+        """        return _emit_reply(
+            RichMessage(response.role, parts), model_name, protocol, is_stream, usage, reasoning_replay
         )
-'''
-
-HANDLER_CALL_NEW = '''        text = "\\n".join(p.text for p in response.parts if isinstance(p, TextPart))
-        # The reply's reasoning parts survive the client since 0.11.0; this is
-        # where they used to be filtered out. patches/forge_reasoning_passthrough.py.
-        reasoning = _forge_reply_reasoning(response)
-        return _emit_text(
-            text,
-            model_name,
-            protocol,
-            is_stream,
-            usage=usage,
-            reasoning=reasoning, finish_reason=response.finish_reason,
+""",
+        """        return _emit_reply(
+            # finish_reason: patches/forge_reasoning_passthrough.py.
+            RichMessage(response.role, parts, finish_reason=response.finish_reason),
+            model_name, protocol, is_stream, usage, reasoning_replay
         )
-'''
-
-# Appended to handler.py. Patch 7 calls it too, from the exhaustion branch.
-HANDLER_HELPER = '''
-
-def _forge_reply_reasoning(reply: Any) -> str | None:
-    """The reasoning parts of a reply as one string, or None if there are none.
-
-    Joined the same way reply_to_openai joins them. Added by
-    patches/forge_reasoning_passthrough.py.
-    """
-    from forge.core.messages import ReasoningPart
-
-    text = "\\n".join(
-        p.text for p in getattr(reply, "parts", ()) if isinstance(p, ReasoningPart) and p.text
+""",
+        1,
+    ),
+    (
+        """    return _emit_reply(
+        RichMessage(reply.role, parts), model_name, protocol, is_stream, usage, reasoning_replay
     )
-    return text or None
-'''
+""",
+        """    return _emit_reply(
+        # finish_reason: patches/forge_reasoning_passthrough.py.
+        RichMessage(reply.role, parts, finish_reason=reply.finish_reason),
+        model_name, protocol, is_stream, usage, reasoning_replay
+    )
+""",
+        1,
+    ),
+]
 
 
 def fail(message: str) -> None:
@@ -333,7 +236,7 @@ def fail(message: str) -> None:
 
 
 def _apply(
-    path: Path, rel: str, edits: list[tuple[str, str, int]], marker: str, append: str = "",
+    path: Path, rel: str, edits: list[tuple[str, str, int]], marker: str,
 ) -> None:
     if not path.is_file():
         fail(f"{path} not found — is this a forge install?")
@@ -349,7 +252,7 @@ def _apply(
                 "forge changed it — re-read the file before shipping."
             )
         source = source.replace(old, new)
-    path.write_text(source + append)
+    path.write_text(source)
     print(f"forge_reasoning_passthrough: patched {rel} ({len(edits)} site(s))")
 
 
@@ -366,15 +269,10 @@ def main(argv: list[str]) -> int:
            marker="reply.finish_reason = choices[0].get(")
     _apply(root / REPLIES_REL, REPLIES_REL, REPLIES_EDITS,
            marker="stream_finish_reason = None")
-    # NOT 'message["reasoning_content"] = reasoning' — that string already
-    # exists in the tool-call builder under reasoning_replay="keep-last", so it
-    # would report "already patched" on a pristine install and silently skip
-    # the text path.
     _apply(root / CONVERT_REL, CONVERT_REL, [(CONVERT_OLD, CONVERT_NEW, 1)],
-           marker='finish_reason or "stop"')
-    _apply(root / HANDLER_REL, HANDLER_REL,
-           [(HANDLER_OLD, HANDLER_NEW, 1), (HANDLER_CALL_OLD, HANDLER_CALL_NEW, 1)],
-           marker="def _forge_reply_reasoning(", append=HANDLER_HELPER)
+           marker="reply.text_finish_reason")
+    _apply(root / HANDLER_REL, HANDLER_REL, HANDLER_EDITS,
+           marker="finish_reason=reply.finish_reason")
     return 0
 
 

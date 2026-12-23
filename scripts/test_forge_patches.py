@@ -20,7 +20,8 @@ see. It is the cheapest gate this repo has for the one class of bug that has
 cost it the most.
 
 Ported to forge 0.11 (canonical RichMessage primitives) on 2026-12-19; see
-context/design/forge-0.11-port.md. Every check is guarded, so on an UNPATCHED
+context/design/forge-0.11-port.md, which also has the 0.11.4 pass (2026-12-23):
+two patches dropped, three shrunk. Every check is guarded, so on an UNPATCHED
 image the run reports each live defect as its own FAIL instead of stopping at
 the first missing name — which is how the port's per-patch evidence was taken.
 
@@ -31,30 +32,37 @@ WHAT IT PINS
   image_ingress         image blocks reach the backend in place, on both wires,
                         and unknown block kinds are still refused
   cached_tokens         prompt_tokens_details survives the usage rebuild
-  reasoning_passthrough a reasoning-only turn is not destroyed, finish_reason is
-                        the backend's rather than "stop", and the finish_reason
-                        is never replayed to the backend as a message field
-  toolcall_content      on a tool-call turn the model's CONTENT is content and
-                        its REASONING is reasoning_content — never merged, under
-                        any replay policy
+  reasoning_passthrough finish_reason is the backend's rather than "stop", is
+                        never "tool_calls" for calls the client is not given,
+                        and is never replayed to the backend as a message field.
+                        (A reasoning-only turn surviving is upstream's since
+                        0.11.2, and pinned here.)
+  toolcall_content      (dropped at 0.11.4: fixed upstream in 0.11.2) on a
+                        tool-call turn the model's CONTENT is content and its
+                        REASONING is reasoning_content — never merged, under any
+                        replay policy
   toolcall_passthrough  on the branch an AGENT turn takes — a text reply to a
                         request carrying tools, which forge counts as a
                         validation failure — the reasoning survives and the
-                        finish_reason is the backend's rather than "stop"
+                        finish_reason is the backend's rather than "stop",
+                        streaming or not, under the same replay policy as every
+                        other turn
   merge_across_tools    two user turns either side of a tool-call/tool-result
                         pair stay separate, adjacent ones still merge, and
                         FORGE_MERGE_ACROSS_TOOLS=1 restores the old behaviour
   anthropic_reasoning   on the ANTHROPIC wire reasoning is on a top-level key
                         and NEVER in `content` — the block type prinny forwards
                         — and stop_reason is the backend's rather than
-                        "end_turn"
+                        "end_turn"; signed native thinking stays a native block
   empty_turn            a validation failure with no attempt left RAISES, so it
                         reaches the passthrough branch, instead of falling out
                         of run_inference's loop and returning an empty 200 with
                         no usage, no finish_reason and no log line
-  text_sse_passthrough  the OpenAI SSE text path — the one pi takes on every
-                        turn — carries the reasoning in its own delta and the
-                        backend's finish_reason
+  text_sse_passthrough  (dropped at 0.11.4: toolcall_passthrough renders the
+                        text path through upstream's reply builder instead, so
+                        these fail without it) the OpenAI SSE text path — the
+                        one pi takes on every turn — carries the reasoning in
+                        its own field and the backend's finish_reason
   stream_timeout        (dropped at 0.10.0) a read timeout out of
                         OpenAICompatClient.send_stream is a BackendError(408)
   llamafile_timeout     the same, on the client the proxy actually uses —
@@ -213,8 +221,13 @@ def main() -> int:
     from forge.errors import BackendError, ToolCallError
     from forge.proxy import convert, handler
 
-    def reply(*parts):
-        return RichMessage(MessageRole.ASSISTANT, list(parts))
+    def reply(*parts, finish=None):
+        message = RichMessage(MessageRole.ASSISTANT, list(parts))
+        # Assigned, not passed: on an unpatched image the field does not exist,
+        # and the checks that do not need it should still report.
+        if finish:
+            message.finish_reason = finish
+        return message
 
     # ── merge_consecutive (DROPPED at 0.11.1: fixed upstream in 0.10.1) ──────
     print("\nmerge_consecutive (dropped: forge 0.10.1 merges list content natively)")
@@ -327,7 +340,7 @@ def main() -> int:
               "prompt_tokens_details" not in out["usage"])
 
     # ── toolcall_content ──────────────────────────────────────────────────────
-    print("\npatches/forge_toolcall_content.py")
+    print("\ntoolcall_content (dropped: forge 0.11.2 keeps reasoning out of content)")
     tc = reply(ReasoningPart("THINKING", field_name="reasoning_content"), TextPart("SPOKEN"),
                ToolCallPart("weather", ValidArguments({"city": "Paris"})))
     with guarded("tool-call content"):
@@ -364,8 +377,9 @@ def main() -> int:
     print("\npatches/forge_reasoning_passthrough.py")
     check("RichMessage carries finish_reason", "finish_reason" in RichMessage.__dataclass_fields__)
     with guarded("text builder"):
-        out = convert.text_response_to_openai("", model="m", reasoning="ONLY-REASONING",
-                                              finish_reason="length")
+        out = convert.reply_to_openai(
+            reply(ReasoningPart("ONLY-REASONING", field_name="reasoning_content"), TextPart(""),
+                  finish="length"), model="m", reasoning_replay="full")
         msg = msg_of(out)
         eq("a reasoning-only turn is not destroyed", msg.get("reasoning_content"), "ONLY-REASONING")
         eq("reasoning is NOT merged into content", msg.get("content"), "")
@@ -405,6 +419,33 @@ def main() -> int:
         eq("end to end: a reasoning-only turn keeps its reasoning",
            msg.get("reasoning_content"), "ONLY-REASONING")
         eq("...and is reported as truncated, not finished", out["choices"][0]["finish_reason"], "length")
+
+    with guarded("no-tools passthrough, streaming"):
+        out, _ = proxy({"messages": [{"role": "user", "content": "think hard"}], "stream": True},
+                       [llama("", reasoning="ONLY-REASONING", finish="length")])
+        eq("...the streamed shape keeps the reasoning too",
+           "".join(d.get("reasoning_content") or "" for d in sse_deltas(out)), "ONLY-REASONING")
+        eq("...and ends 'length'", out[-1]["choices"][0]["finish_reason"], "length")
+
+    with guarded("calls the client is not given"):
+        # Both replies end "tool_calls" at the backend, and both reach the client
+        # with no calls in them; repeating the reason would leave it waiting.
+        out, _ = proxy({"messages": [{"role": "user", "content": "hi"}]},
+                       [llama("TEXT", tool_calls=[call("bash", '{"command": "ls"}')],
+                              finish="tool_calls")])
+        check("a call nobody asked for is not exposed", "tool_calls" not in msg_of(out), repr(out))
+        eq("...and the turn is not reported as 'tool_calls'", out["choices"][0]["finish_reason"], "stop")
+
+        respond = {"type": "function", "function": {
+            "name": "respond", "description": "answer",
+            "parameters": {"type": "object", "properties": {"message": {"type": "string"}}}}}
+        out, _ = proxy({"messages": [{"role": "user", "content": "hi"}], "tools": [BASH_TOOL, respond]},
+                       [llama("", reasoning="THINKING",
+                              tool_calls=[call("respond", '{"message": "ANSWER"}')],
+                              finish="tool_calls")])
+        eq("a stripped respond() is its message", msg_of(out).get("content"), "ANSWER")
+        eq("...with its reasoning beside it", msg_of(out).get("reasoning_content"), "THINKING")
+        eq("...reported as a stop", out["choices"][0]["finish_reason"], "stop")
 
     with guarded("finish_reason never replayed"):
         # One retry: the first reply (text, with tools on the request) is
@@ -454,6 +495,16 @@ def main() -> int:
         eq("end to end: the agent turn's text is the content", msg.get("content"), "TEXT")
         eq("...its reasoning survives", msg.get("reasoning_content"), "THINKING")
         eq("...and its finish_reason is the backend's", out["choices"][0]["finish_reason"], "length")
+
+    with guarded("replay policy, both text branches"):
+        # What the policy shows a client must not depend on which branch a text
+        # reply takes: with tools (this patch) or without (upstream's).
+        for label, tools in (("agent turn", {"tools": [BASH_TOOL]}), ("plain chat", {})):
+            for policy, want in (("none", None), ("keep-last", "THINKING"), ("full", "THINKING")):
+                out, _ = proxy({"messages": [{"role": "user", "content": "hi"}], **tools},
+                               [llama("TEXT", reasoning="THINKING")], replay=policy)
+                eq(f"{label}, reasoning under {policy}", msg_of(out).get("reasoning_content"), want)
+                eq(f"...{label}, content under {policy}", msg_of(out).get("content"), "TEXT")
 
     # ── merge_across_tools ────────────────────────────────────────────────────
     print("\npatches/forge_merge_across_tools.py")
@@ -527,15 +578,17 @@ def main() -> int:
            ev[0]["message"].get("reasoning_content"), SECRET)
 
     with guarded("anthropic text"):
-        t = ca.text_response_to_anthropic("the answer", reasoning=SECRET, finish_reason="length")
+        cut = reply(ReasoningPart(SECRET, field_name="reasoning_content"), TextPart("the answer"),
+                    finish="length")
+        t = ca.reply_to_anthropic(cut, reasoning_replay="full")
         check("anthropic text reasoning is NOT anywhere in content", SECRET not in json.dumps(t["content"]))
         eq("anthropic text reasoning is on reasoning_content", t.get("reasoning_content"), SECRET)
         eq("anthropic text stop_reason is the backend's", t["stop_reason"], "max_tokens")
-        plain_a = ca.text_response_to_anthropic("the answer")
+        plain_a = ca.reply_to_anthropic(reply(TextPart("the answer")), reasoning_replay="full")
         eq("anthropic text default stop_reason unchanged", plain_a["stop_reason"], "end_turn")
         check("no reasoning_content key when there is no reasoning", "reasoning_content" not in plain_a)
 
-        ev2 = ca.text_to_anthropic_sse("the answer", reasoning=SECRET, finish_reason="length")
+        ev2 = ca.reply_to_anthropic_sse(cut, reasoning_replay="full")
         check("anthropic SSE text reasoning is NOT in any event delta",
               not any(SECRET in json.dumps(e.get("delta", {})) for e in ev2))
         eq("anthropic SSE text reasoning rides on message_start",
@@ -559,6 +612,26 @@ def main() -> int:
         check("end to end on /v1/messages: reasoning is NOT in content", SECRET not in json.dumps(out["content"]))
         eq("...it is on reasoning_content", out.get("reasoning_content"), SECRET)
         eq("...and the turn is reported as cut off", out["stop_reason"], "max_tokens")
+
+    with guarded("anthropic plain chat, end to end"):
+        body = {"model": "m", "max_tokens": 50, "messages": [{"role": "user", "content": "hi"}]}
+        out, _ = proxy(body, [llama("TEXT", reasoning=SECRET, finish="length")], protocol="anthropic")
+        eq("a plain chat on /v1/messages: content is the text alone",
+           out["content"], [{"type": "text", "text": "TEXT"}])
+        eq("...reasoning is on reasoning_content", out.get("reasoning_content"), SECRET)
+        eq("...and it is reported as cut off", out["stop_reason"], "max_tokens")
+        out, _ = proxy(body, [llama("TEXT", reasoning=SECRET, finish="length")], protocol="anthropic",
+                       replay="none")
+        check("...while reasoning_replay=none shows none of it", SECRET not in json.dumps(out))
+
+    with guarded("anthropic signed thinking"):
+        # Only an Anthropic backend produces these. The signature is genuine, so
+        # upstream's native block is right, and the key must not repeat it.
+        signed = reply(ReasoningPart("SIGNED", extra_fields={"signature": "sig"}), TextPart("A"))
+        r = ca.reply_to_anthropic(signed, reasoning_replay="full")
+        eq("signed native thinking stays a native block", r["content"][0],
+           {"type": "thinking", "thinking": "SIGNED", "signature": "sig"})
+        check("...and is not repeated on reasoning_content", "reasoning_content" not in r)
 
     # ── empty_turn ────────────────────────────────────────────────────────────
     print("\npatches/forge_empty_turn.py")
@@ -650,7 +723,7 @@ def main() -> int:
           and "finish_reason=finish_reason" in branch)
 
     # ── text_sse_passthrough ──────────────────────────────────────────────────
-    print("\npatches/forge_text_sse_passthrough.py")
+    print("\nOpenAI SSE text path (text_sse_passthrough dropped; carried by forge_toolcall_passthrough.py)")
     with guarded("openai SSE text"):
         sse = handler._emit_text("TEXT", "m", "openai", True, usage=None,
                                  reasoning="THINKING", finish_reason="length")
@@ -678,9 +751,14 @@ def main() -> int:
         out, _ = proxy({"messages": [{"role": "user", "content": "done?"}], "tools": [BASH_TOOL],
                         "stream": True}, [llama("TEXT", reasoning="THINKING", finish="length")])
         deltas = sse_deltas(out)
-        eq("end to end, streaming with tools (pi's every turn): reasoning in its own delta",
+        eq("end to end, streaming with tools (pi's every turn): reasoning in its own field",
            "".join(d.get("reasoning_content") or "" for d in deltas), "THINKING")
         eq("...and the stream ends 'length', not 'stop'", out[-1]["choices"][0]["finish_reason"], "length")
+        first = lambda key: next(i for i, d in enumerate(deltas) if d.get(key))  # noqa: E731
+        # Same delta is fine: pi reads reasoning before content within one.
+        check("...and no text arrives before the reasoning", first("reasoning_content") <= first("content"),
+              repr(deltas))
+        eq("...with the usage on the last chunk", out[-1].get("usage", {}).get("total_tokens"), 15)
 
     # ── stream_timeout (DROPPED at 0.10.0: native) ────────────────────────────
     print("\nnative OpenAICompatClient streaming read-timeout (stream_timeout patch dropped at 0.10.0)")

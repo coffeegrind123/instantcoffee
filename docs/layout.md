@@ -119,7 +119,7 @@ scripts/
   stranded_tool_calls.py  counts tool calls left inside the reasoning on a tape
   test_capture_proxy.py the recorder's unit + live-socket suite, including the
                         no-buffering control and the exploding-recorder control
-  test_forge_patches.py behaviour gate for the thirteen build-time forge patches.
+  test_forge_patches.py behaviour gate for the eleven build-time forge patches.
                         Runs INSIDE the built image, because it imports the
                         patched package. CI runs it after the image build
   test_llama_watchdog.sh
@@ -199,12 +199,6 @@ patches/
   forge_reasoning_passthrough.py  build-time fix for forge destroying a
                         reasoning-only turn and hardcoding finish_reason;
                         fails the build if forge changes
-  forge_toolcall_content.py  build-time fix for the same class of loss on the
-                        TOOL-CALL path: a forge ToolCall has a `reasoning` field
-                        and no content field, so the model's own sentence has
-                        nowhere to live and the response builder fills `content`
-                        with the reasoning instead. Restores both, each in its
-                        own field
   forge_merge_across_tools.py  build-time fix for _merge_consecutive folding
                         every user turn into the FIRST user message — upstream's
                         workaround for a MISTRAL template's parity checker,
@@ -224,10 +218,6 @@ patches/
                         truncated tool call ended the loop with no verdict and
                         the client got an empty 200 with no usage, no
                         finish_reason and no log line
-  forge_text_sse_passthrough.py  build-time fix for the last emitter that
-                        carried neither the reasoning nor the backend's
-                        finish_reason — the OpenAI SSE text path, which is the
-                        one pi takes on every turn
   forge_stream_timeout.py  a backend read timeout while streaming becomes a clean
                         408
   forge_llamafile_timeout.py  the same hole on the client and method the live

@@ -18,7 +18,7 @@ Two independent causes, both fixed:
   first malformed tool call was "not exhausted", forge queued a correction for
   an attempt it could not make, fell out of its own loop and returned an empty
   200. A tool call cut off at the token cap is exactly what produces it.
-  `patches/forge_empty_turn.py`, plus `patches/forge_text_sse_passthrough.py` so
+  `patches/forge_empty_turn.py`, plus `patches/forge_toolcall_passthrough.py` so
   a truncated turn is reported as `length` rather than `stop`.
 - **the loop's stuck ladder could not climb.** It cleared its "in a row" streak
   on any turn that was not itself stuck, and an intervention zeroes the very
