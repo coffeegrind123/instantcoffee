@@ -36,23 +36,20 @@
 # time of these numbers; a re-download is in flight and the quant-level
 # numbers will need one more pass. See the 2026-08-22 entry in
 # context/design/decisions.md.
-updated_utc         = 2026-12-22T07:20:20Z
-updated_note        = b13499 -> b13597, 2026-12-22. Muse parser fix; Qwen KLD
+updated_utc         = 2026-12-23T19:50:00Z
+updated_note        = b13597 -> b13642 and forge 0.11.1 -> 0.11.4, 2026-12-23.
+                      Smoke 11/11, 0 stranded calls, prompt reuse intact. KLD
+                      not re-run. See context/upgrade-2026-12-23.md.
+updated_note_prev   = b13499 -> b13597, 2026-12-22. Muse parser fix; Qwen KLD
                       within noise. See context/upgrade-llama-b13597-2026-12-22.md.
-updated_note_prev   = b12019 -> b13499 and forge 0.10.0 -> 0.11.1, 2026-12-22.
-                      llama: smoke 11/11, greedy diff, server checks, window
-                      sweep; KLD re-run shows no fidelity loss against b12019
-                      (base arm at -ngl 50, was 44). forge: patches re-judged
-                      for 0.11. See context/upgrade-llama-b13499-2026-12-19.md
-                      and context/design/forge-0.11-port.md.
-llama_image         = ghcr.io/ggml-org/llama.cpp:server-cuda-b13597
-llama_image_digest  = sha256:6d5152a83933fc808dc5e89f34839ad3fb3da41372d764382dafd2cb2e23565f
-llama_image_note    = Pinned by hand on 2026-12-22, survey-gated rather than
+llama_image         = ghcr.io/ggml-org/llama.cpp:server-cuda-b13642
+llama_image_digest  = sha256:e9f4ea45636bff0fee09f1f922ad8fdf8a23ed89ceb473ef3621a133cde1912c
+llama_image_note    = Pinned by hand on 2026-12-23, survey-gated rather than
                       via update.sh, which bumps llama and forge together.
-                      b13499 image kept local for rollback.
-llama_image_prev    = server-cuda-b13499 @ sha256:be3d4d956db624268f4d5cbe265b699a2b24c0c23e3fb24e578dcae5b06c89d5
-llama_image_prev_note = PRIOR TO THAT: server-cuda-b12019 @ sha256:c1d664830580
-                      e1651c1cc8d3bbc161af474800a56a83226e6e22f94bb8ba1c59
+                      b13597 image kept local for rollback.
+llama_image_prev    = server-cuda-b13597 @ sha256:6d5152a83933fc808dc5e89f34839ad3fb3da41372d764382dafd2cb2e23565f
+llama_image_prev_note = PRIOR TO THAT: server-cuda-b13499 @ sha256:be3d4d956db6
+                      24268f4d5cbe265b699a2b24c0c23e3fb24e578dcae5b06c89d5
 forge_version       = 0.11.4
 observe_commit      = abfe6aa
 observe_commit_note = The vendor/instantcoffee-observe submodule commit the
