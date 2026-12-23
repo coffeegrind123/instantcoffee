@@ -20,6 +20,7 @@ arm qwen-dflash coding "$D"
 arm qwen-mtp coding "SPEC_TYPE=ngram-map-k,draft-mtp SPEC_DRAFT_N_MAX=4 SPEC_DRAFT_SAMPLING= DRAFT_MODEL_REPO= DRAFT_GGUF_FILE="
 arm qwen-128k-ub256 coding-128k "$D UBATCH_SIZE=256" 115000
 arm qwen-128k-b512 coding-128k "$D UBATCH_SIZE=256 LLAMA_EXTRA_FLAGS=-n|8192|--load-mode|none|-b|512" 115000
+arm qwen-128k-b512-ub512 coding-128k "$D LLAMA_EXTRA_FLAGS=-n|8192|--load-mode|none|-b|512" 115000
 arm qwen-128k-mtp coding-128k "" 115000
 arm uc-128k-dflash uc-coding "" 115000
 arm uc-128k-mtp uc-coding "SPEC_TYPE=ngram-map-k,draft-mtp SPEC_DRAFT_N_MAX=4 SPEC_DRAFT_SAMPLING= DRAFT_MODEL_REPO= DRAFT_GGUF_FILE=" 115000

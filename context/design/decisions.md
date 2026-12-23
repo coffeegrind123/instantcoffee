@@ -9712,3 +9712,37 @@ is not proven: two healthy arms peaked within 70 MiB of it. `prose` was not
 soaked; it has `uc-coding`'s weights, window and drafter.
 
 Prose draft length, 10 answers each: 7 gives 75.6 tok/s, 4 gives 76.4. Kept at 7.
+
+## 2026-12-23 — `coding-128k` stays on MTP: DFlash fits, but reads prompts slower
+
+The drafter's feature buffer is sized by `-b`, so `-b 512` frees 150 MiB. 25 minute
+soaks at 128K (`soak-b13597/`), no fault in any:
+
+| arm | prompt tok/s | decode | the MTP arm's work would take |
+| --- | --- | --- | --- |
+| MTP (kept) | 1,932 | 79 | 1,431 s |
+| DFlash, `-b 512 -ub 256` | 1,359 | 124 | 1,809 s |
+| DFlash, `-b 512 -ub 512` | 794 | 86 | 3,047 s |
+
+`-b 512 -ub 256` held its speed for all 25 minutes, where `-ub 256` alone had
+slowed after 8. The soak re-reads long prompts often; with most of the prompt
+cached, that arm would win. Try it by hand with `UBATCH_SIZE=256` and `-b 512` in
+`LLAMA_EXTRA_FLAGS`.
+
+**Why a full card slows is not known.** Windows paging VRAM was the theory. Its
+"GPU Adapter Memory, Shared Usage" counter (`win-gpu-log.ps1`) read ~1.2 GiB in a
+slow run, and 0.9-1.3 GiB in healthy ones, because it also counts memory CUDA pins
+on purpose. So it neither shows paging nor rules it out.
+
+## 2026-12-23 — Muse keeps `-ub 512` at long context
+
+llama.cpp #35562 reports facts lost among look-alike records at ~385K tokens with
+a large micro-batch. Not seen here up to 200K (`lookalike.py`, one run each):
+
+| `-ub` | look-alike 100K / 200K | ordinary text | prompt tok/s at 200K |
+| --- | --- | --- | --- |
+| 512 (kept) | 32 / 31 of 32 | 64 of 64 | 2,156 |
+| 128 | 32 / 30 | 64 of 64 | 1,769 |
+| 64 | 31 / 28 | 64 of 64 | 1,353 |
+
+Not tested between 200K and the 256K window.

@@ -7,9 +7,9 @@ The operator wants ALL of this done, nothing skipped, in this order. It replaces
 
 | | item | state |
 | --- | --- | --- |
-| 1 | unsloth V3.1 against V3 (`helpers/ud-v31.sh`, results in `context/bench/ud-v31-b13597/`) | running. Coding task done: 80/80 both, 169 s against 248 s, 22,777 against 22,624 MiB idle. Left: 20 min of `coding-128k`, then KLD of both files. The Q8_0 reference is current (hash checked). Adopt only if KLD is no worse and `coding-128k` holds its speed. The new file is `//c/llm-models/unsloth-v3.1/`; V3 stays until then |
-| 2 | Muse at long context, `-ub 512` against 128 and 64 (llama.cpp #35562) | 32 look-alike records at 100K and 200K, ordinary text as control, prompt speed. `UBATCH_SIZE` is a mode key |
-| 3 | `coding-128k` with DFlash at `-b 512 -ub 256` | 25 min soak, logging Windows' `GPU Adapter Memory \ Shared Usage` (`windows-host` skill). Slow run to beat: `soak-b13597/qwen-128k-ub256.jsonl`. Needs a `BATCH_SIZE` key if it works. If it still slows: `GGML_CUDA_DISABLE_GRAPHS=1`. Else stays on MTP |
+| 1 | unsloth V3.1 against V3 | coding task 80/80 both; `coding-128k` runs at half speed on V3.1, so not there; prose KLD 0.0165 against 0.0154 for V3 (noise). Left: the code corpus (`ud-v31-b13597/kld-code.txt`). V3 stays unless V3.1 is clearly better there |
+| 2 | Muse at long context, `-ub` 512 / 128 / 64 | done: no gain from a smaller one, stays 512 (decisions.md 2026-12-23) |
+| 3 | `coding-128k` with DFlash at `-b 512` | done: holds its speed at `-ub 256` but reads prompts 30% slower, stays on MTP (decisions.md 2026-12-23) |
 | 4 | Wrap up: decisions, docs, versions.lock, this table | |
 
 Done today: fixes 1-3, the effort test (Muse at medium), the soaks, DFlash on four

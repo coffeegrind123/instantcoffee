@@ -1,0 +1,12 @@
+{"label": "ub512", "depth": 100000, "kind": "alike", "right": 32, "of": 32, "other_record": 0, "missed_at": [], "prompt": 100038, "prefill": 2076, "wall": 142}
+{"label": "ub512", "depth": 100000, "kind": "text", "right": 32, "of": 32, "other_record": 0, "missed_at": [], "prompt": 93472, "prefill": 2569, "wall": 84}
+{"label": "ub512", "depth": 200000, "kind": "alike", "right": 31, "of": 32, "other_record": 0, "missed_at": [0.12], "prompt": 199690, "prefill": 2156, "wall": 216}
+{"label": "ub512", "depth": 200000, "kind": "text", "right": 32, "of": 32, "other_record": 0, "missed_at": [], "prompt": 173060, "prefill": 2242, "wall": 132}
+{"label": "ub128", "depth": 100000, "kind": "alike", "right": 32, "of": 32, "other_record": 0, "missed_at": [], "prompt": 100038, "prefill": 1970, "wall": 119}
+{"label": "ub128", "depth": 100000, "kind": "text", "right": 32, "of": 32, "other_record": 0, "missed_at": [], "prompt": 93472, "prefill": 2017, "wall": 93}
+{"label": "ub128", "depth": 200000, "kind": "alike", "right": 30, "of": 32, "other_record": 0, "missed_at": [0.12, 0.38], "prompt": 199690, "prefill": 1769, "wall": 313}
+{"label": "ub128", "depth": 200000, "kind": "text", "right": 32, "of": 32, "other_record": 0, "missed_at": [], "prompt": 173060, "prefill": 1808, "wall": 150}
+{"label": "ub64", "depth": 100000, "kind": "alike", "right": 31, "of": 32, "other_record": 0, "missed_at": [0.72], "prompt": 100038, "prefill": 1497, "wall": 163}
+{"label": "ub64", "depth": 100000, "kind": "text", "right": 32, "of": 32, "other_record": 0, "missed_at": [], "prompt": 93472, "prefill": 1531, "wall": 106}
+{"label": "ub64", "depth": 200000, "kind": "alike", "right": 28, "of": 32, "other_record": 0, "missed_at": [0.12, 0.38, 0.62, 0.66], "prompt": 199690, "prefill": 1353, "wall": 337}
+{"label": "ub64", "depth": 200000, "kind": "text", "right": 32, "of": 32, "other_record": 0, "missed_at": [], "prompt": 173060, "prefill": 1403, "wall": 175}
