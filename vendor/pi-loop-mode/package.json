@@ -1,6 +1,6 @@
 {
   "name": "pi-loop-mode",
-  "version": "2.5.4-forge.1",
+  "version": "2.5.4-forge.2",
   "description": "forge fork of pi-loop-mode 2.5.4 - see FORK.md (context-recovery race with pi's own overflow compaction)",
   "keywords": [
     "pi-package",

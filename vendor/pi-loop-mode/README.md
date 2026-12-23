@@ -16,7 +16,7 @@ Click the preview image to open the short MP4 demo. The same video is also expos
 
 - **Endless by default**: no iteration cap. The loop runs until `/loop stop`. Set `--max N` for an optional cap, `--until-done` if completion should actually stop the loop.
 - **Objective goal function** (`--check "CMD"`): a shell command run after every iteration. Exit code 0 = criteria met (verified completion in `--until-done` mode — the check decides, not the model's claim). Optional `SCORE: <n>` output enables progress tracking: score improvements count as real progress, score regressions trigger an immediate "find and fix the regression" prompt. Essential against models that claim success without delivering.
-- **Error resilience**: transient model/provider errors retry with exponential backoff (5s → 5min). Context-pressure failures take a safer path: emergency compaction without another model call, followed by a two-attempt circuit breaker instead of an endless `400` retry loop.
+- **Error resilience**: transient model/provider errors retry with exponential backoff (5s → 5min). Context-pressure failures take a safer path: emergency compaction without another model call, followed by escalating cooldowns and finally a pause instead of an endless `400` retry loop.
 - **Garbage/repetition detection**: repeated assistant answers (exact fingerprints *and* near-duplicates via trigram similarity with numbers masked, alternating A-B-A-B patterns), repeated tool results/errors, repeated questions, and narration-only turns (3 turns without a single tool call) are all detected. Instead of pausing, the loop injects rotating recovery strategies (switch subtask, write PROGRESS.md, run tests and fix one failure, review diffs, list alternative approaches) with escalating delays — important for weaker open-source models that loop on the same output.
 - **Degenerate-generation kill switch**: if one sentence dominates a response, one word repeats 16× consecutively, or a short phrase (up to four words) repeats 8× consecutively in visible output or provider thinking/reasoning, the stream is aborted live, the stored message is truncated, and already-poisoned context is sanitized before every LLM call. The abort enters automatic stuck recovery instead of pausing the loop.
 - **Escalation ladder on persistent stuck**: rotating strategy → anti-repetition sampling penalties (`frequency_penalty`/`presence_penalty` + higher temperature for 3 turns, OpenAI-compatible APIs only) → hard reset with banned openings → one rescue turn by a stronger model (`--rescue-model M`, after 3 consecutive stuck interventions) → automatic context compaction (after 5).
@@ -44,22 +44,22 @@ Planning and execution are decoupled: an expensive model writes a precise spec o
 
 ## Commands
 
-Pi slash commands only match the first word, so this package registers a single `/loop` command with subcommands:
+Pi slash commands only match the first word, so this package registers a single `/loop` command with subcommands. A flag that cannot be read is an error, and the command changes nothing:
 
 | Command | Description |
 |---------|-------------|
 | `/loop goal <goal> [flags]` | Set goal + config without starting. `/loop goal` shows it. |
 | `/loop prepare [--model M] [--file F]` | Have a (strong) model write the goal spec (`GOAL.md`) + check script. |
-| `/loop run [--model M]` | Start the loop, optionally with a different model. |
+| `/loop run [flags]` | Start the loop; flags override what the goal was set with. |
 | `/loop start <goal>` | Shortcut: goal + run in one step (endless loop). |
 | `/loop start <goal. Done when: criteria>` | Optional explicit completion criteria. |
 | `/loop start <goal> --max 50` | Optional iteration cap (pauses at N). |
-| `/loop start <goal> --delay 30` | Wait 30s between iterations. |
+| `/loop start <goal> --delay 5m` | Wait between iterations: seconds or a duration (`90`, `45s`, `5m`, `1h`). |
 | `/loop start <goal> --check "npm test"` | Objective goal check after every iteration. |
 | `/loop start <goal> --check "./check.sh" --check-timeout 300` | Check with custom timeout (default 120s). |
 | `/loop start <goal> --until-done` | Stop on verified completion (check passes; without check: `LOOP_DONE:`). |
 | `/loop start <goal> --rescue-model M` | Stronger model takes over for one cleanup turn after 3 consecutive stuck interventions. |
-| `/loop resume [--max N] [--model M] [--rescue-model M]` | Continue a stopped/paused loop, optionally switching models. |
+| `/loop resume [flags]` | Continue a stopped/paused loop, optionally with other flags. |
 | `/loop status` | Show loop state, errors, interventions, iterations. |
 | `/loop stats` | Summarize the per-iteration JSONL log: events, interventions, iterations/hour, score trend. |
 | `/loop finish` | Soft stop: finish the current iteration, then stop (state preserved). Alias: `/loop soft-stop`. |
@@ -103,7 +103,7 @@ Score ideas: number of passing tests, test coverage, implemented endpoints, `-` 
 
 | Situation | Behavior |
 |-----------|----------|
-| Model/provider error (crash, rate limit, timeout) | Retry with exponential backoff, then "recover" prompt; never gives up. |
+| Model/provider error (crash, rate limit, timeout) | Retry with exponential backoff, then "recover" prompt. Pauses after ten failed turns in a row (pi's own retries of a turn count as one). |
 | Model repeats the same answer/tool call/question | Stuck intervention with rotating strategies and escalating delay. |
 | Model repeats a *near*-identical answer (≥ 80 % trigram similarity, numbers masked) | Also a stuck intervention. |
 | Model answers with narration only (3 turns without any tool call) | Also a stuck intervention. |
@@ -116,13 +116,13 @@ Score ideas: number of passing tests, test coverage, implemented endpoints, `-` 
 | Model says `LOOP_DONE:` but goal check fails (`--until-done`) | Loop rejects the claim and demands fixing what the check reports. |
 | Goal check score drops | Immediate regression prompt: inspect diffs, fix what broke. |
 | Goal check passes (`--until-done`) | Verified completion — loop stops. |
-| Goal check command itself fails to run | Warning shown; loop continues without blocking. |
+| Goal check command itself fails to run | Warning shown; the loop continues, and pauses after three in a row. |
 | Model says `LOOP_BLOCKED:` | Loop instructs it to assume, document in ASSUMPTIONS.md, and continue. |
 | Operator presses Esc | Loop pauses; `/loop resume` continues. |
 | `/loop finish` (soft stop) | Current iteration completes, then the loop stops without a new turn; state preserved for `/loop resume`. Survives restarts (finalized on session start instead of auto-resuming). |
 | pi restart / reload | Active loop auto-resumes after 3s, restoring the stored loop model. |
 | Loop model unavailable after restart | Warning; loop continues with the current model. |
-| `--max N` reached | Loop pauses; `/loop resume` continues (uncapped if exhausted). |
+| `--max N` reached | Loop pauses, whatever the turn reported; `/loop resume` continues (uncapped if exhausted). The model's `loop` tool cannot. |
 
 ## Install
 

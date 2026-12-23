@@ -152,10 +152,10 @@ The loop works like this:
 | `/loop goal <goal> [flags]` | Set goal + configuration **without starting**. |
 | `/loop goal` | Show the current goal and configuration. |
 | `/loop prepare [--model M] [--file F]` | Have a (strong) model write the specification (`GOAL.md`) + check script. |
-| `/loop run [--model M]` | Start the loop — optionally with a different model than used for preparation. |
+| `/loop run [flags]` | Start the loop. Flags override what the goal was set with, e.g. another `--model` than used for preparation. |
 | `/loop start <goal> [flags]` | Shortcut: set goal + start immediately (one step). |
 | `/loop <goal>` | Short form of `/loop start <goal>`. |
-| `/loop resume [--max N] [--check "CMD"] [--model M] [--rescue-model M]` | Continue a stopped/paused loop, optionally with a new cap/check/model. |
+| `/loop resume [flags]` | Continue a stopped/paused loop, optionally with other flags. A new `--check` starts without the old check's scores. |
 | `/loop status` | Show the full state. |
 | `/loop stats` | Statistics from the iteration log (`.pi-loop-log.jsonl`): events, interventions, productive iterations/h, score trend. |
 | `/loop finish` | Soft stop: the current iteration completes, then no new turn (state preserved for `/loop resume`). Alias: `/loop soft-stop`. |
@@ -163,14 +163,14 @@ The loop works like this:
 | `/loop end` | End the loop and clear state. |
 | `/loop help` | Short help. |
 
-**Flags** (valid with `goal`, `start`, and partly with `prepare`/`run`/`resume`):
+**Flags** (valid with `goal`, `start`, `run` and `resume`; `prepare` reads `--model` and `--file`). Each takes its value after a space or an `=`. A flag that cannot be read — `--max ten`, a missing value, an unclosed quote — is an error, and the command changes nothing:
 
 | Flag | Description |
 |------|-------------|
-| `--max N` | Iteration cap (default: ∞). |
-| `--delay S` | Pause between iterations in seconds. |
+| `--max N` | Iteration cap, a whole number (default and `0`: ∞). |
+| `--delay T` | Pause between iterations: seconds, or a duration such as `45s`, `5m`, `1h`. |
 | `--check "CMD"` | Objective goal function (see [section 6](#6-the-goal-function---check)). |
-| `--check-timeout S` | Check timeout in seconds (default 120). |
+| `--check-timeout T` | Check timeout, same format (default 120 seconds). |
 | `--file GOAL.md` | Name of the specification file (default `GOAL.md`). |
 | `--model M` | Model for this phase: `provider/id` (e.g. `anthropic/claude-opus-4-6`) or a unique id substring (e.g. `qwen3-coder`). |
 | `--rescue-model M` | Stronger model that takes over for **one** cleanup turn after 3 consecutive stuck interventions (see [section 7](#7-error-and-failure-handling)). |
@@ -227,13 +227,13 @@ After that: **review `GOAL.md` and edit it by hand if needed** — only `/loop r
 
 ### `--max N` — iteration cap
 
-Default: **unlimited** (∞). With `--max 50` the loop pauses after 50 iterations. `/loop resume` continues — if the cap is exhausted, it automatically switches to unlimited (with a notice).
+Default: **unlimited** (∞). With `--max 50` the loop pauses after 50 iterations, whatever the model reports in them (`LOOP_DONE:`, `LOOP_BLOCKED:`). `/loop resume` continues — if the cap is exhausted, it automatically switches to unlimited (with a notice). Only the operator can do that: the model's `loop` tool cannot resume a loop whose cap is spent.
 
 Useful for: first test runs with a new model, cost control with commercial APIs.
 
-### `--delay S` — pause between iterations
+### `--delay T` — pause between iterations
 
-Default: **0 s**. With `--delay 30` the loop waits 30 seconds between iterations.
+Default: **0 s**. With `--delay 30` or `--delay 5m` the loop waits that long between iterations.
 
 Useful for: rate limits on commercial APIs, sparing local GPU resources when other jobs run in parallel.
 
@@ -244,7 +244,7 @@ Default: **off** (endless mode). With `--until-done` the loop stops on completio
 - **With `--check`**: the loop stops as soon as the check command returns exit code 0 — *verified* completion, regardless of what the model claims.
 - **Without `--check`**: the loop stops when the model reports `LOOP_DONE:` (self-assessment — unreliable with weak models, so `--check` is recommended).
 
-### `--check "CMD"` / `--check-timeout S`
+### `--check "CMD"` / `--check-timeout T`
 
 See next section.
 
@@ -262,9 +262,11 @@ The goal function is a shell command (executed via `bash -lc`) that runs **after
 | **Exit code ≠ 0** | Criteria not yet met. Loop continues. |
 | **`SCORE: <number>`** in the output (optional) | Numeric progress score, higher = better. Negative/decimal values allowed. If it appears multiple times, the last occurrence counts. |
 
+A check that does not finish within its timeout is stopped together with every process it started. A check that times out, is killed, or prints more than pi keeps (256 MiB) counts as *could not run*, not as failed; after three of those in a row the loop pauses.
+
 ### What the check gives the loop
 
-1. **Verified completion** — with `--until-done` the exit code decides, not the model's claim. If the model reports `LOOP_DONE:` while the check fails, the claim is rejected: *"Completion is decided by the check, not by your claim. Fix exactly what the check reports"* — including the check output in the prompt.
+1. **Verified completion** — with `--until-done` the exit code decides, not the model's claim. If the model reports `LOOP_DONE:` while the check fails, the claim is rejected: *"Completion is decided by the check, not by your claim. Fix exactly what the check reports"* — including the end of the check output in the prompt, where test runners put the failure.
 2. **Regression detection** — if the score drops compared to the previous run, the model immediately gets a regression prompt: inspect recent changes (`git diff`/`git log`), fix the regression before doing anything else. Critical for multi-day runs where a refactoring silently breaks tests.
 3. **Real proof of progress** — a new best score counts as measurable progress and feeds the no-progress audit (see [section 7](#7-error-and-failure-handling)).
 4. **Objective feedback** — every loop prompt contains the current check status:
@@ -357,14 +359,14 @@ The loop is designed to run unattended for days. Overview of all situations:
 
 | Situation | Behavior |
 |-----------|----------|
-| **Transient model/provider error** (crash, rate limit, timeout, empty response, `stopReason: "error"`) | Automatic retry with exponential backoff: 5 s → 10 s → 20 s → … → max. 5 min. Then a "recover" prompt: briefly re-orient and continue. |
-| **Context-pressure failure** (`length` with ≤32 output tokens, or a 400/context/token error at ≥85% context) | LLM-independent emergency compaction, then one recovery turn. Two emergency attempts are allowed; a third consecutive failure pauses with state preserved instead of retrying forever. |
+| **Transient model/provider error** (crash, rate limit, timeout, empty response, `stopReason: "error"`) | Automatic retry with exponential backoff: 5 s → 10 s → 20 s → … → max. 5 min. Then a "recover" prompt: briefly re-orient and continue. A turn counts once, after pi's own retries of it have failed too; ten such turns in a row pause the loop. |
+| **Context-pressure failure** (`length` with ≤32 output tokens, or a 400/context/token error at ≥85% context) | LLM-independent emergency compaction, then one recovery turn. A third failure without a completed turn in between waits out a cooldown (60 s, doubling) and tightens the summary; after three cooldowns the loop pauses with state preserved. |
 | **Model repeats the same answer** (fingerprint comparison, 2× identical) | Stuck intervention: a rotating recovery strategy is injected (see below), with escalating delay 2 s → 4 s → … → 60 s. **Never pauses.** |
 | **Model repeats a *near*-identical answer** (≥ 80% similarity on word trigrams, digits masked — catches rephrasings like "Already exists. Let me continue with improvements…") | Also a stuck intervention. |
 | **Same answer 3×+ in the recent window** (including alternating A-B-A-B) | Also a stuck intervention. |
 | **3 turns without a single tool call** (pure narration instead of work) | Also a stuck intervention. |
 | **Degenerate generation** (same sentence ≥ 4×, one word ≥ 16× consecutively, or a phrase of up to four words ≥ 8× consecutively in *one* response) | Response is stored truncated (context hygiene) + stuck intervention. Sentence loops are aborted at ≥ 6 repeats while streaming; word/phrase runs abort at their consecutive thresholds. The abort enters automatic stuck recovery instead of pausing. |
-| **Same tool result/error 3× in a row** | Also a stuck intervention. |
+| **Same tool calls with the same results 3 turns in a row** | Also a stuck intervention. |
 | **Same question repeated 2×** | Also a stuck intervention. |
 | **3 consecutive stuck interventions** | Hard-reset escalation: the recent response openings are injected as banned phrases; the first action of the turn **must** be a tool call (no text before it). If `--rescue-model` is set: a rescue turn instead (see below). |
 | **5 consecutive stuck interventions** | Auto-compaction: the context is compacted (repetitive filler sentences are explicitly excluded from the summary) so the repetition pattern leaves the context window. |
@@ -401,7 +403,7 @@ Additional defense layers against endless rambling from weaker models:
 - **Rescue model** (`--rescue-model M`): from 3 consecutive stuck interventions, a stronger model takes over for one turn, cleans up, and leaves a clear plan (`PROGRESS.md`, `IMPROVEMENTS.md`, `NEXT:` line).
 - **Auto-compaction**: from 5 consecutive stuck interventions, the context is compacted — a fresh context window often breaks fixations better than any prompt intervention.
 - **Emergency context recovery**: at context saturation, loop mode can bypass the failing summarization model. It creates a bounded local summary from loop state, file-operation metadata, and excerpts from `GOAL.md`, `PROGRESS.md`, `IMPROVEMENTS.md`, and `ASSUMPTIONS.md`. Normal Pi compaction remains preferred when it works.
-- **Circuit breaker**: after two emergency recoveries without a successful assistant turn, the third context-pressure failure pauses the loop. Run `/compact` and then `/loop resume` after addressing the context; ordinary temporary provider outages still use backoff.
+- **Circuit breaker**: after two emergency recoveries without a successful assistant turn, the third context-pressure failure starts a cooldown, and the loop pauses once three cooldowns are spent. A compaction that succeeds does not reset this count; only a completed turn does. Then run `/compact` and then `/loop resume` after addressing the context; ordinary temporary provider outages still use backoff.
 - **Prompt variation**: the "continue" prompt is slightly varied — identical prompts encourage identical (repetitive) answers.
 - **Backlog-driven improve mode**: after `LOOP_DONE` in endless mode, the loop works through an `IMPROVEMENTS.md` backlog: concrete items with file paths and an acceptance criterion; vague items ("add support for other platforms") are forbidden. Implement the top item, check it off.
 
@@ -593,7 +595,7 @@ This lets you compare which model or goal phrasing runs stably (few intervention
 
 ## 11. Internals & tuning constants
 
-Constants at the top of `extensions/index.ts`:
+Constants in `extensions/index.ts` and `src/` (`stuck.ts`, `next-step.ts`, `repetition.ts`, `context-recovery.ts`, `loop-log.ts`). What happens after a turn is decided in `src/next-step.ts`, without side effects; the extension carries the decision out:
 
 | Constant | Value | Meaning |
 |----------|-------|---------|
@@ -639,7 +641,7 @@ Because that is the use case: a product that keeps growing over days. In endless
 That is exactly what `--check` is for. The loop only believes the exit code of the check command, never the model's claim.
 
 **What happens during a rate limit in the middle of the night?**
-Retry with exponential backoff up to max. 5 min between attempts, unlimited retries. In the morning, `err N` in the status bar shows how often it struggled.
+Retry with exponential backoff up to max. 5 min between attempts. Ten failed turns in a row, about 20 minutes, pause the loop; `/loop resume` continues it. In the morning, `err N` in the status bar shows how often it struggled.
 
 **Can I use different models for planning and execution?**
 Yes — that is the recommended workflow: `/loop goal <goal>` (only sets the goal), `/loop prepare --model <strong model>` (writes `GOAL.md` + check script), `/loop run --model <cheap model>` (works through the specification). The loop model is stored and restored on auto-resume after a restart.
@@ -654,7 +656,7 @@ Yes. A normal message is fed into the loop as steering. `Esc` pauses the loop (d
 Pi's automatic compaction is the primary defense. If its summarization request itself no longer fits, loop mode recognizes the resulting low-output `length`/context error and performs one bounded, LLM-independent emergency compaction. A circuit breaker pauses after repeated failed recoveries instead of making the context larger with endless retries. Long-term orientation should still live in `GOAL.md`, `PROGRESS.md`, and git history.
 
 **What if the check script itself is broken?**
-Warning in the UI, the loop continues undisturbed (the check never blocks). `/loop resume --check "corrected CMD"` sets a new check command.
+Warning in the UI, and the loop continues; after three turns in a row whose check could not run it pauses. `/loop resume --check "corrected CMD"` sets a new check command.
 
 **Does this work with local models (Ollama/vLLM)?**
 Yes — the loop is model-agnostic and specifically hardened for weaker models (repetition and degeneration detection, sampling penalties, rescue model, auto-compaction, completion verification via check, error retry). Recommendation for small models: a more concrete goal, always `--check`, set `--rescue-model <strong model>`, possibly `--max` for the first run.

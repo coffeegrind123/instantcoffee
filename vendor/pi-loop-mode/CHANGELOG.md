@@ -1,5 +1,25 @@
 # Changelog
 
+## 2.5.4-forge.2
+
+Behaviour changes:
+
+- Flags that cannot be read (`--max ten`, a missing value, an unclosed quote) are errors and change nothing. `--delay` and `--check-timeout` accept `45s`, `5m`, `1h`; `5m` used to mean 5 seconds.
+- `/loop run` and `/loop resume` apply every flag. A new `--check` starts without the old check's scores.
+- `--max` also bounds turns that report `LOOP_DONE:` or `LOOP_BLOCKED:`, and rescue turns. The `loop` tool cannot resume a loop whose cap is spent.
+- A provider error counts once per loop turn, after pi's own retries, instead of once per retry.
+- A check that times out is stopped with everything it started. Its output is quoted from the end, and output beyond pi's limit is reported as such.
+
+Fixes:
+
+- The loop no longer pauses as "aborted by operator" when it compacts a stuck or saturated context.
+- A context that overflows again after every successful compaction reaches the cooldowns and the pause.
+- `/loop start` with an unknown `--model`, or without a goal, leaves the running loop alone.
+- `/loop start` and `/loop resume` during a rescue turn hand the session back to the loop's model.
+- The approval dialog for a check the model wrote shows the whole command, with hidden characters spelled out.
+- Different commands that print the same thing are not a repeat; repeated lines without a full stop are.
+- `Done when:` on a line of its own, line breaks inside `--check`, and `**LOOP_DONE**:` are understood.
+
 ## 2.5.4
 
 - **Early 512k-model compaction guidance**: documented project settings that reserve the full 65,536-token output budget and keep 150k recent tokens, preventing tool-heavy sessions from reaching the hard context boundary.

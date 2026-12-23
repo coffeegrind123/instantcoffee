@@ -2443,3 +2443,39 @@ convenience with an empty goal. Empty arguments now read as `status`.
 **306 → 310**, `tests/bare-loop.test.ts`: `""`, `"   "` and `"\t"` show the
 status and send no loop turn (all three red before the fix), and the control,
 `/loop <goal>`, still starts a loop.
+
+## The loop that paused itself, and an ordered decision after every turn
+
+An audit against pi 1.11.0, with the loop running in pi's own `AgentSession` on
+its scripted provider, found that several rules lost to whatever returned before
+them. The user-visible list is in `CHANGELOG.md`; these are the reasons that the
+code alone does not show.
+
+- **The loop's compaction aborts the loop's run.** pi's `compact()` starts with
+  `abort()`, so a compaction asked for in `agent_end` makes `agent_settled` report
+  `aborted: true`. The handler that pauses on an operator's Esc took it for one.
+  `requestCompaction` marks the abort as the loop's own, and only while a run is
+  in progress: set between runs, the mark would hide a real Esc in the next one.
+- **`agent_end` was a ladder of early returns.** The iteration cap stood below the
+  `LOOP_DONE:` rule, which returns, so a run that reported done every turn had no
+  cap. `src/next-step.ts` now holds the order as one pure function and
+  `takeStep` carries the result out. Runs end in one place, `deactivate`.
+- **pi retries inside the run.** It sends an `agent_end` for each attempt and one
+  `agent_settled`. Provider errors are counted at the settle; before, ten
+  "consecutive failures" were three turns, and the loop's retry timer could fire
+  while pi's retry was still streaming.
+- **A successful compaction proves nothing about the next request.** Resetting the
+  recovery ladder on it let a context that can never fit retry without a pause.
+  Only a completed turn resets it.
+- **A timeout signals one process.** pi terminates the bash it spawned; the check
+  runs in a process group of its own so that the wrapper can pass that on.
+
+The operator's own `/compact` needs nothing here: `.pi/extensions/compaction-guard`
+holds the shared lock for pi's compactions, and `sendLoopTurn` already waits for
+any holder. Without that extension a `--delay` timer can start a turn during one.
+
+`src/arguments.ts` has no imports and exports `LOOP_FLAGS`, so other packages can
+recognise the flags by the same grammar.
+
+Tests: 310 → 410. `tests/host.ts` is a scripted pi whose `compact()` aborts the run
+it is called in, as pi's does.

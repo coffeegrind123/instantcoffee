@@ -25,11 +25,11 @@ When loop mode is active, every turn must advance the loop goal in a small, conc
 ## Commands
 
 ```text
-/loop goal <goal[. Done when: criteria]> [--max N] [--delay S] [--check "CMD"] [--check-timeout S] [--file GOAL.md] [--model M] [--rescue-model M] [--until-done]
+/loop goal <goal[. Done when: criteria]> [--max N] [--delay T] [--check "CMD"] [--check-timeout T] [--file GOAL.md] [--model M] [--rescue-model M] [--until-done]
 /loop prepare [--model M] [--file F]
-/loop run [--model M] [--rescue-model M]
+/loop run [flags]
 /loop start <goal> [flags]        # goal + run in one step
-/loop resume [--max N] [--check "CMD"] [--model M] [--rescue-model M]
+/loop resume [flags]
 /loop status
 /loop stats
 /loop finish                      # soft stop: finish current iteration, then stop
@@ -41,7 +41,7 @@ Recommended workflow: `/loop goal` (set only), `/loop prepare --model <strong mo
 
 - Default is **endless**: no iteration cap, `LOOP_DONE` does not stop the loop.
 - `--max N` sets an optional iteration cap (pauses at N; `/loop resume` continues).
-- `--delay S` waits S seconds between iterations.
+- `--delay T` waits between iterations: seconds or a duration (`90`, `45s`, `5m`, `1h`).
 - `--check "CMD"` sets an objective goal function: a shell command run after every iteration. Exit 0 = criteria met. Print `SCORE: <n>` (higher = better) for progress/regression tracking.
 - `--until-done` stops the loop on verified completion (goal check passes; without a check: `LOOP_DONE:`).
 - `--model M` selects the model per phase (`provider/id` or unique id substring).
