@@ -15,20 +15,14 @@ each answers a different question:
 ./scripts/bench.sh --full        # how fast, and is MTP paying for itself
 ./scripts/ab-think-lang.sh       # is THINK_LANG earning its place
 
-./scripts/rtk.sh --check         # do rtk's filters still match the allow-list
 
 # No GPU needed — the same checks CI runs:
 python3 scripts/test_repeat_detector.py   # 14 unit tests
 python3 scripts/test_cjk_detector.py      # CJK leak detector, both directions
 (cd vendor/pi-loop-mode && npm test)      # 39 tests for the /loop fork
 (cd vendor/prinny-channel && npm test)    # 296 tests for the Matrix channel
-(cd vendor/rtk-pi && node --experimental-strip-types --test tests/*.test.ts)
 docker compose --profile tools config     # validate compose
 ```
-
-`rtk.sh --check` is the odd one out: it tests a binary this repo does not own,
-because `vendor/rtk-pi`'s allow-list is a set of claims about that binary's
-behaviour. It needs no GPU and no stack — only the pinned rtk.
 
 ## bench.sh measures the engine, not the proxy
 
@@ -258,7 +252,6 @@ not synthesised.
 | --- | --- |
 | `cd vendor/pi-loop-mode && npm test` | Test the vendored `/loop` fork (39 tests, no install) |
 | `cd vendor/prinny-channel && npm test` | Test the Matrix channel (296 tests, no install) |
-| `cd vendor/rtk-pi && node --experimental-strip-types --test tests/*.test.ts` | Test the rtk gate (28 tests, no install) |
 
 ---
 

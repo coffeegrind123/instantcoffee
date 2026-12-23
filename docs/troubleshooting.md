@@ -193,21 +193,6 @@ The mcp2cli install lost its SDK pin. MCP Python SDK 2.0.0 renamed that field
 and mcp2cli 3.3.1 still reads the old name. `./scripts/mcp.sh --install`
 reinstalls with `mcp==${MCP_SDK_VERSION}` and fixes it.
 
-**A command's output in the session looks nothing like what I get in my own shell.**
-That is rtk, and it is doing its job — `git status` comes back as a compact stat
-block, a test run comes back as its failures. `./scripts/rtk.sh --status` lists
-exactly which commands this applies to; everything else is untouched. If you need the
-raw bytes for one session, launch with `RTK_DISABLED=1`; to turn it off for good,
-set `RTK_ENABLED=0` in `.env`.
-
-The case that is *not* normal is output that looks wrong rather than short —
-a count that disagrees with reality, a test run that reports success when it
-failed. Run `./scripts/rtk.sh --check` first: it re-runs every measurement the
-allow-list rests on, including that a failing pytest still exits non-zero and
-still names what broke. If that passes and the output is still wrong, the command
-does not belong on the allow-list — take it out of `vendor/rtk-pi/src/gate.ts`
-and record why, the way the entries already there do.
-
 **pi in the container takes a minute and a half to show anything.**
 Fixed 2026-11-01: it was 77-89 s to the first screen, because the extensions
 loaded from the Windows bind mount (111 s for the set, against 3-5 s from local

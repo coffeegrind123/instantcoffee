@@ -20,7 +20,7 @@ import unittest
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 LIB = os.path.join(REPO, "scripts", "lib.sh")
-PACKAGES = ["pi-toolresult-guard", "pi-loop-mode", "pi-subagents-lite", "rtk-pi", "pi-persona"]
+PACKAGES = ["pi-toolresult-guard", "pi-loop-mode", "pi-subagents-lite", "pi-persona"]
 
 
 def run(script: str) -> subprocess.CompletedProcess:

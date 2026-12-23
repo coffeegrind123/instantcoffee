@@ -69,7 +69,7 @@ discovered)`, `resource-loader.js:651`). `scripts/pi-local.sh` therefore fixes i
 
 ```
    1 stack   2 browser-guard   3 loop   4 compaction-guard
-   5 subagents   6 prinny   7 rtk
+   5 subagents   6 prinny
 ```
 
 Three of this extension's four jobs depend on running **after** `pi-loop-mode`:

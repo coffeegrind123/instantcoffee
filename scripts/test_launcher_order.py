@@ -114,7 +114,6 @@ exit 0
             "BROWSER_MCP_ENABLED": "0",
             "OBSERVE_ENABLED": "0",
             "PRINNY_ENABLED": "0",
-            "RTK_ENABLED": "0",
             "PERSONA_ENABLED": "0",
             "MCP2CLI_ENABLED": "0",
             "THINK_LANG": "off",

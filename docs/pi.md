@@ -191,8 +191,8 @@ is read at all, and the verdict words are gone. See AK5 in
 **One thing to know about `--check`, because it is the sharpest edge here.** The
 command runs with `bash -lc` once per iteration, for the life of the run and
 across `/loop resume`, through `pi.exec` — which emits no `tool_call`, so nothing
-in this stack reviews it: not the Matrix permission relay, not `rtk-pi`'s gate,
-not the compaction guard's output cap. Typed by you in the terminal that is
+in this stack reviews it: not the Matrix permission relay, not the
+compaction guard's output cap. Typed by you in the terminal that is
 exactly right, and unchanged. Two other routes to the same field are narrower:
 
 ```
@@ -331,14 +331,12 @@ session) and everything under `vendor/` does not. forge is in the path either
 way, because the child resolves the same provider, so the reasoning passthrough
 and the real `finish_reason` apply to subagent turns too.
 
-That default is wrong in one direction and right in the other, so the fork does
-both:
+That default is adjusted in one direction only, by denial:
 
 | | in a subagent | why |
 | --- | --- | --- |
 | compaction guard | yes, by discovery | a child that blows its own window returns nothing |
 | forge patches | yes, server-side | same provider, same proxy |
-| `rtk` | **put back** | a child running `bash` uncompressed is the session that can least afford it |
 | `/loop` | **not given** | it keeps its loop in module scope, and a child binds the same module — see below |
 | `prinny` + its skills | **denied outright** | the model spawns subagents on its own initiative; they do not get to post to Matrix |
 
@@ -925,8 +923,7 @@ Checked against pi 1.4.0 on 2026-10-31: every extension here loads clean and the
 standing prompt cost is unchanged. `context/pi-1.4-audit-2026-10-31.md` has what
 changed and what was fixed. The browser now runs through pi's own built-in MCP
 (`.pi/extensions/browser-mcp.ts`), which replaced pi-mcp-adapter; see
-`docs/context-budget.md`. pi's network traffic is off: `PI_TELEMETRY=0` stops the
-install ping to pi.dev and provider attribution, `PI_OFFLINE=1` the catalog
+`docs/context-budget.md`. pi's network traffic is off: `PI_OFFLINE=1` stops the catalog
 refresh, version check and download-on-demand. `PI_AUTO_UPDATE` above still
 works; it is plain npm, run by this launcher.
 

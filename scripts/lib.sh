@@ -279,7 +279,7 @@ installed_pi_version() {
 # One directory per launch: a running session may still spawn subagents from its
 # own copy, so only copies older than a day are pruned. prinny-channel is not
 # copied (it carries a server runtime and is off by default).
-MIRROR_PACKAGES=(pi-toolresult-guard pi-loop-mode pi-subagents-lite rtk-pi pi-persona)
+MIRROR_PACKAGES=(pi-toolresult-guard pi-loop-mode pi-subagents-lite pi-persona)
 mirror_extensions() {
   local repo=$1 base=$2 dir p
   mkdir -p "$base" || return 1

@@ -4,7 +4,7 @@
 # HAND-EDITING THIS FILE IS EXPECTED. scripts/update.sh writes only the fields
 # it owns — updated_utc, llama_image, llama_image_digest, llama_image_prev,
 # forge_version, model_repo, model_file, model_file_sha256, model_repo_modified,
-# context_size, kv_cache, rtk_version, rtk_filters, verified, and (with
+# context_size, kv_cache, verified, and (with
 # --observe) observe_commit — and it now writes
 # them IN PLACE (lock_set in scripts/lib.sh). Everything else here, including
 # the indented prose under an owned key, is left alone.
@@ -207,9 +207,6 @@ context_size_note   = CHANGED 2026-10-31, was 98304: windows are now per mode
                       automatically and says so.
                       PRIOR 65536: a 44511-token request answered in 23.9 s and
                       a 97936-token one refused; +384 MiB over the old 32K f16.
-rtk_version         = 0.45.0
-rtk_filters         = allow-list verified
-rtk_filters_note    = 2026-08-16, ./scripts/rtk.sh --check
 ovis_bundle         = remote-v40
 ovis_bundle_note    = devswha/ovis prebuilt linux bundle (herdr 0.9.3, bun 1.4.2), pinned by sha256 in Dockerfile.pi (ARG OVIS_*); end to end measured 2026-11-01 (HANDOFF part 22)
 kv_cache            = q8_0/q8_0

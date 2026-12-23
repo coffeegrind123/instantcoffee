@@ -237,8 +237,7 @@ the pins are the whole point. It is heavily commented; that file, not this one,
 is the reference. For machine-local changes that should not be committed, put the
 same keys in `.env.local` and the scripts will merge it on top.
 
-pi itself is kept off the network: `PI_TELEMETRY=0` and `PI_OFFLINE=1` stop its
-install ping to pi.dev, its provider attribution and its startup checks (pi
+pi itself is kept off the network: `PI_OFFLINE=1` stops its startup checks (pi
 updates are the launcher's job, `PI_AUTO_UPDATE`). Orchestrator mode, which
 sends subagent work to DeepSeek, is off unless you turn it on
 ([docs/orchestrator.md](docs/orchestrator.md)).
@@ -275,14 +274,6 @@ One command updates every pinned component:
    back up on them.** An update that breaks inference does not get to stay.
 6. Rewrites `versions.lock` with the resolved image digest — commit it, that file is
    the record of what was actually verified working.
-
-`update.sh` does not bump rtk — `RTK_VERSION` in `.env` is moved by hand, because
-raising it means re-measuring the allow-list. What it *does* do, in the same pass
-that smoke-tests the stack, is run `./scripts/rtk.sh --check` and record the
-answer in `versions.lock` as `rtk_filters`. A failure there warns rather than
-rolls back: rtk breaking means bash output stops being compressed, not that
-inference regressed, and tearing down a verified llama/forge update over it would
-be the wrong trade.
 
 ## Where to read more
 

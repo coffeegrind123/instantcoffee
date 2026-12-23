@@ -784,10 +784,9 @@ fi
 # tools, so it costs the window nothing; a dashboard that is not running costs
 # one failed request per ten seconds, never a stalled turn.
 #
-# It has to be handed to children explicitly: a child does not inherit -e, and
-# SUBAGENT_EXTRA_EXTENSIONS REPLACES the fork's default list (rtk-pi) rather
-# than adding to it, so this appends to whatever list is in effect. The
-# extension is inert without OBSERVE_URL, which is what makes it safe for a
+# It has to be handed to children explicitly: a child does not inherit -e, so
+# this appends to whatever SUBAGENT_EXTRA_EXTENSIONS holds. The extension is
+# inert without OBSERVE_URL, which is what makes it safe for a
 # child to also discover it under .pi/extensions/ when pi runs in this repo.
 OBSERVE_EXT="$REPO_ROOT/.pi/extensions/observe/index.ts"
 OBSERVE_NOTE=""
@@ -809,7 +808,7 @@ if [[ "$(env_get OBSERVE_ENABLED)" == "1" ]]; then
     pi_flags+=(-e "$OBSERVE_EXT")
 
     if [[ -n "$SUBAGENTS_NOTE" ]]; then
-      OBSERVE_EXTRAS="${SUBAGENT_EXTRA_EXTENSIONS-$REPO_ROOT/vendor/rtk-pi/extensions/index.ts}"
+      OBSERVE_EXTRAS="${SUBAGENT_EXTRA_EXTENSIONS-}"
       export SUBAGENT_EXTRA_EXTENSIONS="${OBSERVE_EXTRAS:+$OBSERVE_EXTRAS,}$OBSERVE_EXT"
     fi
 
@@ -893,69 +892,6 @@ if [[ "$(env_get PRINNY_ENABLED)" == "1" ]]; then
   fi
 fi
 
-# rtk — compresses the output of an allow-list of bash commands before pi sees
-# it. Loaded by absolute path like everything else above, from vendor/rtk-pi
-# rather than by `rtk init --agent pi`: that writes into whichever project pi was
-# started in, which is your project, not this checkout.
-#
-# On by default, and safe to leave on with no binary installed — the extension
-# warns once at load and filters nothing, so the session is never worse than it
-# would have been. That is why this checks for the extension but does not check
-# for rtk itself: a missing binary is a note, not a launch-time decision.
-#
-# It filters an allow-list, not everything, because some of rtk's filters return
-# output that is wrong rather than short. vendor/rtk-pi/FORK.md has the
-# measurements; ./scripts/rtk.sh --check re-runs them.
-#
-# Loaded AFTER vendor/prinny-channel, and that order is load-bearing rather than
-# incidental. Both register a `tool_call` handler, pi runs them in registration
-# order, and prinny's is the Matrix permission relay: it shows the approver
-# `describeCall(toolName, event.input)` and blocks by returning `{block:true}`,
-# which makes pi return from `emitToolCall` immediately. So with prinny first,
-# the command a person is asked to approve is the command the model wrote, and a
-# blocked command is never handed to rtk at all. The other way round the relay
-# would quote `rtk git status` for a model that asked for `git status`, which is
-# an approval for a command nobody typed. (`permissionMode` is `off` by default,
-# so this only bites a session that has turned the relay on — which is exactly
-# the session that cares.)
-RTK_DIR="$EXT_ROOT/vendor/rtk-pi"
-RTK_NOTE=""
-if [[ "$(env_get RTK_ENABLED)" == "1" ]]; then
-  if [[ -r "$RTK_DIR/extensions/index.ts" ]]; then
-    pi_flags+=(-e "$RTK_DIR/extensions/index.ts")
-
-    # Exported here rather than in scripts/rtk.sh, because rtk.sh is not in the
-    # path that matters: the extension shells out to `rtk rewrite` itself, and
-    # the rewritten command (`rtk git status`) is then run by pi's bash tool.
-    # Both inherit THIS environment and neither goes through rtk.sh, so setting
-    # it there alone would leave a stack meant to run with the network unplugged
-    # relying on rtk's own default. It is off by default upstream; this makes it
-    # off because the checkout says so.
-    export RTK_TELEMETRY_DISABLED=1
-    if command -v rtk >/dev/null 2>&1 || [[ -x "$HOME/.local/bin/rtk" ]]; then
-      RTK_NOTE=", rtk"
-      # A filter set that does not match the pin is the one failure here that is
-      # invisible from inside a session: commands keep working and quietly report
-      # something else. Say it at launch, where it can be acted on.
-      WANT_RTK="$(env_get RTK_VERSION)"
-      HAVE_RTK="$( { command -v rtk >/dev/null 2>&1 && rtk --version || "$HOME/.local/bin/rtk" --version; } 2>/dev/null \
-                   | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -n1)"
-      if [[ -n "$WANT_RTK" && -n "$HAVE_RTK" && "$WANT_RTK" != "$HAVE_RTK" ]]; then
-        warn "rtk ${HAVE_RTK} is installed but .env pins ${WANT_RTK}."
-        warn "The allow-list in vendor/rtk-pi was measured against ${WANT_RTK}."
-        warn "Align them: ./scripts/rtk.sh --install   (then ./scripts/rtk.sh --check)"
-        RTK_NOTE=", rtk (${HAVE_RTK}, pin says ${WANT_RTK})"
-      fi
-    else
-      dim "rtk is not installed — bash output will not be filtered this session."
-      dim "Install it once with: ./scripts/rtk.sh --install"
-      RTK_NOTE=", rtk (not installed)"
-    fi
-  else
-    warn "$RTK_DIR is missing — bash output will not be filtered."
-  fi
-fi
-
 # /persona comes from vendor/pi-persona — a port of openclaude's /identity
 # system (see vendor/pi-persona/FORK.md). Loaded by absolute path like everything
 # above, so the same code runs whatever directory pi was started in.
@@ -971,7 +907,7 @@ fi
 # mode, ~2,718 in `lean`, against a 32,768-token window. `/persona status` prints
 # the live number; the wire measurements are in FORK.md.
 #
-# Loaded AFTER vendor/rtk-pi and everything else, and the order matters for one
+# Loaded AFTER everything else, and the order matters for one
 # reason: `before_agent_start` handlers CHAIN, each seeing the previous one's
 # result as `event.systemPrompt`. This one PREPENDS its block, which is where
 # openclaude puts it and why the persona is read as identity rather than as
@@ -1511,5 +1447,5 @@ if [[ "$STACK_BACKEND" == "local" ]]; then
 fi
 
 echo "pi -> ${BASE}  [backend: ${STACK_BACKEND}/${BACKEND_PROVIDER}]  main: ${MAIN_MODEL}  subagents: ${BANNER_SUBAGENT_MODEL}  advisor: ${BANNER_ADVISOR_MODEL}  (${BANNER_CACHE_POLICY}${CATALOG_NOTE})"
-echo "   ${CTX_FILES_NOTE}${THINK_NOTE}${MCP_NOTE}${BROWSER_NOTE}${GHIDRA_NOTE}${WEB_RULES_NOTE}${DELEGATE_NOTE}${RTK_NOTE}${STACK_NOTE}${TEAM_SOLVE_NOTE}${LOOP_NOTE}${CGUARD_NOTE}${SUBAGENTS_NOTE}${ORCH_NOTE}${PRINNY_NOTE}${PERSONA_NOTE}${OBSERVE_NOTE}${EXT_NOTE}${HERDR_NOTE}"
+echo "   ${CTX_FILES_NOTE}${THINK_NOTE}${MCP_NOTE}${BROWSER_NOTE}${GHIDRA_NOTE}${WEB_RULES_NOTE}${DELEGATE_NOTE}${STACK_NOTE}${TEAM_SOLVE_NOTE}${LOOP_NOTE}${CGUARD_NOTE}${SUBAGENTS_NOTE}${ORCH_NOTE}${PRINNY_NOTE}${PERSONA_NOTE}${OBSERVE_NOTE}${EXT_NOTE}${HERDR_NOTE}"
 exec pi "${LAUNCH_ARGS[@]}"

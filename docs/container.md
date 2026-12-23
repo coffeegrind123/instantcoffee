@@ -1,7 +1,7 @@
 # Running pi in a container
 
 `Dockerfile.pi` builds an image that carries the pi coding agent and everything
-pi reaches for — the browser stack, `rtk`, `mcp2cli`, `uv`, a docker client — so
+pi reaches for — the browser stack, `mcp2cli`, `uv`, a docker client — so
 a session can be given its own home directory instead of sharing yours.
 
 It is optional. Nothing else in this repo needs it, and `scripts/pi-local.sh`
@@ -19,7 +19,7 @@ no inference container or host GPU is involved.
    ┌──────────────────────────────┐
    │ pi          (pi-local.sh)    │
    │ Chrome + Zendriver MCP       │
-   │ rtk, mcp2cli, uv, docker CLI │
+   │ mcp2cli, uv, docker CLI      │
    └──────┬───────────────┬───────┘
           │               │  /var/run/docker.sock
           │               └──────────────►  docker compose  →  forge + llama
@@ -51,7 +51,6 @@ Version pins are build args, defaulting to the values `.env` holds:
 | Arg | Default | Kept in step with |
 | --- | --- | --- |
 | `PI_VERSION` | `latest` | — (`PI_AUTO_UPDATE` moves it after install) |
-| `RTK_VERSION` | `0.45.0` | `RTK_VERSION` |
 | `MCP2CLI_VERSION` | `3.3.1` | `MCP2CLI_VERSION` |
 | `MCP_SDK_VERSION` | `1.29.0` | `MCP_SDK_VERSION` |
 
@@ -289,7 +288,7 @@ binary, which is also `command pi` when you want stock pi. A home seeded before
 | | |
 | --- | --- |
 | `pi` | global npm, installed with `--ignore-scripts` to match how `pi-local.sh` updates it |
-| `rtk`, `mcp2cli`, `uv` | `/usr/local/bin` |
+| `mcp2cli`, `uv` | `/usr/local/bin` |
 | zendriver-mcp-next | `/opt/zendriver-mcp-next` (its own venv, MCP SDK 2.x), pinned to a commit; `bin/zendriver-mcp` is the first place `ZENDRIVER_MCP_BIN` falls back to |
 | Ghidra 12.2 + JDK 25 + ghidra-mcp-next | `/opt/ghidra`, `/opt/jdk-ghidra`, `/opt/ghidra-mcp-next` (Python 3.13 venv), x86-64 only; used when `GHIDRA_MCP_ENABLED=1` |
 | Chrome + Xvfb on `:99` | matches `BROWSER_MCP_DISPLAY` |
@@ -303,8 +302,7 @@ missing at run time. (pi-mcp-adapter used to be the one exception, installed
 into `~/.pi/agent/npm` on first run; it was retired for pi's built-in MCP on
 2026-10-31, which ships with pi itself.)
 
-pi's own network traffic: the image sets `PI_TELEMETRY=0` (no install ping to
-pi.dev, no provider attribution). `PI_OFFLINE=1` (no catalog refresh, version
+pi's own network traffic: `PI_OFFLINE=1` (no catalog refresh, version
 check, package update checks or fd/rg downloads, which is why `fd-find` and
 `ripgrep` are installed) comes from `pi-local.sh`, which sets it for the local
 backend only. It is deliberately not an image `ENV`: the launcher reads an
@@ -492,7 +490,6 @@ Stack checkout: /home/piuser/qwen3.8-forge
 Docker: 29.3.1 (socket reachable)
 forge: up, model loaded (host.docker.internal:8081)
 pi:      0.84.3
-rtk:     rtk 0.45.0
 ...
 ```
 

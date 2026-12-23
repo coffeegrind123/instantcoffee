@@ -70,7 +70,6 @@ FROM node:22
 # Pins. Every one of these is a version the stack is tested against; .env holds
 # the same numbers and scripts/pi-local.sh warns when the two drift apart.
 ARG PI_VERSION=latest
-ARG RTK_VERSION=0.45.0
 ARG MCP2CLI_VERSION=3.3.1
 ARG MCP_SDK_VERSION=1.29.0
 
@@ -81,16 +80,11 @@ ENV TZ="Europe/Helsinki"
 ENV HOME="/home/piuser"
 ENV DISPLAY=:99
 ENV CHROME_PATH=/usr/bin/google-chrome
-# rtk's telemetry is opt-in and off by default; pinned off here too because this
-# stack is meant to run with the network unplugged.
-ENV RTK_TELEMETRY_DISABLED=1
-# pi's own: no install ping to pi.dev, no provider attribution (PI_TELEMETRY).
-# context/pi-1.4-audit-2026-10-31.md has what it stops. PI_OFFLINE is NOT set
+# PI_OFFLINE is NOT set
 # here: pi-local.sh defaults it to 1 for the local backend and leaves hosted
 # (anthropic) launches online. An image-level value counts as an explicit
 # caller override, so it kept hosted sessions offline and made
 # `mode.sh anthropic` refuse to switch.
-ENV PI_TELEMETRY=0
 # Marker. scripts/pi-container.sh tests this to know it is already inside and
 # should just run pi rather than reach for docker. A purpose-built variable
 # rather than sniffing for /opt/zendriver-mcp or a PINNED_* value: those are
@@ -98,8 +92,7 @@ ENV PI_TELEMETRY=0
 ENV PI_AGENT_CONTAINER=1
 # Recorded in the image so `docker inspect` answers "what is actually installed"
 # without cross-referencing .env.
-ENV PINNED_RTK_VERSION=${RTK_VERSION} \
-    PINNED_MCP2CLI_VERSION=${MCP2CLI_VERSION} \
+ENV PINNED_MCP2CLI_VERSION=${MCP2CLI_VERSION} \
     PINNED_MCP_SDK_VERSION=${MCP_SDK_VERSION}
 ENV PATH="/home/piuser/.local/bin:/usr/local/bin:$PATH"
 
@@ -176,7 +169,7 @@ RUN curl -fsSL https://cli.github.com/packages/githubcli-archive-keyring.gpg \
 # Installed into the IMAGE, not into $HOME. $HOME is the bind mount, so
 # anything the build writes there is thrown away the moment the volume is
 # attached — the classic way a "built-in" tool turns out to be missing at run
-# time. Same reasoning for rtk and mcp2cli below.
+# time. Same reasoning for mcp2cli below.
 RUN curl -LsSf https://astral.sh/uv/install.sh \
       | env UV_INSTALL_DIR=/usr/local/bin INSTALLER_NO_MODIFY_PATH=1 sh && \
     /usr/local/bin/uv --version
@@ -194,41 +187,6 @@ ENV UV_TOOL_DIR=/opt/uv-tools \
     UV_TOOL_BIN_DIR=/usr/local/bin
 RUN uv tool install "mcp2cli==${MCP2CLI_VERSION}" --with "mcp==${MCP_SDK_VERSION}" && \
     mcp2cli --version
-
-# ── rtk ──────────────────────────────────────────────────────────────────────
-# Pinned binary rather than an unpinned installer: rtk shipped 45 minor versions
-# in its first seven months and its filters are what decides what a bash command
-# REPORTS to the model. An unpinned filter set can change that between two
-# sessions with nothing in the checkout to show for it.
-#
-# scripts/pi-local.sh checks `command -v rtk` before ${HOME}/.local/bin/rtk, so
-# /usr/local/bin wins and survives the home mount. Verify with
-# `./scripts/rtk.sh --status` and re-measure with `./scripts/rtk.sh --check`.
-RUN set -eux; \
-    case "$(uname -m)" in \
-      x86_64|amd64)  asset=rtk-x86_64-unknown-linux-musl.tar.gz ;; \
-      aarch64|arm64) asset=rtk-aarch64-unknown-linux-gnu.tar.gz ;; \
-      *) echo "no rtk release build for $(uname -m)" >&2; exit 1 ;; \
-    esac; \
-    base="https://github.com/rtk-ai/rtk/releases/download/v${RTK_VERSION}"; \
-    tmp="$(mktemp -d)"; \
-    curl -fsSL --max-time 120 -o "$tmp/$asset" "$base/$asset"; \
-    if curl -fsSL --max-time 30 -o "$tmp/checksums.txt" "$base/checksums.txt"; then \
-      want="$(awk -v a="$asset" '$2 == a || $2 == "*"a {print $1; exit}' "$tmp/checksums.txt")"; \
-      got="$(sha256sum "$tmp/$asset" | awk '{print $1}')"; \
-      if [ -n "$want" ] && [ "$want" != "$got" ]; then \
-        echo "checksum mismatch for $asset: expected $want, got $got" >&2; exit 1; \
-      fi; \
-      [ -n "$want" ] && echo "rtk sha256 verified"; \
-    else \
-      echo "warn: checksums.txt unavailable - installing an unverified rtk" >&2; \
-    fi; \
-    tar xzf "$tmp/$asset" -C "$tmp"; \
-    found="$(find "$tmp" -type f -name rtk | head -n1)"; \
-    [ -n "$found" ] || { echo "no rtk binary inside $asset" >&2; exit 1; }; \
-    install -m 0755 "$found" /usr/local/bin/rtk; \
-    rm -rf "$tmp"; \
-    rtk --version
 
 # ── pi (the agent itself) ────────────────────────────────────────────────────
 # --ignore-scripts matches how scripts/pi-local.sh installs and updates pi, so
@@ -342,7 +300,6 @@ cat > /root/defaults/.bashrc << 'INNER'
 export PATH="/home/piuser/.local/bin:/usr/local/bin:$PATH"
 export CHROME_PATH=/usr/bin/google-chrome
 export DISPLAY=:99
-export RTK_TELEMETRY_DISABLED=1
 
 # Ensure Xvfb is running (survives docker exec, bash restarts, a crashed X).
 # Probed, not assumed: /tmp/.X11-unix/X99 OUTLIVES the process that created it,
@@ -483,7 +440,6 @@ if [ -z "$(git config --global user.email 2>/dev/null)" ]; then
 fi
 
 echo "pi:      $(pi --version 2>/dev/null || echo 'not found')"
-echo "rtk:     $(rtk --version 2>/dev/null || echo 'not found')"
 echo "mcp2cli: $(mcp2cli --version 2>/dev/null || echo 'not found')"
 echo "uv:      $(uv --version 2>/dev/null || echo 'not found')"
 echo "Chrome:  $(google-chrome --version 2>/dev/null || echo 'not found')"
@@ -521,7 +477,6 @@ LABEL org.opencontainers.image.title="instantcoffee pi agent" \
       pi.zendriver-mcp-next.ref="${ZENDRIVER_MCP_NEXT_REF}" \
       pi.ghidra.version="${GHIDRA_VERSION}" \
       pi.ghidra-mcp-next.ref="${GHIDRA_MCP_NEXT_REF}" \
-      pi.rtk.version="${RTK_VERSION}" \
       pi.mcp2cli.version="${MCP2CLI_VERSION}"
 
 WORKDIR /home/piuser

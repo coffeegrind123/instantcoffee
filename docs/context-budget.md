@@ -75,115 +75,6 @@ Two things that were measured rather than assumed, on 2026-08-12:
   checkpoints the hybrid reuse gate needs (llama.cpp#28194, measured on
   Qwen3.8-27B, open as of 2026-10-04).
 
-## Shorter bash output
-
-Same arithmetic as the MCP section, pointed at the other big consumer of the
-context window. [rtk](https://github.com/rtk-ai/rtk) is a Rust binary that filters a
-command's output before the client reads it — `git status` compacted, test
-runners reduced to their failures. `scripts/rtk.sh` installs a pinned build;
-`vendor/rtk-pi` is the pi extension that decides what gets filtered.
-
-**On by default, and inert without the binary** — the extension warns once and
-filters nothing, so `RTK_ENABLED=1` is safe on a fresh clone. One command to make
-it live:
-
-```bash
-./scripts/rtk.sh --install     # pinned build, sha256-verified, ~10 MB
-./scripts/rtk.sh --status      # what is filtered, and whether the pin matches
-```
-
-Measured here on 2026-08-16, against rtk 0.45.0:
-
-| command | raw | filtered | saved |
-| --- | --- | --- | --- |
-| `git status` | 275 B | 49 B | 82% |
-| `pytest -q` (43 tests, 3 failing) | 1312 B | 476 B | 64% |
-| `find vendor -name '*.ts'` | 1718 B | 773 B | 55% |
-| `git diff HEAD~1` | 2384 B | 2213 B | 7% |
-| `cat README.md` | 67652 B | 67652 B | 0% |
-| `ls -1` | 123 B | 242 B | **-97%** |
-
-### Why it filters an allow-list rather than everything
-
-Upstream's pi extension hands **every** bash command to rtk and applies whatever
-comes back. This one filters 23 commands and passes the rest through untouched,
-because of what running the binary turned up rather than reading its docs:
-
-- **Some rewrites substitute a different command.** `npm run lint` becomes
-  `rtk lint` — the indirection is discarded, so whatever the package's lint
-  script actually is gets replaced by a bare eslint. `uv run pytest` becomes
-  `uv run rtk pytest`, resolving a pytest outside the venv. Both are silent, and
-  a 27B model at `REASONING_EFFORT=medium` has no way to smell either.
-- **Two commands in rtk's coverage table have no filter behind them** on 0.45.0:
-  `npm test` and `cargo nextest` (bare or `run`) both come back "no rewrite".
-  Bare `ruff` likewise — only `ruff check`/`ruff format` match.
-
-What was *not* found is worth saying too, because the issue tracker suggested
-otherwise. Diffed against the real command, rtk's filters are mostly faithful:
-`find` returned the same 38-file set, `grep -rl` the same paths, `rtk read` the
-same bytes at every size tried up to 180 KB. The allow-list is narrow because
-most filters **save nothing on a repo shaped like this one**, not because most of
-them lie.
-
-**And one command it will not rewrite whatever the allow-list says: one a person
-has already approved.** With the Matrix permission relay on (`/prinny permissions
-all`), a `bash` call is shown to a human on their phone before it runs — and this
-extension's handler runs one position AFTER that relay, on the same tool-call
-input object. So the approver read `git status` and pi ran `rtk git status`,
-which is an approval for a different command; the channel log recorded the first
-one too. The relay now stamps what it showed on the call, and rtk stands down
-when it sees the stamp — leaving the command unfiltered, which is the direction
-every other decision in that file already fails in. With the relay off (the
-default) nothing is stamped and nothing changes. See AJ3 in
-`context/design/subagents-loop-verifier-authority.md`.
-
-`cat` is the one entry denied on principle rather than arithmetic. It costs 0%
-to deny today, and rtk's README advertises "signatures and structure over full
-bodies" — so the current losslessness is undocumented and could turn off in a
-point release. The failure that would cause is this stack's known one: an edit
-whose `old_string` no longer matches the file.
-
-### Keeping it honest
-
-Two halves, both in CI, because neither implies the other:
-
-```bash
-cd vendor/rtk-pi && node --experimental-strip-types --test tests/*.test.ts
-./scripts/rtk.sh --check
-```
-
-The unit tests cover which commands are handed to rtk and what is accepted back.
-`--check` re-runs every measurement in the allow-list against the installed
-binary and fails if one stops holding — it is what caught `npm test` and
-`cargo nextest` being in rtk's coverage table with no filter behind them, and
-what will catch `rtk read` the day it starts summarising. `RTK_VERSION` is pinned
-for the same reason: rtk shipped 45 minor versions in seven months, and the
-filters are what the allow-list is trusting.
-
-One check earns its place over all the others — and on 2026-08-31 it caught a
-real one: `scripts/test_repeat_detector.py` called `sys.exit()` at module level,
-which aborted collection for the WHOLE suite. `pytest scripts/ -q` reported "no
-tests ran" while 124 tests sat there passing. Fixed by guarding the script body
-with `__main__`; the file still runs standalone.
-
-(Also note: pytest is not in the container image, it is installed at runtime and
-vanishes on a container restart — it did once on 2026-09-01. Reinstall with
-`pip install --break-system-packages pytest`, or use
-`python3 -m unittest discover -s scripts -p "test_*.py"`, which needs nothing.)
-
-A `pytest` collection error must
-still exit non-zero and still name what failed. Upstream #2317 reports filters
-masking hard failures behind benign summaries; it does not reproduce on 0.45.0,
-and pytest is only on the allow-list because of that. A masked failure here means
-the model reports a green run and moves on, which is worse than no filtering at
-all.
-
-Verified end to end on 2026-08-16: a pi session against the local model ran
-`git status` through the bash tool and it arrived as `rtk git status` — 42 tokens
-saved on a single call, 64.8% across the session.
-
-`RTK_DISABLED=1 qpi` turns filtering off for one session without editing `.env`.
-
 ## A browser
 
 The model can drive a real Chrome — open pages, read them, click, type, fill
@@ -423,9 +314,6 @@ timeout — lives in `.pi/extensions/browser-mcp.ts`, commented in place.
 | Command | What it does |
 | --- | --- |
 | `./scripts/mcp.sh --servers` | List MCP servers reachable as a CLI |
-| `./scripts/rtk.sh --install` | One-time: install the pinned rtk that filters bash output |
-| `./scripts/rtk.sh --status` | What is being filtered, and whether the pin matches |
-| `./scripts/rtk.sh --check` | Do rtk's filters still behave the way the allow-list assumes |
 | `./scripts/browser.sh status` | Is the browser up, and what page is open |
 | `./scripts/browser.sh health` | Probe Chrome itself (exit 2 = wedged) |
 | `./scripts/browser.sh reap` | Clear leftovers from servers that died |

@@ -184,8 +184,6 @@ scripts/
   untrusted_content.py  wraps browser and MCP output so page text is marked as data
   test_browser_cli.py   standalone unit tests for the browser CLI's arg parsing
   test_*.py             the other unit tests, one per script; CI runs them
-  rtk.sh                install/pin rtk, and --check its filters against the
-                        allow-list they are trusted to match
 modes/
   coding.env            mainline unsloth quant, Qwen's published preset
   coding-128k.env       coding's weights at a 128K window, drafting with MTP
@@ -306,10 +304,6 @@ vendor/prinny-channel/  /prinny — Matrix channel, converted from a Claude plug
   src/                  pure modules — client, gate, block renderer, access
   server/               the Matrix sidecar, run as a child process
   tests/                296 tests, no node_modules
-vendor/rtk-pi/          bash output filtering — fork of rtk's own pi extension
-  FORK.md               the measurements, and why it filters an allow-list
-  src/gate.ts           what is filtered and what is accepted back (no pi import)
-  extensions/index.ts   the pi coupling, and nothing else
   tests/                node --test suite for the gate
 vendor/pi-persona/      /persona — a character voice over invariant engineering.
                         A GIT SUBMODULE: github.com/coffeegrind123/pi-persona,
