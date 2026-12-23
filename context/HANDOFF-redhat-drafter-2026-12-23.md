@@ -1,5 +1,8 @@
 # Handoff — RedHatAI's DFlash2 drafter for Qwen (2026-12-23)
 
+> All measured, 2026-12-23. The answer is under Results; the switch of `prose` waits for
+> the operator.
+
 Question: does RedHatAI's drafter beat incoai's, which the Qwen modes use now, by
 enough to pay for its VRAM? Nothing has been downloaded or run. The operator asked
 for this to be explored; changing a mode at the end is their decision.
@@ -48,6 +51,25 @@ The Q4_0 drafts as well as the Q4_K_M but swings between 16 and 77 tok/s, most l
 because the card is nearly full. It is out everywhere.
 
 Both prompts are short, so step 5 adds prose at 60K tokens deep, with incoai as control.
+
+Steps 5 and 6 (`prose-soak-*`), one run each, both without a fault:
+
+| `prose` | RedHat Q4_K_M | incoai |
+| --- | --- | --- |
+| prose on top of 60K tokens, tok/s | 50.6 | 49.1 |
+| the same, accepted | 0.22 | 0.20 |
+| soak (code and tools) under 35K / 35-75K / past 75K, tok/s | 96 / 76 / 65 | 112 / 83 / 74 |
+| soak, accepted | 0.38 | 0.50 |
+| VRAM highest, MiB | 23,794 | 24,108 |
+| coding task | 32/80 | 21/80 |
+
+The coding task fails on `prose` with either drafter, so it is the mode, not the file. The
+80/80 baseline is `coding`'s. DRY at 0.8 is the likely cause; not tested.
+
+**Outcome: every step is done.** RedHat's gain is 6-11% on prose with a short prompt and
+3% at 60K tokens; it loses about 8-14% on code and tools. Recommendation: keep
+incoai everywhere. The operator decides on `prose`, and on deleting
+`//c/llm-models/redhat-dflash2/` (2.9 GB).
 
 ## State
 

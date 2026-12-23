@@ -1,0 +1,3 @@
+incoai: time; 93 requests, 13200 tokens, 64 requests past 35K (39 with >30K reused), tool calls 87, drafts accepted 10257/20601
+  decode tok/s per 10 min, under 35K: 111 139 -
+  decode tok/s per 10 min, past 35K: 83 77 76

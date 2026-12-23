@@ -1,0 +1,4 @@
+incoai prose-deep: prompt 60129 cached 0 decode 45.8 tok/s over 1818 draft 1026/5544
+incoai prose-deep: prompt 60130 cached 59613 decode 50.1 tok/s over 2000 draft 1182/5705
+incoai prose-deep: prompt 60134 cached 59614 decode 50.2 tok/s over 1308 draft 747/3927
+incoai prose-deep: prompt 60133 cached 59618 decode 50.5 tok/s over 2000 draft 1166/5818

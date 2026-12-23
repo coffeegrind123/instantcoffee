@@ -1,0 +1,4 @@
+rh-q4km prose-deep: prompt 60129 cached 0 decode 47.2 tok/s over 1380 draft 772/4256
+rh-q4km prose-deep: prompt 60130 cached 59613 decode 51.3 tok/s over 2000 draft 1220/5441
+rh-q4km prose-deep: prompt 60134 cached 59614 decode 51.3 tok/s over 1487 draft 908/4053
+rh-q4km prose-deep: prompt 60133 cached 59618 decode 52.1 tok/s over 2000 draft 1228/5392
