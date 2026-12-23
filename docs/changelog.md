@@ -10,6 +10,11 @@ For the reasoning behind a change rather than the fact of it, see
 
 ---
 
+**External versions moved (2026-12-23).** pi 1.11.0, forge 0.11.4, llama b13642,
+mcp2cli 4.4.2, both MCP servers, and Ovis v64 in our own build. Rebuild the pi image
+for Ovis, mcp2cli and the MCP servers. Esc no longer throws away finished background
+subagent results. See `../context/upgrade-2026-12-23.md`.
+
 **pi setup audit against pi 1.11 (2026-12-23).** Fixes in every extension. The ones
 that change what you see:
 
