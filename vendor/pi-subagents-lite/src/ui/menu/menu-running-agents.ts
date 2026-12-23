@@ -21,6 +21,7 @@ import {
   SelectList,
   truncateToWidth,
   visibleWidth,
+  wrapTextWithAnsi,
   type Component,
   type SelectItem,
 } from "@earendil-works/pi-tui";
@@ -31,6 +32,7 @@ import { getDisplayName } from "../format.js";
 import { verificationBadgeText } from "../verification-badge.js";
 import { SEPARATOR_ID, buildSelectListTheme, createDelegatingComponent, installSeparatorSkip } from "./helpers.js";
 import { getManager } from "../../shell.js";
+import { plainText } from "../sanitize.ts";
 import type { Theme } from "../types.js";
 import { isActiveRecord, isBusyRecord, isVerifyingRecord } from "../../agents/record-activity.ts";
 // Forge fork, fifteenth pass (AF2): the sentences the manager's booleans turn
@@ -67,7 +69,11 @@ async function showTextViewer(
   text: string,
 ): Promise<void> {
   const titleSuffix = kind === "result" ? record.id.slice(0, SHORT_ID_LENGTH) : "Error";
-  const textLines = text.split("\n");
+  const paragraphs = plainText(text).split("\n");
+  // Wrapped, not cut: this is where the operator reads an answer that was not
+  // delivered. Redone only when the width changes.
+  let textLines = paragraphs;
+  let wrappedAt = 0;
   const displayName = getDisplayName(record.display.type, record.display.worktreePath);
   const chromeLines = 5; // top border + title + sep + footer + bottom border
   const MIN_VIEWPORT = 3;
@@ -88,6 +94,10 @@ async function showTextViewer(
         invalidate() {},
         render(width: number) {
           const innerW = width - 4;
+          if (innerW !== wrappedAt) {
+            wrappedAt = innerW;
+            textLines = paragraphs.flatMap((line) => wrapTextWithAnsi(line, innerW));
+          }
           const out: string[] = [theme.fg("border", `\u256d${"\u2500".repeat(width - 2)}\u256e`)];
 
           // Title row: │ name · suffix pad │

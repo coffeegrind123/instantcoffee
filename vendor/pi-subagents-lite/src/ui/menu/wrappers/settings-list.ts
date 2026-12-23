@@ -64,12 +64,15 @@ export class SettingsListWrapper implements Component {
 
     // Expose rebuild callback. Items are set directly without appending any
     // wrapper-controlled items: descriptions are read dynamically at render
-    // time, so they remain correct after a rebuild.
+    // time, so they remain correct after a rebuild. The cursor stays on the
+    // item it was on, wherever that now is.
     if (options.onRebuild) {
       const rebuild = (newItems: any[]) => {
+        const selected = list.items?.[list.selectedIndex]?.id;
+        const index = newItems.findIndex((item) => item.id === selected);
         list.items = newItems;
         list.filteredItems = newItems;
-        list.selectedIndex = 0;
+        list.selectedIndex = Math.max(0, index);
         list.submenuComponent = null;
       };
       options.onRebuild(rebuild);

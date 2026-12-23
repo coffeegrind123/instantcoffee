@@ -22,6 +22,7 @@ import {
 import type { AgentRecord, AgentStatus } from "../types.js";
 import { getSessionContextPercent } from "../agents/usage.js";
 import { extractText } from "../prompt/context.js";
+import { plainText } from "./sanitize.ts";
 import type { Theme } from "./types.js";
 import { makeMarkdownTheme } from "./markdown-theme.js";
 import {
@@ -244,7 +245,7 @@ export class ConversationViewer implements Component {
     }
     if (this.stopArmed) this.stopArmed = false;
 
-    if (data === "\x14") {
+    if (this.keys.toggleThinking(data)) {
       this.thinkingVisible = !this.thinkingVisible;
       this.invalidate(); // Clear cache so messages re-render with new visibility
       this.tui.requestRender();
@@ -381,7 +382,10 @@ export class ConversationViewer implements Component {
       if (this.isStoppable()) {
         actions.push(this.stopArmed ? th.fg("error", "s again to STOP") : th.fg("dim", "s stop"));
       }
-      actions.push(th.fg("dim", "C-t thinking"));
+      const thinkingKey = this.keys.thinkingHint();
+      if (thinkingKey) {
+        actions.push(th.fg("dim", `${thinkingKey} thinking`));
+      }
       const footerRight = th.fg("dim", "↑↓ scroll · g/G top/bottom · PgUp/PgDn · Esc/q close");
 
       // Prepend scroll position readout only when there's spare width
@@ -611,7 +615,7 @@ export class ConversationViewer implements Component {
   private renderToolResult(msg: any, width: number, renderedToolResults: Set<string>): string[] {
     if (msg.toolCallId && renderedToolResults.has(msg.toolCallId)) return [];
     const th = this.theme;
-    const text = extractText(msg.content);
+    const text = plainText(extractText(msg.content));
     if (!text.trim()) return [];
     const bg = msg.isError ? "toolErrorBg" : "toolSuccessBg";
     const name = msg.toolName ?? "tool";
@@ -630,7 +634,7 @@ export class ConversationViewer implements Component {
   ): string[] {
     const th = this.theme;
     const argsSummary = tc.args ? summarizeToolArgs(tc.name, tc.args) : "";
-    const label = argsSummary ? `${tc.name}${argsSummary}` : tc.name;
+    const label = plainText(argsSummary ? `${tc.name}${argsSummary}` : tc.name);
     const result = tc.id ? toolResults.get(tc.id) : undefined;
     const bg = result ? (result.isError ? "toolErrorBg" : "toolSuccessBg") : "toolPendingBg";
     const inner: string[] = [];
@@ -649,7 +653,7 @@ export class ConversationViewer implements Component {
 
   private renderToolCallResult(result: { content: unknown[]; isError: boolean }, bg: string, width: number): string[] {
     const th = this.theme;
-    const resultText = extractText(result.content);
+    const resultText = plainText(extractText(result.content));
     if (!resultText.trim()) return [];
 
     if (resultText.length > TOOL_RESULT_MAX_CHARS) {

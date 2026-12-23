@@ -5,6 +5,7 @@
  */
 
 import { Box, Container, Spacer, Text } from "@earendil-works/pi-tui";
+import { plainText } from "./sanitize.ts";
 import type { Theme } from "./types.js";
 import type { AgentVerification } from "../types.js";
 import type { SubagentEntry } from "../agents/transcript-entry.ts";
@@ -92,7 +93,7 @@ export function renderAgentToolResult(
   modelDisplayStyle: "id" | "name" = "id",
 ): Text {
   const { expanded } = options;
-  const text = result.content[0]?.type === "text" ? (result.content[0].text ?? "") : "";
+  const text = result.content[0]?.type === "text" ? plainText(result.content[0].text ?? "") : "";
   const d = result.details;
   const icon = result.isError || isCutShort(d) ? theme.fg("error", "✗") : theme.fg("success", "✓");
   const desc = (d?.description as string) || "";
@@ -143,7 +144,7 @@ export function renderSubagentResult(
   if (hide) return new Container();
 
   const d = message.details;
-  const text = (message.content as string)?.trim() || "";
+  const text = plainText((message.content as string)?.trim() || "");
 
   const inner = new Container();
   inner.addChild(new Text(theme.fg("customMessageLabel", "Subagent Result"), 0, 0));
@@ -253,7 +254,7 @@ export function renderSubagentEntry(
 
   const lines = entry.lines ?? [];
   const shown = options.expanded ? lines : lines.slice(0, TRANSCRIPT_COLLAPSED_LINES);
-  for (const line of shown) box.addChild(new Text(`  ${theme.fg("dim", line)}`, 0, 0));
+  for (const line of shown) box.addChild(new Text(`  ${theme.fg("dim", plainText(line))}`, 0, 0));
 
   const hidden = lines.length - shown.length + (entry.dropped ?? 0);
   if (hidden > 0) {

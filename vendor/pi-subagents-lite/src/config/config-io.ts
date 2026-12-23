@@ -126,7 +126,8 @@ export interface LoadedConfig {
 
 /** Persistence port consumed by ConfigStore. */
 export interface ConfigIO {
-  load(): LoadedConfig;
+  /** `report: false` keeps quiet about what it finds: another load follows. */
+  load(options?: { report?: boolean }): LoadedConfig;
   saveGlobal(config: RawConfig): void;
   saveProject(config: RawConfig): void;
 }
@@ -157,11 +158,11 @@ export function createConfigIO(projectDir?: string): ConfigIO {
   let globalStatus: LayerStatus = "absent";
 
   return {
-    load: () => {
+    load: ({ report = true } = {}) => {
       const globalRead = readGlobalLayer();
       const global = globalRead.raw;
       globalStatus = globalRead.status;
-      if (globalStatus === "malformed") {
+      if (globalStatus === "malformed" && report) {
         console.warn(
           `[subagents] Could not read ${CONFIG_PATH}: ${globalRead.error}. ` +
             "Running on defaults; the file will be moved aside if anything is saved.",

@@ -135,7 +135,8 @@ export class ConfigStore {
 
   constructor(io: ConfigIO = fileConfigIO) {
     this.io = io;
-    const loaded = io.load();
+    // session_start reloads and reports; this one would say it all twice.
+    const loaded = io.load({ report: false });
     this.globalRaw = loaded.global;
     this.projectRaw = loaded.project;
     this.projectStatus = loaded.projectStatus;
