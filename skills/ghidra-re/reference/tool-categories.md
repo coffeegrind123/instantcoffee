@@ -36,9 +36,10 @@ hidden: call them through `call(tool, arguments, database)`, as a `batch` op
 | Disassemble | `disassemble_function` *L* (paged: `offset`, `limit`, `include_bytes`), `decode_instruction`, `decode_instructions`, `disassemble_functions` |
 | Variables | `list_decompiler_variables`, `get_function_vars`, `find_variable_accesses` (every read and write of one variable) |
 | What is at an address | `get_address_info`, `get_code_unit`, `get_type_info`, `read_bytes` |
-| Control flow | `get_basic_blocks`, `get_cfg_edges`, `get_switch_info`, `list_switches` |
+| Control flow | `get_basic_blocks`, `get_cfg_edges`, `get_switch_info`, `list_switches`, `set_switch_override`, `recover_jump_tables` (x86-64 relative tables Ghidra left unresolved) |
 | Operands, registers | `get_operand_value`, `find_register_value` (constant propagation over the function), `get_register_name`, `get_processor_info` |
 | Running code | `emulate_function` (one function in Ghidra's p-code emulator: arguments and buffers in, return value and buffers out, imports stubbed) |
+| Coverage (drcov) | `import_coverage`, `list_coverage` (hit / missed / partial functions), `get_coverage` (blocks, one-sided branches), `list_coverage_labels`, `clear_coverage` |
 | Documentation gaps | `score_documentation` |
 | Triage metrics | `get_function_metrics` (bulk, `sort_by="cyclomatic"` / `"callers"`) |
 | P-code and dataflow | `get_function_pcode`, `analyze_dataflow` (where a value comes from / goes; each stop has a `kind`: constant, parameter, global, load, call_result, call_arg, store, return, ...) |
@@ -76,6 +77,9 @@ hidden: call them through `call(tool, arguments, database)`, as a `batch` op
 | C++ virtual tables | `analyze_vtable`, `find_vtables_containing` (which tables hold a function, at which slot), `find_vtable_callers` (indirect calls that may reach a slot) |
 | Variable storage, flow | `set_variable_storage`, `set_flow_override`, `clear_flow_and_repair` |
 | Prototype, convention, flags | `set_function_prototype`, `set_function_calling_convention`, `set_function_flags`, `set_function_thunk` |
+| Compiler fragments | `find_trap_functions` -> `mark_trap_functions` (crash-only functions to noreturn), `find_outlined_functions` -> `inline_outlined_functions` (LLVM outlined code to inline) |
+| Calls through GOT slots | `repair_got_flow` (Rust / `-fno-plt`: noreturn calls and tail jumps through a slot, functions merged into a caller) |
+| Direct tail jumps | `repair_tail_jumps` (`jcc f` / `jmp f` to other functions, functions merged into another body; needs `.eh_frame`) |
 | Processor context | `get_context_registers`, `set_context_register` (ARM `TMode`, x86 `longMode`) |
 | Retype a variable | `retype_decompiler_variable` |
 | Comments | `set_comment` (`comment_type`: eol, pre, post, plate, repeatable), `set_decompiler_comment` (`line=` from `decompile_function(line_numbers=true)`), `set_function_comment`, `get_comment`, `get_function_comment`, `get_decompiler_comments` |

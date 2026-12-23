@@ -1,7 +1,7 @@
 ---
 name: ghidra-re
 description: Reverse engineer, decompile, and analyze NATIVE binaries with the ghidra-mcp-next headless Ghidra MCP server (22 listed tools, ~120 more via search_tools, atomic batch edits, and Python execute against the Ghidra API). Covers function documentation, data type investigation, orphaned code discovery, call graph analysis, struct creation, variable renaming, binary reconnaissance, malware analysis, and Ghidra Server checkout/checkin. Use when the user mentions Ghidra, decompilation, disassembly, binary analysis, DLL/EXE/ELF investigation, function renaming, malware analysis, or references function addresses like 0x401000. Do NOT use for source-level debugging, dynamic analysis, non-Ghidra RE tools, or MANAGED .NET assemblies (use ILSpy/ilspycmd for those, see rule 0).
-compatibility: Needs GHIDRA_MCP_ENABLED=1 (scripts/pi-local.sh then registers ghidra-mcp-next through pi's built-in MCP; the pi image ships Ghidra 12.2 and JDK 25 on x86-64). Copied from coffeegrind123/ghidra-re-skill at 8b3524c; only this front matter differs.
+compatibility: Needs GHIDRA_MCP_ENABLED=1 (scripts/pi-local.sh then registers ghidra-mcp-next through pi's built-in MCP; the pi image ships Ghidra 12.2 and JDK 25 on x86-64). Copied from coffeegrind123/ghidra-re-skill at c1cabac; only this front matter differs.
 ---
 
 # Ghidra MCP Reverse Engineering
@@ -196,6 +196,7 @@ Every path: `open_database` -> `wait_for_analysis` -> work -> `save_database`.
 | A binary | `file_path="/path/to/binary", run_auto_analysis=true` (imports into `<dir>/ghidra_projects/`, which must be writable) |
 | A program in an existing project | `file_path="/path/to/proj.gpr", program="/folder/prog"`; `list_project_files(project=...)` lists programs without opening anything |
 | A Ghidra Server program | `file_path="ghidra://host[:port]/repo/folder/prog"`; read-only until `checkout_file` (see Ghidra Server) |
+| A file inside a container (APK, zip, fat Mach-O, dyld shared cache, firmware image) | `file_path="/path/to/container", member="/lib/arm64-v8a/libx.so"`; `list_container_files(file_path=...)` lists member paths |
 
 Then `wait_for_analysis(database=...)`, then `get_database_info` (processor, bitness,
 `image_base`, `function_count`). If auto-detection picked the wrong processor (raw firmware),
@@ -286,8 +287,9 @@ function; `execute` for transitive walks (example above).
 ## Phase 7: Security Analysis
 
 Ordered steps with a check each, in
-[reference/security-analysis.md](reference/security-analysis.md): malware, vulnerability
-triage from dangerous calls, Android `.so`. The tools:
+[reference/security-analysis.md](reference/security-analysis.md): malware (with Windows
+TLS callbacks, anti-debug and anti-VM), vulnerability triage from dangerous calls, Android
+`.so`, Apple Mach-O. The tools:
 
 - `find_capabilities` (capa rules: ATT&CK / MBC per function) and `mark_capabilities`
   (bookmarks); `find_crypto_constants` (table-driven crypto and compression only: XOR,
@@ -296,9 +298,12 @@ triage from dangerous calls, Android `.so`. The tools:
   expression) without decompiling each caller. Read a decoder's key and length here, not
   from its own `param_N`.
 - `find_register_value` for one register at one instruction (a syscall number, an API hash).
-- `emulate_function(address, arguments=[...])` runs a decoder, hash or checksum in
-  Ghidra's emulator: integers or byte/text buffers in, return value and buffers out;
-  imports are stubbed to return 0 (listed in `stubbed_calls`).
+- `emulate_function(address, arguments=[...], memory=[...])` runs a decoder, hash or
+  checksum in Ghidra's emulator: integers or byte/text buffers in (registers, then the
+  stack), globals preset with `memory`; return value, buffers and every other write
+  (`memory_written`) out. Imports return 0 (listed in `stubbed_calls`); an `error`
+  after a return means the stack ended unbalanced. The original as the oracle for a
+  rewrite: [function-documentation.md](reference/function-documentation.md#checking-a-rewrite-against-the-original).
 - Imports and strings: `list_imports`, `find_import_references`, `list_strings`,
   `find_code_by_string`. API names in strings but not in imports mean runtime resolution.
 - Anti-analysis: `search_text` for `rdtsc`, `cpuid`, `int3`, `svc`; `get_analysis_problems`
@@ -320,8 +325,12 @@ Several databases can be open at once. To carry work from a documented build to 
   | `fid_specific` (default) | 0.99-1.00 | 0.00-0.15 | unique hashes only; safest for unattended renames |
   | `bsim` | 0.96-1.00 | 0.57-0.94 | **use for changed functions**: same seeds as `vt`, then BSim decompiler similarity (confidence >= 10); the only similarity method that survives a compiler change; faster than `fuzzy` on large programs; review the pairs |
   | `vt` | 0.98-1.00 | 0.37-0.80 | Version Tracking: identical code and same-name pairs as seeds, then matches through matched callers, callees and data |
-  | `fuzzy` | 0.99-1.00 | 0.00-0.44 | instruction-byte similarity: same compiler only (found nothing across gcc/clang); use when the target's undo history must survive; review `score` |
+  | `fuzzy` | 0.99-1.00 | 0.66-0.89 | instruction-byte similarity, then pairs with a unique control-flow shape (`md_index`, BinDiff's MD index) or mnemonic counts (`mnemonics`), then the same among the callers and callees of matched pairs (`method: "callgraph"`, on by default; a split function pairs with its wrapper): same compiler only (1 pair of 253 across gcc/clang); on the large library above bsim's precision at 0.89 recall, without clearing undo history; review `score` |
 
+  `callgraph=true` (default, every algorithm but `vt`/`bsim`) also pairs a function whose
+  hash repeats elsewhere when its matched callers and callees single it out; with
+  `fid_specific` it found no extra pairs on the measured libraries, so unattended renames
+  stay as safe. `callgraph=false` turns it off.
   `vt` and `bsim` open a Version Tracking session on the target, which clears the target's
   undo history (Ghidra joins the two undo stacks). Wrong pairs from every body-based method
   are look-alikes: identical-body functions and near-twin variants.
@@ -429,5 +438,5 @@ nothing reads it during a session. Never write "see LEARNINGS" here; inline the 
 - [reference/hungarian-notation.md](reference/hungarian-notation.md): type-to-prefix table
 - [reference/headless-operations.md](reference/headless-operations.md): opening, analysis, addressing, byte search
 - [reference/gotchas.md](reference/gotchas.md): non-obvious failure modes and fixes
-- [reference/security-analysis.md](reference/security-analysis.md): malware steps, vulnerability triage from sinks, Android `.so`
+- [reference/security-analysis.md](reference/security-analysis.md): malware steps, Windows anti-analysis, vulnerability triage from sinks, Android `.so`, Apple Mach-O
 - [reference/dynamic-analysis.md](reference/dynamic-analysis.md): confirming offsets and behaviour at runtime (Wine, `/proc/<pid>/mem`, stub DLLs, tcpdump, PE rebasing)

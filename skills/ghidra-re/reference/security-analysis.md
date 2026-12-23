@@ -80,6 +80,42 @@ Work in this order. Do not decrypt or unpack before triage says where the payloa
 - A decoder inlined into a huge function: find its loop by a distinctive constant
   (`find_constant_uses`) and read only that loop's blocks (`get_basic_blocks`).
 
+### Windows: TLS callbacks, anti-debug, anti-VM
+
+- **TLS callbacks run before the entry point.** Ghidra's PE loader labels each one
+  `tls_callback_<n>` and adds it as an entry point (`list_entry_points`), reading at most
+  20 per callback array. Read them before `entry`: unpacking and debugger checks often
+  start there. A callback the code adds to the array at run time is not listed.
+- **Anti-debug APIs**, by `find_import_references(name=...)` (or as strings, when imports
+  are resolved at run time). Read the argument that selects the check with
+  `get_call_arguments`:
+
+  | API | What it checks |
+  |---|---|
+  | `IsDebuggerPresent`, `CheckRemoteDebuggerPresent` | PEB `BeingDebugged`, debug port |
+  | `NtQueryInformationProcess` | class 7 ProcessDebugPort, 0x1E ProcessDebugObjectHandle, 0x1F ProcessDebugFlags |
+  | `NtSetInformationThread` | class 0x11 ThreadHideFromDebugger: detaches the debugger |
+  | `NtQuerySystemInformation` | class 0x23 SystemKernelDebuggerInformation |
+  | `OutputDebugStringA/W`, `CloseHandle` on a bad handle, `RaiseException` | behaviour that differs under a debugger |
+  | `GetTickCount`, `QueryPerformanceCounter`, `rdtsc` | timing between two points |
+  | `FindWindowA/W`, `CreateToolhelp32Snapshot` + `Process32First/Next` | debugger windows and processes by name |
+
+- **PEB reads without an API.** Direct: `search_text(pattern="FS:\\[0x30\\]|GS:\\[0x60\\]")`
+  (Ghidra prints `MOV RAX,qword ptr GS:[0x60]`). Through the TEB's self pointer, as MSVC
+  code does: `FS:[0x18]` / `GS:[0x30]`, then offset 0x30 / 0x60 from it.
+  `FS:[0x0]` is the SEH chain, not the PEB. Fields read from the PEB: `BeingDebugged` +0x2;
+  `NtGlobalFlag` +0x68 (x86) / +0xBC (x64), 0x70 under a debugger; `ProcessHeap` +0x18 /
+  +0x30, whose `Flags` / `ForceFlags` (+0x40 / +0x44 x86, +0x70 / +0x74 x64) change under a
+  debugger.
+- **Anti-VM.** `cpuid` with leaf 1 (ECX bit 31: hypervisor present) or leaf 0x40000000
+  (vendor string: `VMwareVMware`, `Microsoft Hv`, `KVMKVMKVM`, `VBoxVBoxVBox`):
+  `search_text(pattern="^CPUID")`, then `find_register_value(register_name="EAX")` at each
+  hit. The VMware backdoor: `IN EAX,DX` with DX = 0x5658 (`VX`), found by
+  `find_constant_uses` on 0x5658 or 0x564D5868 (`VMXh`, the magic in EAX). Strings for VM drivers, registry
+  keys and MAC prefixes (`list_strings(filter_pattern="vmware|vbox|qemu|virtual")`).
+- Record each check as a finding: where it is, what it tests, and what the code does when it
+  fires (exit, a different path, a corrupted key).
+
 ## Vulnerability triage: from dangerous calls back to input
 
 1. List the sinks present: `list_imports` filtered to the table below, then
@@ -139,3 +175,37 @@ Work in this order. Do not decrypt or unpack before triage says where the payloa
   reading: for each `R_AARCH64_RELATIVE` (or `R_ARM_RELATIVE`) entry `list_relocations`
   shows, write the addend back with `patch_bytes` (one batch), then look for leftover
   words inside `[load base, load base + size)` with `search_bytes`.
+
+## Apple binaries (Mach-O)
+
+- Ghidra 12.2 enables by default: the Objective-C Message Analyzer (`_objc_msgSend` call
+  sites), the Objective-C and Swift Type Metadata Analyzers, and Demangler Swift. After
+  `wait_for_analysis`, class and selector names appear as labels and in the decompiled
+  calls. Check `get_analysis_problems` before trusting them on an unusual binary.
+- A universal (fat) binary opened whole loads one slice (x86_64 first) and the open warns
+  with the slice names. Open another with `member`: `open_database(file_path=<fat>,
+  member="/AARCH64-64-cpu0x0")`.
+- One library of a dyld shared cache, an APK's native library, a file in a zip, tar or
+  firmware image: `list_container_files(file_path=<container>)` lists ready member paths;
+  `open_database(file_path=<container>, member=<path>)` imports that file into the
+  container's project. `|` joins levels (`/lib/libx.dylib|/AARCH64-64-cpu0x0`, a slice
+  of a fat library inside a zip); `list_container_files(inside=<member>)` lists one. A
+  whole dyld cache still opens without `member`, but one library is far smaller.
+- arm64e `__auth_stubs` need nothing: Ghidra makes each a thunk named for its target, in
+  standalone binaries and in cache libraries alike.
+- Outlined code (`OUTLINED_FUNCTION_N`, from LLVM's machine outliner, common in Apple
+  arm64 builds and dyld caches, where the primary name may be `<redacted>`): these
+  fragments read the caller's registers and tail-branch to the real callee, so the
+  caller's decompile shows `OUTLINED_FUNCTION_3()` or `<redacted>()` and `unaff_` /
+  `in_` variables instead of the real call. `find_outlined_functions` finds them, by
+  name and, on stripped AArch64, by shape (tiny, reached only by `bl`, reads or writes
+  the caller's registers without saving them); `inline_outlined_functions` marks them
+  all inline in one undo step. Re-decompile: the callee and its arguments appear in the
+  caller. The decompiler inlines a fragment that itself branches or calls at most once
+  per caller, so a second call site of the same fragment in one caller stays a call.
+- Trap-only functions (assert and crash stubs, `.cold.N` split paths in clang, Apple and
+  Swift code): Ghidra lifts `brk` and `ud2` as computed jumps and never marks a function
+  that only ends in them noreturn, so its callers decompile on past the crash with
+  `in_` / `unaff_` / `extraout_` variables. After analysis, `find_trap_functions` lists
+  them (including functions whose every path calls one) and `mark_trap_functions`
+  marks them noreturn in one undo step; callers then decompile to the trap and stop.

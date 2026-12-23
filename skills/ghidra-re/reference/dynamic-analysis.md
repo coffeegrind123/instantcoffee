@@ -487,3 +487,76 @@ don't just bypass the guard.
 - **Long `docker exec` jobs get reaped (exit 137).** Run downloads / long polls **detached**
   (`docker exec -d …`, or `setsid … &`), writing to a file, then poll the file — same
   reason as §1's detached launch.
+
+## 8. Block coverage (drcov) back into Ghidra
+
+Run the target under a drcov tracer, then load the log into the program:
+
+```sh
+drrun -t drcov -logdir /tmp/cov -- ./target input1     # DynamoRIO; add -dump_text for text
+```
+
+Lighthouse's Frida and Pin tracers write the same format. Its `frida-drcov.py` needs
+Frida 16.1 (later versions break it) and attaches only to a running process: for a
+short-lived target, spawn it, hook `main` and start following the thread there. The
+hooked function's entry block will be missing from the log.
+
+1. `import_coverage(path=<log>, label="input1")`. The program is matched to the log's
+   module by name; pass `module=` for another module (the error lists them). Check the
+   result: `inside_instruction` near 0 and no `warning` mean the base is right
+   (otherwise pass `base=`, the address the module's first byte has in Ghidra).
+   `not_disassembled` and `outside_functions` are executed code that analysis missed:
+   `disassemble_at` / `create_function` there. `plt_stubs` are lazy-binding tails, not
+   missed code.
+2. `list_coverage(state="partial")`: functions the run entered without covering.
+   `state="missed"` for functions it never reached.
+3. `get_coverage(address=<function>)`: `one_sided` lists each branch only one side of
+   which ran. The untaken side is the code to reach next (which input flips it).
+4. Several runs: import each under its own label. The read tools merge every label
+   unless `label=` is given. Coverage is saved with the program; `clear_coverage`
+   removes it (`uncolor=true` if it was imported with `color=`).
+5. `bookmarks=true` on import also bookmarks each function the run hit (type Info,
+   category `coverage:<label>`, its block and instruction counts), for Ghidra's
+   bookmark window: `list_bookmarks(category="coverage:<label>")`. `clear_coverage`
+   removes them with the label.
+
+### Executed code Ghidra never disassembled, after a `jmp reg`
+
+`not_disassembled` blocks that follow a `JMP`/`JMP reg` (not a `call`) are switch cases
+Ghidra never reached. Measured on a large Rust binary: every such block (116, in 12
+functions) sat behind an LLVM relative jump table that Ghidra left unresolved:
+
+```
+LEA  rcx,[T]                 ; table of int32 offsets from T
+MOVSXD rax,dword ptr [rcx + rax*4]
+ADD  rax,rcx
+JMP  rax                     ; get_switch_info: num_cases 0, or only 1-2 targets
+```
+
+The index is often an enum byte with no bounds check (`CMP AL,9; CMOVNZ ECX,EAX`
+folds the niche value into case 0), which the decompiler cannot bound. Such a function
+then fails to decompile whole ("Bad instruction count exceeded"), and even its bounded
+switches stay unresolved. `disassemble_at` alone makes the blocks code but does not
+put them in the function.
+
+Fix: `recover_jump_tables` (one undo step; preview it with `batch` `dry_run=true`):
+
+```
+recover_jump_tables(label="<coverage label>", verify=true)   # whole program
+recover_jump_tables(function="<function>")                    # one function
+```
+
+It finds every relative table, takes the length from a bounds check, the enum fold or
+an AND mask (else up to the next referenced address, cut at the first entry that is
+not code), disassembles the targets, sets them as the jump's references, writes a
+decompiler override where the decompiler cannot recover the switch itself
+(`override="auto"`), grows the function, and rescans the new code. Read each item's
+`length_rule`: `bound` and `enum_fold` are exact, `mask` and `next_reference` are
+upper bounds that may be short. With `label`, `executed_unreached` lists executed
+blocks still unreached (a short table, or one more to find); with `verify`,
+`still_failing` lists functions that still do not decompile. x86-64 only: other
+architectures return `supported=false`; there, `set_switch_override` by hand.
+
+Measured on a large Rust binary: 1,017 tables applied in one call (744 by the
+next-reference guess), 257 of 280 functions that had failed to decompile now did,
+and every executed block was reached afterwards.

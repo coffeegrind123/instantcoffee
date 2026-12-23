@@ -198,7 +198,7 @@ RUN npm install -g --ignore-scripts "@earendil-works/pi-coding-agent@${PI_VERSIO
 # the path ZENDRIVER_MCP_BIN defaults to in scripts/browser_cli.py and
 # scripts/pi-local.sh. Pinned to a commit: the tool names are the skills'
 # contract (skills/browser, skills/browser-tools).
-ARG ZENDRIVER_MCP_NEXT_REF=99935c51b6331e3a1927ebf4ca71b20be46a3f0b
+ARG ZENDRIVER_MCP_NEXT_REF=4ef71715b2d065dc0357cbd94cb47d7270ccb8f5
 RUN uv venv --python /usr/bin/python3 /opt/zendriver-mcp-next && \
     uv pip install --python /opt/zendriver-mcp-next/bin/python --no-cache \
       "zendriver-mcp-next @ git+https://github.com/coffeegrind123/zendriver-mcp-next@${ZENDRIVER_MCP_NEXT_REF}" && \
@@ -221,7 +221,7 @@ ARG GHIDRA_ZIP=ghidra_12.2_PUBLIC_20261016.zip
 ARG GHIDRA_SHA256=2c2cd776db3c1f6a097ba418922378ac3649cadd5e844a6f5f088ae628a7be67
 ARG JDK_URL=https://github.com/adoptium/temurin25-binaries/releases/download/jdk-25.0.5.1%2B2/OpenJDK25U-jdk_x64_linux_hotspot_25.0.5.1_2.tar.gz
 ARG JDK_SHA256=760f91b22c3efc9bd1b64ff950598231be82928cc807e30691a0e7a2995a62c0
-ARG GHIDRA_MCP_NEXT_REF=570053d5fed96bad2d62af455438d56e71924784
+ARG GHIDRA_MCP_NEXT_REF=5b48833f04f3a667f42148ab73cb75f0b295190b
 RUN set -eux; \
     if [ "$(uname -m)" != "x86_64" ]; then \
       echo "Ghidra skipped: no prebuilt native decompiler for $(uname -m)"; exit 0; \

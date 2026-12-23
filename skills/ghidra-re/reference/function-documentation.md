@@ -218,3 +218,30 @@ Agent(
 
 - Subagent tool error: read `error_type`, fix, retry once; then skip and log the address.
 - Score still under 50 after a pass: flag for manual review.
+
+## Checking a rewrite against the original
+
+When a function is rebuilt as source (a port, a decompile-to-C, a reimplemented
+decoder), run the original as the oracle. Matching call and branch counts prove nothing;
+equal outputs on chosen inputs do.
+
+1. Pick inputs that reach every branch: zero, one, a boundary value, a long buffer, and an
+   input that takes each error return. Read the comparisons in `decompile_function`.
+2. For each input, `emulate_function(address=<original>, arguments=[...],
+   memory=[...])`. Preset every global the function reads (`memory`, by symbol), so the
+   run doesn't depend on what the loader happened to leave there. Pass a pointer to a
+   caller-owned struct as a buffer (`{"size": <struct size>}`), or as a value with its
+   target preset, so its writes show up.
+3. Record `value`, each buffer's `hex` and `memory_written` (address, size, hex).
+4. Run the rewrite on the same inputs, in its own test harness, and compare all three.
+   Pass only when each matches. A global the rewrite writes that the original didn't
+   (or the reverse) is a bug, even when the return value agrees.
+5. Distrust a run with `stubbed_calls`. The stubbed import returned 0, so the original's
+   output is wrong for any input whose result depends on that import. Choose inputs that
+   avoid the call, or check that its result doesn't matter here. An `error` after
+   `stopped: "returned"` means the stack ended unbalanced: on 32-bit x86, a stubbed
+   stdcall import whose argument size Ghidra doesn't know.
+
+Limits: other userops the emulator has no definition for (for example `swi`, `cpuid`)
+stop the run with "Unimplemented userop NAME"; x86 `lock` prefixes run. Floating-point
+arguments aren't supported (integers and pointers only).
