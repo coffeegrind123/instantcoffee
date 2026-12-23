@@ -15,4 +15,8 @@ p="${p//:$shim_dir:/:}"
 p="${p#:}"
 PATH="${p%:}"
 export PATH
+# Ovis asks every agent for its version, and gives up after a few seconds.
+case "$*" in
+  --version | -v | --help | -h) exec pi "$@" ;;
+esac
 exec "$shim_dir/../pi-local.sh" "$@"

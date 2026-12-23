@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 #
 # Ovis in the pi container: a web and phone client for pi sessions that run in
-# herdr panes (github.com/devswha/ovis, bundled at /opt/ovis by Dockerfile.pi).
+# herdr panes (github.com/ovis-sh/ovis, bundled at /opt/ovis by Dockerfile.pi).
 #
 #   ./scripts/ovis.sh start      start herdr and the Ovis server (idempotent)
 #   ./scripts/ovis.sh stop       stop the Ovis server; herdr and its panes stay
@@ -37,7 +37,7 @@ source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
 OVIS_DIR="${OVIS_DIR:-/opt/ovis}"
 HERDR="$OVIS_DIR/bin/herdr"
-BUN="$OVIS_DIR/bin/bun"
+OVIS="$OVIS_DIR/ovis-server"
 RUN_DIR="${OVIS_RUN_DIR:-/tmp/ovis}"
 LOG="$RUN_DIR/ovis.log"
 LOCK="$RUN_DIR/supervisor.lock"
@@ -66,7 +66,8 @@ in_container() {
     || die "ovis.sh runs inside the pi container — on the host use ./scripts/pi-container.sh --ovis"
 }
 
-have_bundle() { [[ -x "$HERDR" && -x "$BUN" && -f "$OVIS_DIR/server/index.ts" ]]; }
+# An image from before the compiled server has no ovis-server, and reads as "rebuild".
+have_bundle() { [[ -x "$HERDR" && -x "$OVIS" ]]; }
 
 # The lock answers "is Ovis being kept up", not a pid file: /tmp outlives a
 # container restart, and the old pid then belongs to some other process.
@@ -84,7 +85,7 @@ our_pid() {
 # End a server or relay whose supervisor was killed, and drop the pid files.
 clear_leftovers() {
   local pid
-  if pid="$(our_pid "$SERVER_PID" server/index.ts)"; then kill "$pid" 2>/dev/null || true; fi
+  if pid="$(our_pid "$SERVER_PID" "$OVIS")"; then kill "$pid" 2>/dev/null || true; fi
   if pid="$(our_pid "$FORWARD_PID" ovis_forward.py)"; then kill "$pid" 2>/dev/null || true; fi
   rm -f "$SUPERVISOR_PID" "$SERVER_PID" "$FORWARD_PID"
 }
@@ -188,12 +189,17 @@ run_server() {
   echo "bundle $(cat "$OVIS_DIR/bundle.json" 2>/dev/null)"
   cd "$OVIS_DIR"
   # Ovis reads its token from OVIS_TOKEN alone, and empty or unset means
-  # none (server/index.ts:209), so OVIS_TOKEN=off is an unset variable here.
+  # none, so OVIS_TOKEN=off is an unset variable here.
+  # OVIS_RUNTIME: serve herdr, never the herdr-core Ovis would look for itself.
+  # OVIS_AGENT_SKILLS (vendor/ovis-patches): no skills written into ~/.agents and
+  # ~/.claude at every start. OVIS_CODEX_THREAD_ID: nor a line into Codex's config.
+  # `serve` alone has no updater; the state stays in ~/.config/ovis.
   if [[ -n "$tok" ]]; then export OVIS_TOKEN="$tok"; else unset OVIS_TOKEN; fi
   HOST=127.0.0.1 PORT="$OVIS_INTERNAL_PORT" \
-    OVIS_TELEMETRY=0 OVIS_AUTO_UPDATE=0 NO_OPEN_BROWSER=1 OVIS_NO_OPEN=1 \
+    OVIS_TELEMETRY=0 OVIS_AUTO_UPDATE=0 OVIS_RUNTIME=herdr \
+    OVIS_AGENT_SKILLS=0 OVIS_CODEX_THREAD_ID=0 \
     OVIS_HERDR_BIN="$HERDR" PATH="$SHIM_DIR:$PATH" \
-    exec "$BUN" server/index.ts
+    exec "$OVIS" serve
 }
 
 run_relay() {
@@ -273,22 +279,6 @@ start() {
   # its own on a clean shutdown; a killed pi cannot).
   find "$RUN_DIR/preview" -maxdepth 1 -name '*.jsonl' -mmin +1440 -delete 2>/dev/null || true
   token >/dev/null
-  # The stack's edits to Ovis's server (scripts/ovis_patch.py): pi's live
-  # commands, its notices and its effort. Refused on any bundle they were not
-  # written for, and then Ovis runs as shipped.
-  # A server older than the patched files is running the code from before
-  # them, whoever applied them (a hand-run ovis_patch.py printed `changed` to
-  # nobody, and this then saw `unchanged`: 2026-11-01).
-  local pid
-  if python3 "$REPO_ROOT/scripts/ovis_patch.py" "$OVIS_DIR" >/dev/null 2>>"$LOG"; then
-    if pid="$(our_pid "$SERVER_PID" server/index.ts)" \
-       && (( $(stat -c %Y "/proc/$pid") < $(stat -c %Y "$OVIS_DIR/.instantcoffee-patched") )); then
-      log "Ovis server predates its patches; restarting it to load them"
-      kill "$pid" 2>/dev/null || true
-    fi
-  else
-    warn "Ovis server patches refused (see ${LOG}); Ovis runs without this stack's commands and notices"
-  fi
   if ! supervisor_running; then
     setsid "$REPO_ROOT/scripts/ovis.sh" supervise </dev/null >/dev/null 2>&1 &
   fi

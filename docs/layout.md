@@ -11,6 +11,7 @@ docker-compose.yml      llama + forge, plus tools-profile one-shots
 Dockerfile.forge        forge proxy image, pinned to FORGE_VERSION
 Dockerfile.pi           optional: pi + the browser stack in a container of its own
 .github/workflows/ci.yml  CI pipeline (lint, build, verify)
+.github/workflows/ovis-bundle.yml  builds and publishes the patched Ovis
 badges/ci.json          shield.io endpoint JSON for the CI badge
 README.md               what this is, how to run it, and where to read more
 docs/                   public documentation, split out of the README 2026-08-25
@@ -176,7 +177,6 @@ scripts/
                         one, so an alias to it is safe everywhere
   ovis.sh               Ovis, a web and phone client for pi, in the pi container
   ovis_forward.py       the TCP relay in front of it
-  ovis_patch.py         teaches the bundled Ovis about this stack's pi sessions
   ovis-shims/           `pi` and `pane-shell` as Ovis calls them
   mcp.sh                call an MCP server as a CLI (wraps mcp2cli)
   browser.sh            drive Chrome as a CLI (resolves .env, runs browser_cli.py)
@@ -308,7 +308,7 @@ vendor/pi-persona/      /persona — a character voice over invariant engineerin
   src/switch.ts         retiring the outgoing persona — the half of a switch a
                         file delete cannot do, and how it survives a resume
   tests/                123 tests, incl. the factory against a real pi import
-vendor/ovis-patches/    the files ovis_patch.py puts into Ovis, and their tests
+vendor/ovis-patches/    this stack's changes to Ovis, built by ovis-bundle.yml
 mcp/servers.json        registry of MCP servers reachable via scripts/mcp.sh
 skills/mcp-tools/       pi skill teaching the model to use scripts/mcp.sh
 skills/browser/         pi skill for CLI mode (scripts/browser.sh)

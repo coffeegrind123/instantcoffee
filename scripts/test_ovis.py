@@ -188,19 +188,20 @@ class SupervisorLock(unittest.TestCase):
 
 
 class Supervision(unittest.TestCase):
-    """supervise/start/stop with herdr and bun faked and the relay on a free port."""
+    """supervise/start/stop with herdr and Ovis faked and the relay on a free port."""
 
     def setUp(self) -> None:
         import socket
         self.td = tempfile.TemporaryDirectory()
         self.run_dir = os.path.join(self.td.name, "run")
         self.bundle = os.path.join(self.td.name, "ovis")
-        for path in (self.run_dir, os.path.join(self.bundle, "bin"), os.path.join(self.bundle, "server")):
+        for path in (self.run_dir, os.path.join(self.bundle, "bin")):
             os.makedirs(path)
         self.fake("herdr", "exit 0")
-        self.fake("bun", f'ls /proc/$$/fd > "{self.td.name}/server-fds"; exec tail -f server/index.ts')
-        with open(os.path.join(self.bundle, "server", "index.ts"), "w"):
-            pass
+        # No exec: `our_pid` knows the server by its command line.
+        self.fake("../ovis-server", f'''ls /proc/$$/fd > "{self.td.name}/server-fds"
+env > "{self.td.name}/server-env"; echo "$*" > "{self.td.name}/server-args"
+trap 'kill $!; exit' TERM; sleep 50 & wait''')
         with socket.socket() as probe:
             probe.bind(("127.0.0.1", 0))
             self.port = probe.getsockname()[1]
@@ -272,7 +273,7 @@ class Supervision(unittest.TestCase):
 
     def starts_a_supervisor(self) -> bool:
         mark = os.path.join(self.td.name, "launched")
-        self.call(f'python3() {{ return 1; }}; healthy() {{ return 0; }}; setsid() {{ touch "{mark}"; }}; start; wait')
+        self.call(f'healthy() {{ return 0; }}; setsid() {{ touch "{mark}"; }}; start; wait')
         return os.path.exists(mark)
 
     def test_start_is_not_fooled_by_a_reused_supervisor_pid(self) -> None:
@@ -337,6 +338,22 @@ class Supervision(unittest.TestCase):
         self.until("a new server", lambda: self.pid("server.pid") != server)
         self.assertFalse(os.path.exists(f"/proc/{server}"), "the orphan kept the port")
         self.until("the relay answers", self.relay_up)
+
+    def test_the_server_runs_with_what_this_stack_switches_off(self) -> None:
+        self.supervise()
+        seen = os.path.join(self.td.name, "server-args")
+        self.until("the server ran", lambda: os.path.getsize(seen) > 0)
+        with open(seen) as fh:
+            self.assertEqual(fh.read().split(), ["serve"], "`managed` would bring its updater")
+        with open(os.path.join(self.td.name, "server-env")) as fh:
+            env = dict(line.rstrip("\n").split("=", 1) for line in fh if "=" in line)
+        want = {"HOST": "127.0.0.1", "PORT": "7318", "OVIS_TOKEN": "t", "OVIS_RUNTIME": "herdr", "OVIS_TELEMETRY": "0",
+                "OVIS_AUTO_UPDATE": "0", "OVIS_AGENT_SKILLS": "0", "OVIS_CODEX_THREAD_ID": "0"}
+        self.assertEqual({key: env.get(key) for key in want}, want)
+
+    def test_an_image_from_before_the_compiled_server_says_rebuild(self) -> None:
+        os.remove(os.path.join(self.bundle, "ovis-server"))
+        self.assertIn("rebuild", self.call("start").stderr)
 
     def test_the_server_does_not_hold_the_lock(self) -> None:
         self.supervise()
@@ -474,114 +491,50 @@ class PiLocalDropsTheShim(unittest.TestCase):
         self.assertLess(strip, src.index('exec pi "${LAUNCH_ARGS[@]}"'))
 
 
-class OvisPatch(unittest.TestCase):
-    """scripts/ovis_patch.py on a synthetic bundle: the pinned hashes are swapped
-    for the fixture's, so this exercises the logic CI can run; the real bundle's
-    files are checked live (HANDOFF part 22)."""
+class Bundle(unittest.TestCase):
+    """The patched Ovis: built by ovis-bundle.yml from vendor/ovis-patches/UPSTREAM,
+    pinned in Dockerfile.pi. The patches themselves are tested by that workflow."""
 
-    def setUp(self) -> None:
-        import importlib.util
-        spec = importlib.util.spec_from_file_location("ovis_patch", os.path.join(SCRIPTS, "ovis_patch.py"))
-        self.mod = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(self.mod)
-        self.td = tempfile.TemporaryDirectory()
-        self.ovis = self.td.name
-        os.makedirs(os.path.join(self.ovis, "server"))
-        with open(os.path.join(self.ovis, "bundle.json"), "w") as fh:
-            json.dump({"version": "40"}, fh)
-        edits = []
-        for rel, _, pairs in self.mod.EDITS:
-            text = "head\n" + "".join(old for old, _ in pairs) + "tail\n"
-            os.makedirs(os.path.dirname(os.path.join(self.ovis, rel)), exist_ok=True)
-            with open(os.path.join(self.ovis, rel), "w") as fh:
-                fh.write(text)
-            edits.append((rel, self.mod.sha256(text), pairs))
-        self.mod.EDITS = edits
+    PATCHES = os.path.join(REPO, "vendor", "ovis-patches")
 
-    def tearDown(self) -> None:
-        self.td.cleanup()
-
-    def read(self, rel: str) -> str:
-        with open(os.path.join(self.ovis, rel)) as fh:
+    def read(self, *parts: str) -> str:
+        with open(os.path.join(REPO, *parts), encoding="utf-8") as fh:
             return fh.read()
 
-    def test_applies_then_is_idempotent(self) -> None:
-        self.assertTrue(self.mod.apply(self.ovis))
-        for rel, _, pairs in self.mod.EDITS:
-            text = self.read(rel)
-            for old, new in pairs:
-                self.assertIn(new, text, rel)
-            self.assertTrue(os.path.exists(os.path.join(self.ovis, rel + ".orig")))
-        for _, rel in self.mod.NEW_FILES:
-            self.assertTrue(os.path.exists(os.path.join(self.ovis, rel)), rel)
-        self.assertFalse(self.mod.apply(self.ovis), "a second run must change nothing")
-        self.assertTrue(os.path.exists(os.path.join(self.ovis, self.mod.STAMP)), "no stamp for ovis.sh to compare the server against")
+    def upstream(self) -> dict[str, str]:
+        lines = self.read("vendor", "ovis-patches", "UPSTREAM").splitlines()
+        return dict(line.split("=", 1) for line in lines if line and not line.startswith("#"))
 
-    def test_refuses_another_bundle_and_writes_nothing(self) -> None:
-        with open(os.path.join(self.ovis, "bundle.json"), "w") as fh:
-            json.dump({"version": "41"}, fh)
-        with self.assertRaises(self.mod.Refused):
-            self.mod.apply(self.ovis)
-        self.assertFalse(os.path.exists(os.path.join(self.ovis, self.mod.NEW_FILES[0][1])))
+    def test_the_image_and_the_lock_name_the_release_upstream_builds(self) -> None:
+        up = self.upstream()
+        self.assertRegex(up["OVIS_COMMIT"], r"^[0-9a-f]{40}$")
+        tag = f"ovis-bundle-v{up['OVIS_BUNDLE']}-{up['OVIS_REVISION']}"
+        self.assertIn(f"\nARG OVIS_BUNDLE_TAG={tag}\n", self.read("Dockerfile.pi"))
+        self.assertRegex(self.read("versions.lock"), rf"(?m)^ovis_bundle +=\s+{tag}$")
 
-    def test_refuses_a_changed_file_before_writing_any(self) -> None:
-        last = self.mod.EDITS[-1][0]
-        with open(os.path.join(self.ovis, last), "a") as fh:
-            fh.write("upstream changed this\n")
-        with self.assertRaises(self.mod.Refused):
-            self.mod.apply(self.ovis)
-        first = self.mod.EDITS[0]
-        self.assertNotIn(first[2][0][1], self.read(first[0]), "an earlier file was patched before the refusal")
+    def test_every_patch_says_why_and_is_a_git_patch(self) -> None:
+        patches = sorted(os.listdir(os.path.join(self.PATCHES, "patches")))
+        self.assertGreater(len(patches), 5, "control: the patches must be found")
+        for name in patches:
+            text = self.read("vendor", "ovis-patches", "patches", name)
+            self.assertTrue(text.startswith("Why: "), name)
+            self.assertIn("\ndiff --git a/", text, name)
 
-    def test_replaces_an_older_version_of_its_own_edits(self) -> None:
-        self.assertTrue(self.mod.apply(self.ovis))
-        rel, original, pairs = self.mod.EDITS[1]
-        old, new = pairs[0]
-        newer = new.replace(self.mod.MARK, self.mod.MARK + " v2")
-        self.mod.EDITS[1] = (rel, original, [(old, newer)] + pairs[1:])
-        self.assertTrue(self.mod.apply(self.ovis))
-        text = self.read(rel)
-        self.assertIn(newer, text)
-        self.assertNotIn(new, text.replace(newer, ""), "the older edit was left in beside the newer one")
+    def test_apply_stops_at_a_patch_that_does_not_fit(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            for rel in ("apps/host/agents/pi", "apps/web/src/components"):
+                os.makedirs(os.path.join(td, rel))
+            with open(os.path.join(td, "apps", "host", "index.ts"), "w") as fh:
+                fh.write("another version\n")
+            subprocess.run(["git", "init", "-q", td], check=True)
+            proc = subprocess.run([BASH, os.path.join(self.PATCHES, "apply.sh"), td], capture_output=True, text=True)
+            self.assertNotEqual(proc.returncode, 0)
+            self.assertEqual(proc.stdout.count("applying "), 1, "it went on after the first failure")
 
-    def test_removes_an_edit_that_was_dropped_from_the_list(self) -> None:
-        self.assertTrue(self.mod.apply(self.ovis))
-        rel, original, pairs = next(edit for edit in self.mod.EDITS if len(edit[2]) > 1)
-        at = [edit[0] for edit in self.mod.EDITS].index(rel)
-        self.mod.EDITS[at] = (rel, original, pairs[:1])
-        self.assertTrue(self.mod.apply(self.ovis), "the dropped edit went unnoticed")
-        self.assertIn(pairs[0][1], self.read(rel))
-        self.assertNotIn(pairs[1][1], self.read(rel))
-
-    def test_a_missing_anchor_refuses_before_writing_any(self) -> None:
-        rel, original, _ = self.mod.EDITS[-1]
-        self.mod.EDITS[-1] = (rel, original, [("no such line\n", "instantcoffee: x\n")])
-        with self.assertRaises(self.mod.Refused):
-            self.mod.apply(self.ovis)
-        self.assertEqual([r for r, _, _ in self.mod.EDITS if os.path.exists(os.path.join(self.ovis, r + ".orig"))], [])
-        self.assertFalse(os.path.exists(os.path.join(self.ovis, self.mod.NEW_FILES[0][1])))
-
-    def test_a_patched_file_without_its_backup_is_current(self) -> None:
-        self.assertTrue(self.mod.apply(self.ovis))
-        for rel, _, _ in self.mod.EDITS:
-            os.remove(os.path.join(self.ovis, rel + ".orig"))
-        before = {rel: self.read(rel) for rel, _, _ in self.mod.EDITS}
-        self.mod.apply(self.ovis)
-        self.assertEqual({rel: self.read(rel) for rel, _, _ in self.mod.EDITS}, before)
-
-    def test_refuses_a_file_changed_after_our_patch_without_its_backup(self) -> None:
-        self.assertTrue(self.mod.apply(self.ovis))
-        rel = self.mod.EDITS[0][0]
-        os.remove(os.path.join(self.ovis, rel + ".orig"))
-        with open(os.path.join(self.ovis, rel), "w") as fh:
-            fh.write("instantcoffee: but not ours any more\n")
-        with self.assertRaises(self.mod.Refused):
-            self.mod.apply(self.ovis)
-
-    def test_every_edit_carries_the_marker(self) -> None:
-        for rel, _, pairs in self.mod.EDITS:
-            for _, new in pairs:
-                self.assertIn(self.mod.MARK, new, rel)
+    def test_control_apply_refuses_what_is_no_ovis(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            proc = subprocess.run([BASH, os.path.join(self.PATCHES, "apply.sh"), td], capture_output=True, text=True)
+            self.assertIn("not an Ovis checkout", proc.stderr)
 
 
 class RendererCoverage(unittest.TestCase):
@@ -767,6 +720,22 @@ class Shim(unittest.TestCase):
             self.assertNotIn(shim_dir, next(ln for ln in out if ln.startswith("PATH=")))
             self.assertEqual([ln for ln in out if ln.startswith("ARG=")],
                              ["ARG=--continue", "ARG=two words"])
+
+    def test_a_version_question_goes_straight_to_pi(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            shim_dir = os.path.join(td, "scripts", "ovis-shims")
+            real = os.path.join(td, "bin")
+            os.makedirs(shim_dir)
+            os.makedirs(real)
+            shutil.copy(SHIM, os.path.join(shim_dir, "pi"))
+            for path, says in ((os.path.join(td, "scripts", "pi-local.sh"), "LAUNCHER"), (os.path.join(real, "pi"), "PI")):
+                with open(path, "w") as fh:
+                    fh.write(f'#!/usr/bin/env bash\necho {says} "$@"\n')
+                os.chmod(path, 0o755)
+            env = env_with(PATH=f"{shim_dir}:{real}:{os.environ['PATH']}")
+            for args, want in ((["--version"], "PI --version"), (["-p", "--version"], "LAUNCHER -p --version")):
+                out = subprocess.run(["pi", *args], capture_output=True, text=True, env=env, timeout=30).stdout
+                self.assertEqual(out.strip(), want)
 
     def test_control_the_shim_is_what_ran(self) -> None:
         # Without this the test above could pass by running some other `pi`.

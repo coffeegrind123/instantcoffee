@@ -292,7 +292,7 @@ binary, which is also `command pi` when you want stock pi. A home seeded before
 | Ghidra 12.2 + JDK 25 + ghidra-mcp-next | `/opt/ghidra`, `/opt/jdk-ghidra`, `/opt/ghidra-mcp-next` (Python 3.13 venv), x86-64 only; used when `GHIDRA_MCP_ENABLED=1` |
 | Chrome + Xvfb on `:99` | matches `BROWSER_MCP_DISPLAY` |
 | docker CLI + compose plugin, `gh`, `git`, `rg`, `jq`, `fd` | |
-| Ovis + herdr | `/opt/ovis`, the pinned prebuilt bundle (sha256-checked), with herdr's pi integration in `integrations/` |
+| Ovis + herdr | `/opt/ovis`, this repo's patched build (sha256-checked), with herdr's pi integration in `integrations/` |
 
 **Everything is installed into the image, never into `$HOME`.** `$HOME` is the
 bind mount, so anything the build writes there is shadowed away the moment the
@@ -325,7 +325,7 @@ prebuilt for x86-64 Linux only, so other architectures skip the block.
 
 ## Ovis: the session in a browser or on a phone
 
-[Ovis](https://github.com/devswha/ovis) is a web client for agents running in
+[Ovis](https://github.com/ovis-sh/ovis) is a web client for agents running in
 [herdr](https://github.com/herdrdev/herdr) panes: it shows pi's own transcript
 (thinking, tool calls, answers, context use), answers pi's prompts, sends
 messages, and opens the pane's terminal. It runs inside the pi container,
@@ -426,21 +426,42 @@ pieces close that, and the chat then lists, runs and answers every one:
   until pi writes its file, which pi does only at the first message, so a
   command run first still shows; reports footer statuses (the `/loop` pill) as
   the pane's line in Ovis's sidebar; and records `REASONING_EFFORT`, which pi
-  itself records as `off` for this model.
-- `scripts/ovis_patch.py` edits Ovis's server at every `ovis.sh start`, from
-  `vendor/ovis-patches/`: a native-catalog provider for pi; those entries as
-  chat notices (`/stack` reports, subagent transcripts, notices); as a
-  command's result, so it reads Done rather than "No result seen"; the preview;
-  the effort; and room for pi's extension-status footer line, without which
-  no pi dialog (`/persona`, `/stack mode`) became a card while a status was
-  set. Each file is pinned to the bundle's sha256 and anything else is refused
-  loudly; Ovis then runs as shipped.
+  itself records as `off` for this model. It also loads Ovis's own pi extension
+  from the bundle (`integrations/pi-ask.js`): Ovis sends a chat message to pi
+  only when that extension confirms the session. It keeps a socket in
+  `~/.pi/agent/herdr-web-ui-ask/` while pi runs.
+- `vendor/ovis-patches/` changes Ovis itself: pi's command list from that file;
+  those entries as chat notices, and as a command's result, so it reads Done
+  rather than "No result seen"; the preview; the effort; plain panes where Ovis
+  types into one; pi as the picker's default. Each file in `patches/` starts with
+  why it exists.
 
 Commands that draw their own TUI (`/agents`, pi's `/mcp` and `/llama`) cannot
-become cards and are listed as terminal commands: sent from the chat, Ovis
-opens the pane's terminal with the menu in it. `scripts/test_ovis.py` fails when
-a command from a package that draws custom TUI, or an entry type an extension
-renders, is not covered.
+become cards: sent from the chat they end as "Runs in the terminal", with a
+button that opens the pane's terminal over the chat. `scripts/test_ovis.py`
+fails when a command from a package that draws custom TUI, or an entry type an
+extension renders, is not covered.
+
+**What this stack turns off in Ovis.** Telemetry; updates (it runs
+`ovis-server serve`, which has no updater, so a new Ovis comes with a new image);
+herdr-core (`OVIS_RUNTIME=herdr`); the skills Ovis otherwise writes into
+`~/.agents` and `~/.claude` at every start (Settings can still install them); and
+its question before each shell command of a pi started from Ovis (Settings >
+Agents turns it on). Its account sign-in and relay are left as they are: they
+do nothing until you set them up.
+
+**Building the bundle.** Ovis ships its server compiled, so it is patched and
+built, not edited at start. `.github/workflows/ovis-bundle.yml` checks out the
+commit in `vendor/ovis-patches/UPSTREAM`, applies the patches (one that does not
+fit fails the run), runs Ovis's typecheck and the tests around what they touch,
+builds with Ovis's own scripts, starts the result, and publishes it here as
+`ovis-bundle-v<bundle>-<revision>`. To change a patch or move to a newer Ovis:
+
+1. Edit `vendor/ovis-patches/`, and raise `OVIS_REVISION` in `UPSTREAM` (a tag is
+   never overwritten). Pushing that to `main` starts the build.
+2. Copy the three `ARG` lines from the run's summary into `Dockerfile.pi`, and the
+   tag into `versions.lock`.
+3. Rebuild pi-agent and `./scripts/pi-container.sh --recreate`.
 
 **On a phone**, publish the host port to your tailnet from the machine that
 runs Docker (on Windows, from the Windows side): `tailscale serve --bg 7317`.

@@ -207,8 +207,8 @@ context_size_note   = CHANGED 2026-10-31, was 98304: windows are now per mode
                       automatically and says so.
                       PRIOR 65536: a 44511-token request answered in 23.9 s and
                       a 97936-token one refused; +384 MiB over the old 32K f16.
-ovis_bundle         = remote-v40
-ovis_bundle_note    = devswha/ovis prebuilt linux bundle (herdr 0.9.3, bun 1.4.2), pinned by sha256 in Dockerfile.pi (ARG OVIS_*); end to end measured 2026-11-01 (HANDOFF part 22)
+ovis_bundle         = ovis-bundle-v64-1
+ovis_bundle_note    = ovis-sh/ovis 0.5.19 (4f89e4a9, upstream's remote-v64; herdr 0.9.3, bun 1.5.0) with vendor/ovis-patches, built by .github/workflows/ovis-bundle.yml and pinned by sha256 in Dockerfile.pi (ARG OVIS_*)
 kv_cache            = q8_0/q8_0
 kv_cache_note       = CHANGED 2026-08-22; MEASURED — prefill four
                       digits and rising with depth, see verified_2026_08_22).
