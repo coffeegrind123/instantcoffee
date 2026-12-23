@@ -9779,3 +9779,11 @@ the Hub's current file), 12 x 4,096, f16 KV, b13597, null control 0. Logs:
 The bar was "KLD no worse, and `coding-128k` holds its speed". The second fails.
 Using it in `coding` alone would mean two 17.6 GB files for a gain too small to show
 in the task score. The V3.1 file is deleted; the Hub has it.
+
+## 2026-12-23 — Qwen keeps incoai's drafter; RedHatAI's is refused
+
+Numbers and logs: `HANDOFF-redhat-drafter-2026-12-23.md`, `redhat-dflash2-b13597/`.
+The Q4_0 can draft 4% of the Chinese tokens and is erratic on `prose`. The Q4_K_M has
+fewer drafts accepted on `coding` (0.65 against 0.70). On `prose` it is 6-11%
+faster with a short prompt, 3% at 60K tokens, and slower on code. Not worth a second
+drafter for one mode (operator). Both files are deleted; the Hub has them.

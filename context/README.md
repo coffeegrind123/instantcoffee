@@ -12,7 +12,7 @@ separate from `README.md`, which is the operating manual.
 | `upgrade-llama-b12019-2026-10-31.md` | The b11118 -> b12019 llama.cpp upgrade brief: the 902-commit survey, what each change means for this model and flag set, and the verification. |
 | `upgrade-llama-b13499-2026-12-19.md` | The b12019 -> b13499 upgrade brief: 1,498 commits read for this model and flag set, and the verification. |
 | `upgrade-llama-b13597-2026-12-22.md` | b13499 -> b13597, the build in use: what changed, the checks, the rollback. |
-| `HANDOFF-redhat-drafter-2026-12-23.md` | RedHatAI's DFlash2 drafter against incoai's on Qwen: measured, the choice for `prose` is open. Results, plan, baselines, traps. |
+| `HANDOFF-redhat-drafter-2026-12-23.md` | RedHatAI's DFlash2 drafter against incoai's on Qwen: finished 2026-12-23, incoai's stays. Results, plan, baselines, traps. |
 | `HANDOFF-tuning-2026-12-22.md` | Finished 2026-12-23: DFlash for the Qwen modes, the Muse effort test, and the fixes and tests from research rounds 4 and 5. |
 | `HANDOFF-muse-2026-12-19.md` | Finished 2026-12-22: the Muse Glimmer 1.5 modes, llama b13499 and forge 0.11.1. |
 | `archive/` | History, nothing current: `HANDOFF.md` (parts 1-22 of the session log; "HANDOFF part N" anywhere means this file), `OPEN-WORK-2026-11.md` (the closed sections and the evidence), and `bench/` (eight ngram sweeps from before the September ones, which nothing cites). |

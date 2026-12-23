@@ -1,7 +1,7 @@
 # Handoff — RedHatAI's DFlash2 drafter for Qwen (2026-12-23)
 
-> All measured, 2026-12-23. The answer is under Results; the switch of `prose` waits for
-> the operator.
+> Finished 2026-12-23. The answer is under Results: incoai's drafter stays in every mode
+> (operator), and the RedHat files are deleted.
 
 Question: does RedHatAI's drafter beat incoai's, which the Qwen modes use now, by
 enough to pay for its VRAM? Nothing has been downloaded or run. The operator asked
@@ -68,8 +68,7 @@ The coding task fails on `prose` with either drafter, so it is the mode, not the
 
 **Outcome: every step is done.** RedHat's gain is 6-11% on prose with a short prompt and
 3% at 60K tokens; it loses about 8-14% on code and tools. Recommendation: keep
-incoai everywhere. The operator decides on `prose`, and on deleting
-`//c/llm-models/redhat-dflash2/` (2.9 GB).
+incoai everywhere. The operator agreed, and `//c/llm-models/redhat-dflash2/` is deleted.
 
 ## State
 

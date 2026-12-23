@@ -10,7 +10,6 @@ Before any long job, read "Running this stack without lagging the machine" below
 
 | § | Item | What is left |
 | --- | --- | --- |
-| - | RedHatAI's drafter for Qwen | Measured: out for the coding modes, small gain on `prose`. The operator decides on `prose`: `HANDOFF-redhat-drafter-2026-12-23.md`. |
 | - | MTP draft-vocabulary trim | llama.cpp#29143 merged 2026-12-05, before b13597. Only `coding-128k` still drafts with MTP. Needs a trimmed head, and one that keeps the Chinese tokens (`THINK_LANG=zh`). |
 | 000 | GSQ weights to C: | `coding-192k` still loads from the slow D: disk. It waited for room: the file is 12.1 GB and C: now has over 90 GB free. Its drafter is already on C:. Copy the file, then set `MODELS_DIR` in the mode. |
 | 5 | Browser text through `bash` | `browser-guard.ts` fences the output of commands it recognises as a fetch (`curl`, `wget`, Python and Node fetch APIs). It is a pattern, so a fetch it does not recognise passes unfenced. |
