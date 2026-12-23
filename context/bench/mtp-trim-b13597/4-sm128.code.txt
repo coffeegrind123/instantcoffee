@@ -1,0 +1,10 @@
+t00 s0 prompt   2932 cache      0 pp  1527.7 tg  104.2 n   668 draft 544/1212 stop
+t00 s1 prompt   2865 cache     63 pp  1946.6 tg   95.0 n   831 draft 616/1336 stop
+t01 s0 prompt   2859 cache   3599 pp  1941.0 tg  106.4 n   932 draft 756/1660 stop
+t01 s1 prompt   2850 cache   3758 pp  1847.6 tg   97.8 n   582 draft 437/816 stop
+t02 s0 prompt   2853 cache   7389 pp  1905.0 tg  125.5 n   447 draft 397/1160 stop
+t02 s1 prompt   2854 cache   7189 pp  1974.4 tg  119.3 n   574 draft 464/796 stop
+t03 s0 prompt   2847 cache  10689 pp  1898.4 tg   94.5 n   545 draft 438/1152 stop
+t03 s1 prompt   2867 cache  10616 pp  1881.6 tg   90.5 n   396 draft 318/1148 stop
+
+sm128-code: decode first half 100.9 tok/s, second half 107.5 tok/s (+6.5%), 8 turns, deepest prompt 2932 tokens

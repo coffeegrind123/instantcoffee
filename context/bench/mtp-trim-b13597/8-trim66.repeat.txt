@@ -1,0 +1,73 @@
+
+bench-repeat — qwen3.8-27b via http://host.docker.internal:18080
+repetitive rewrite workload; echo measured over 12-token windows (ngram-simple's default lookup width)
+
+  funcs=12   prompt=1217   out=1175  decode= 112.1 tok/s  echo=  99%  wall= 12.94s draft=999/1627 (61% accepted)
+  funcs=12   prompt=1217   out=1175  decode= 111.7 tok/s  echo=  99%  wall= 11.68s draft=999/1627 (61% accepted)
+  funcs=12   prompt=1217   out=1175  decode= 108.0 tok/s  echo=  99%  wall= 12.23s draft=999/1627 (61% accepted)
+
+best decode: 112.1 tok/s     mean echo: 99% across 3 usable run(s)
+draft acceptance: 2997/4881 = 61.4%
+draft per cycle:  9.24 tokens
+
+With ngram-simple enabled, draft/cycle can reach 48 (its size_m) because a
+lookup hit costs no forward pass. With draft-mtp alone it cannot exceed
+SPEC_DRAFT_N_MAX, and each drafted token costs one MTP pass. A high echo
+with draft/cycle pinned near n-max is repetition the engine is paying full
+price for.
+{
+  "model": "qwen3.8-27b",
+  "rows": [
+    {
+      "requested": 12,
+      "status": 200,
+      "wall_s": 12.94,
+      "workload": "repeat",
+      "prompt_n": 1217,
+      "prompt_tps": 1025.530398086126,
+      "predicted_n": 1175,
+      "predicted_tps": 112.0732695705799,
+      "cache_n": 0,
+      "draft_n": 1627,
+      "draft_accepted": 999,
+      "draft_acceptance": 0.614,
+      "echo": 0.988,
+      "echo_exact_tokenizer": true,
+      "completion_tokens_measured": 1120
+    },
+    {
+      "requested": 12,
+      "status": 200,
+      "wall_s": 11.68,
+      "workload": "repeat",
+      "prompt_n": 1217,
+      "prompt_tps": 1467.2762433870087,
+      "predicted_n": 1175,
+      "predicted_tps": 111.69051490659285,
+      "cache_n": 0,
+      "draft_n": 1627,
+      "draft_accepted": 999,
+      "draft_acceptance": 0.614,
+      "echo": 0.988,
+      "echo_exact_tokenizer": true,
+      "completion_tokens_measured": 1120
+    },
+    {
+      "requested": 12,
+      "status": 200,
+      "wall_s": 12.23,
+      "workload": "repeat",
+      "prompt_n": 1217,
+      "prompt_tps": 1314.5472966988336,
+      "predicted_n": 1175,
+      "predicted_tps": 107.99622841110319,
+      "cache_n": 0,
+      "draft_n": 1627,
+      "draft_accepted": 999,
+      "draft_acceptance": 0.614,
+      "echo": 0.988,
+      "echo_exact_tokenizer": true,
+      "completion_tokens_measured": 1120
+    }
+  ]
+}

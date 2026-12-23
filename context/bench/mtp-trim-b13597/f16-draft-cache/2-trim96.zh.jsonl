@@ -1,0 +1,1 @@
+{"status": 200, "wall_s": 76.41, "prompt_n": 3213, "cache_n": 0, "prompt_tps": 155.03225134042825, "predicted_n": 739, "predicted_tps": 13.606750851154812, "draft_n": 904, "draft_accepted": 556, "finish": "stop", "reasoning_chars": 1542, "reasoning_cjk": 292, "content_chars": 659, "label": "trim96-zh", "session": 0, "turn": 0, "sessions": 2, "temperature": 1.0}

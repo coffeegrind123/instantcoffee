@@ -1,0 +1,10 @@
+t00 s0 prompt   2932 cache      0 pp  1436.2 tg   88.1 n   668 draft 543/1600 stop
+t00 s1 prompt   2865 cache     63 pp  1580.4 tg   80.7 n  1024 draft 733/1718 length
+t01 s0 prompt   2859 cache   3599 pp  1502.9 tg   88.5 n   932 draft 756/2172 stop
+t01 s1 prompt   2854 cache   3951 pp  1310.8 tg   84.5 n   664 draft 490/1060 stop
+t02 s0 prompt   2853 cache   7389 pp  1545.3 tg   78.7 n   447 draft 393/1512 stop
+t02 s1 prompt   2854 cache   7468 pp  1338.8 tg   92.9 n   607 draft 471/908 stop
+t03 s0 prompt   2847 cache  10689 pp  1326.7 tg   76.2 n   545 draft 438/1536 stop
+t03 s1 prompt   2867 cache  10928 pp  1383.2 tg   84.6 n   387 draft 309/1225 stop
+
+sm192-code: decode first half 85.4 tok/s, second half 83.1 tok/s (-2.8%), 8 turns, deepest prompt 2932 tokens

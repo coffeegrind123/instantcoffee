@@ -1,0 +1,1 @@
+t00 s0 prompt   3213 cache      0 pp   155.0 tg   13.6 n   739 draft 556/904 stop

@@ -1,0 +1,3 @@
+sm128 prose: prompt 40 prefill 130 decode 69.8 tok/s over 2500 draft 1538/4153 reasoning 8755 content 1577
+sm128 prose: prompt 33 prefill 112 decode 58.9 tok/s over 1848 draft 994/3412 reasoning 2636 content 5076
+sm128 deep: prompt 116110 prefill 1803 decode 56.3 tok/s over 1500 draft 1100/1593 reasoning 4807 content 215

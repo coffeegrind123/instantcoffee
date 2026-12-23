@@ -1,0 +1,10 @@
+t00 s0 prompt   3213 cache      0 pp  1625.1 tg  107.3 n   739 draft 551/924 stop
+t00 s1 prompt   2865 cache    344 pp  1559.8 tg  124.9 n   567 draft 448/652 stop
+t01 s0 prompt   2859 cache   3951 pp  1859.1 tg  113.1 n   711 draft 572/1195 stop
+t01 s1 prompt   2850 cache   3775 pp  1626.9 tg  130.3 n   541 draft 439/676 stop
+t02 s0 prompt   2853 cache   7520 pp  1622.1 tg   96.9 n   433 draft 362/1076 stop
+t02 s1 prompt   2853 cache   7166 pp  1751.2 tg  124.8 n   528 draft 431/656 stop
+t03 s0 prompt   2848 cache  10805 pp  1634.0 tg   99.3 n   633 draft 506/1128 stop
+t03 s1 prompt   2866 cache  10547 pp  1533.1 tg  103.8 n   357 draft 283/556 stop
+
+trim66-zh: decode first half 118.9 tok/s, second half 106.2 tok/s (-10.7%), 8 turns, deepest prompt 3213 tokens

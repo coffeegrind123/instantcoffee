@@ -9814,3 +9814,32 @@ On 1,364 real bash commands from saved sessions: 22 newly fenced, a few of them 
 
 Not covered: what `make`, `npm test`, `python -m` or a compiled program fetches by itself, and
 a downloaded file that is renamed or unpacked.
+
+## 2026-12-23 — `coding-128k` keeps its full MTP head and the ngram limit of 96
+
+Two ideas, `mtp-trim-b13597/`, two runs each in mirrored order, means. The box was busy
+(load 7-51), so read small differences as none; accepted counts repeat exactly.
+
+| `coding-128k` | full head, limit 96 (kept) | 66K head | limit 128 | limit 192 |
+| --- | --- | --- | --- | --- |
+| code, tok/s | 94.0 | 100.8 | 101.7 | 88.4 |
+| Chinese prompt | 106.1 | 112.8 | 100.9 | 92.1 |
+| rewriting a file | 128.5 | 115.3 | 130.4 | 114.8 |
+| after 110K tokens | 58.1 | 55.5 | 55.2 | 43.8 |
+| accepted, code | 0.46 | 0.45 | 0.43 | 0.35 |
+
+**A trimmed MTP vocabulary (llama.cpp#29143).** The full head is 1.04 GB read per draft
+step, about 80% of the step. Nobody publishes a trimmed one for Qwen3.8, so
+`trim_mtp.py` cuts one out of our own GGUF without requantizing. It has to be a draft file,
+because llama.cpp reads the map only from a file without the trunk. "The first N ids" would
+hold no Chinese below ~95,000, so it takes two bands. The 66K head is 6-7% faster on
+new code, but 10% slower at rewriting a file (61% accepted against ~78%). The 96K one drafts
+better but overflows the card at 128K: a third slower in one run, prompts at 10 tok/s in the
+other. In a 96K window it ran at 108-120 tok/s, so it may be worth another look where there
+is room. Those modes draft with DFlash, which is faster still.
+
+**A longer ngram draft.** The top of the curve is about 96-128. At 192 most of the longer draft
+is thrown away.
+
+The draft's own cache is f16 by default, 384 MiB at a 96K window. Storing it as q8_0
+(`SPEC_DRAFT_CACHE_TYPE_K/V`) should save about half; not tried on the kept setup.

@@ -1,0 +1,3 @@
+full prose: prompt 40 prefill 142 decode 61.9 tok/s over 1838 draft 1013/3296 reasoning 2577 content 5240
+full prose: prompt 33 prefill 146 decode 59.6 tok/s over 2082 draft 1126/3820 reasoning 2223 content 6186
+full deep: prompt 116110 prefill 1705 decode 62.3 tok/s over 1500 draft 1203/1367 reasoning 2359 content 0
