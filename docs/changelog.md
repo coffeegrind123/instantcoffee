@@ -10,6 +10,10 @@ For the reasoning behind a change rather than the fact of it, see
 
 ---
 
+**Tested and not adopted (2026-12-23).** unsloth V3.1, DFlash on `coding-128k`, and
+a smaller `-ub` for Muse at long context. Numbers in
+`../context/design/decisions.md`.
+
 **`CACHE_RAM` is 6144 (2026-12-22).** With DFlash's state in the cache, 4096 no
 longer held two sessions at ~34K tokens each. Up to 2 GiB more host RAM.
 

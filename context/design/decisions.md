@@ -9746,3 +9746,21 @@ a large micro-batch. Not seen here up to 200K (`lookalike.py`, one run each):
 | 64 | 31 / 28 | 64 of 64 | 1,353 |
 
 Not tested between 200K and the 256K window.
+
+## 2026-12-23 — unsloth V3 stays; V3.1 is a little closer on code only
+
+`UD-Q4_K_XL` V3.1 (`2a5f3565...`) against V3 (`3f227079...`), KLD to our Q8_0 (still
+the Hub's current file), 12 x 4,096, f16 KV, b13597, null control 0. Logs:
+`.kld-logs/20261222T231747Z/` (prose); code in `ud-v31-b13597/kld-code.txt`.
+
+| | V3 | V3.1 |
+| --- | --- | --- |
+| KLD, prose | 0.0154 ±0.0022, top-1 96.62% | 0.0165 ±0.0020, 96.20% |
+| KLD, code | 0.0050 ±0.0001, top-1 98.13% | 0.0044 ±0.0001, 98.36% |
+| coding task (one comparison) | 80/80, 248 s, 93.5K tokens | 80/80, 169 s, 72.8K tokens |
+| idle VRAM, `coding` | 22,624 MiB | 22,777 MiB |
+| `coding-128k`, 25 / 20 min | 1,932 prompt, 79 decode tok/s | 1,008-1,113, 36-57 |
+
+The bar was "KLD no worse, and `coding-128k` holds its speed". The second fails.
+Using it in `coding` alone would mean two 17.6 GB files for a gain too small to show
+in the task score. The file is in `//c/llm-models/unsloth-v3.1/`, for a change of mind.

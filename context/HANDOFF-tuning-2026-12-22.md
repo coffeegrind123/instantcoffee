@@ -1,16 +1,16 @@
 # Handoff — tuning after the Muse work (2026-12-22, 10:45 UTC)
 
-## Queue (updated 2026-12-22, 21:30 UTC) — read this first
+## Queue (finished 2026-12-23, 00:45 UTC) — read this first
 
 The operator wants ALL of this done, nothing skipped, in this order. It replaces
 "Next steps" below, which keeps the detail for each older item.
 
 | | item | state |
 | --- | --- | --- |
-| 1 | unsloth V3.1 against V3 | coding task 80/80 both; `coding-128k` runs at half speed on V3.1, so not there; prose KLD 0.0165 against 0.0154 for V3 (noise). Left: the code corpus (`ud-v31-b13597/kld-code.txt`). V3 stays unless V3.1 is clearly better there |
+| 1 | unsloth V3.1 against V3 | done: V3 stays (decisions.md 2026-12-23). V3.1 is 13% closer on code, no better on prose, and halves the speed of `coding-128k` |
 | 2 | Muse at long context, `-ub` 512 / 128 / 64 | done: no gain from a smaller one, stays 512 (decisions.md 2026-12-23) |
 | 3 | `coding-128k` with DFlash at `-b 512` | done: holds its speed at `-ub 256` but reads prompts 30% slower, stays on MTP (decisions.md 2026-12-23) |
-| 4 | Wrap up: decisions, docs, versions.lock, this table | |
+| 4 | Wrap up | done 2026-12-23 |
 
 Done today: fixes 1-3, the effort test (Muse at medium), the soaks, DFlash on four
 Qwen modes, `CACHE_RAM` 6144, prose draft length (stays 7), template crash,
