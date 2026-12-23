@@ -202,6 +202,13 @@ class ModeSwitch(unittest.TestCase):
         for m, s in sets.items():
             self.assertEqual(s, union, f"{m} is missing {sorted(union - s)}")
 
+    def test_coding_128k_compresses_its_draft_cache(self):
+        # f16 costs 240 MiB more, and this mode overflows the card without them.
+        # K and V go together: a mixed pair has no flash-attention kernel.
+        for key in ("SPEC_DRAFT_CACHE_TYPE_K", "SPEC_DRAFT_CACHE_TYPE_V"):
+            self.assertEqual(mode_keys("coding-128k").get(key), "q8_0")
+            self.assertEqual(mode_keys("coding").get(key), "", "must reset on a switch")
+
     def test_muse_gets_no_chinese_instructions(self):
         # Both are Chinese prompt text meant for Qwen or DeepSeek.
         for name in ("muse", "uc-muse"):
