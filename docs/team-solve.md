@@ -105,12 +105,16 @@ base snapshot ─ [baseline] ─ route ─ plan ─ [baseline] ─ reproduce? �
    already passes before any change, one worker writes `repro`. It is an
    executable in the run directory that exits non-zero while the defect is
    there. It is run on the tree as found: one that passes there reproduces
-   nothing and is set aside. From then on it runs beside the check, and the
+   nothing and is set aside, and so is one that cannot run (exit 126 or 127).
+   The proven text is kept in `state.json` and written back before every use, so
+   a role that edits the file changes nothing. From then on it runs beside the check, and the
    work passes only when both do.
 4. **Direct attempts.** Three agents (`--attempts`, default 3) each do the
    task as the prompt is written, one after another on the tree as found. Each
    also writes its own small check that fails on the tree as found. Each attempt
    is snapshotted and the tree goes back to the start for the next.
+   What a role or a check leaves running is stopped when it ends, so it cannot
+   write into the next candidate.
 5. **Pick.** Every attempt runs under the check, and every attempt's own check
    runs on every other attempt. The pick ranks by the operator's check, then by
    points from the other attempts' checks, then by the smaller change. The
@@ -162,8 +166,10 @@ goes to the team, a round does not count as passing, and the final status is
 failed.
 
 **HEAD stays put.** A role that commits, checks out, or switches branches is
-undone after its turn. A commit is undone with `reset --soft`, so the work stays
-in the tree. The change is recorded as a warning.
+undone after its turn. A commit, on the run's branch or on a new one, is undone
+with `reset --soft`, so the work stays in the tree. The change is recorded as a
+warning. While a run is stopped HEAD is yours: `resume` goes on from wherever
+your commits or a branch switch left it.
 
 **A role failure is one failed attempt.** Planner, ideator, attempt, solver,
 reviewer, manager, judge, and audit failures (timeouts, crashes, cut-offs that
@@ -199,9 +205,10 @@ choice, not a promise that the tree passes it.
 
 A passing baseline short-circuits the run only when no goal was given (the task
 is then "make the check pass"). With a goal, a check that already passes proves
-nothing, and a reproduction is written instead. Completed stages are recorded in
-`state.json` and never rerun, so a resume never disturbs a tree the team has
-worked on. Completed role markers are reused only when both the prompt and the
+nothing, and a reproduction is written instead. Completed stages, and the
+finished parts of each round (work, check, triage, review, judge, manager), are
+recorded in `state.json` and never rerun, so a resume goes on in the part it
+stopped in. Completed role markers are reused only when both the prompt and the
 evidence files the role read are unchanged.
 
 ## Model allocation
@@ -289,15 +296,21 @@ Defaults are sized for unattended work:
 | `TEAM_SOLVE_BASELINE_FAILURES` | `strict` | `allow`: a check failing before the run counts only new failures |
 
 The total budget bounds every child call and check. Expiring it stops the run
-with a resumable error rather than starting another expensive role.
+with a resumable error rather than starting another expensive role. When a state
+already passed the check, that state goes back into the tree, and the unfinished
+work is saved at `refs/team-solve/<run>/team-final`; `resume --max-hours N`
+takes it up again.
 
 Pass `--max-hours`, `--rounds`, `--role-timeout`, and `--check-timeout` to
 override them for one run. `--improve` runs the full team even when the baseline
 check already passes and continues through the requested rounds instead of
-stopping at the first passing check. `/team-solve stop` terminates the
-orchestrator, active role and check process groups, and their descendants, then
-records the run as stopped. `/team-solve resume --max-hours N`
-restarts an unfinished or failed run with a fresh total budget.
+stopping at the first passing check. `/team-solve stop` lets a git command in
+progress finish, terminates the active role or check and its descendants, then
+records the run as stopped. It leaves the tree as it is.
+`/team-solve resume --max-hours N` continues an unfinished run with a fresh
+total budget. A failed run, or a solved one whose check no longer passes, goes
+on with up to `--rounds` new rounds. If you changed the tree since it finished,
+those rounds start from your tree and never put an older candidate back.
 
 ## The check contract
 
@@ -310,7 +323,13 @@ existing objective test, build, or reproduction command:
 /team-solve run "Reproduce and fix issue 42" --check "python3 scripts/repro.py"
 ```
 
-Exit 0 is the only success signal from the command. A timeout is a failure.
+The command does not get `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN` or
+`ANTHROPIC_OAUTH_TOKEN`: it runs project and model-written code, and what it
+prints goes into prompts and logs. A check that calls the API has to read its key
+from somewhere else, such as a file or another variable.
+
+Exit 0 is the only success signal from the command. A timeout is a failure, and
+so is more than 50 MB of output (exit 125).
 The work passes when the command exits 0, the reproduction (when there is one)
 exits 0, and the replay of edited tests finds no test broken that the prompt
 does not ask to change. A judge FAIL fails a run whose check passes. Nothing
@@ -324,8 +343,9 @@ for reasons unrelated to the task. The failing tests are read from the log
 (pytest's summary, unittest's and Django's `FAIL:`/`ERROR:` headers, `go test`'s
 `--- FAIL` and package lines). The change passes when it adds no failing test,
 and the summary says how many failures were already there. A change that fails
-exactly as before while touching nothing in the Scope still fails. When the log
-names no tests, the check cannot decide, and only a judge PASS passes the run.
+exactly as before while touching nothing in the Scope still fails, and so does
+one after which the log no longer lists its failing tests although it did before:
+the test run itself broke. When the log named no tests before the run either, the check cannot decide, and only a judge PASS passes the run.
 The default, `strict`, takes the exit status as it is. Point the check at the
 task's own tests when you use `allow`. Roles are told not to weaken tests, delete coverage, or special-case
 sample inputs. If the check does not already exist, create or review it before
@@ -357,17 +377,29 @@ never written. The tree is kept alive under `refs/team-solve/<run-id>/<name>`.
 A restore applies the difference between the tree now and the snapshot to the
 working tree only. Ignored files, secret-looking files (the same exclusions as
 the diffs), and `.team-solve/` are never captured or touched, and HEAD never
-moves.
+moves. That holds when a role edits `.gitignore` too: the ignore rules go back
+first.
+
+A restore never discards content no snapshot holds, such as an edit you made
+while the run was stopped: it saves the replaced tree as
+`refs/team-solve/<run-id>/replaced-<tree>` and names that ref in the log, and in
+a warning when it is the first restore after a start or resume. A change that appears while `survey` or `cases` runs is yours, since they cannot
+write, and becomes part of the tree as found.
+
+Two things are outside the snapshots. Files inside a **submodule** are not rolled
+back between attempts and the review does not see them; the run warns when the
+project has any. A git repository a role creates inside the workspace is left
+where it is.
 
 Snapshots: `base`, `attempt-a`…`e`, `direct`, `round-NN` (each round that
-passed), `fix`, `team-final`, `pre-fallback`, and `readonly-*` (taken around a
-replay of edited tests). List them with
+passed), `fix`, `team-final`, `pre-fallback`, `replaced-*`, and `readonly-*`
+(taken around a replay of edited tests). List them with
 `git for-each-ref refs/team-solve/<run-id>`. Restore one with
 `git diff <now-tree> <ref>^{tree} | git apply`, or read a file with
 `git show <ref>:<path>`. Delete them with
 `git for-each-ref --format='%(refname)' refs/team-solve/<run-id> | xargs -n1 git update-ref -d`.
 
-Outside git, a bare shadow repository in `.team-solve/shadow.git` with the
+Outside git, or in a directory its repository ignores, a bare shadow repository in `.team-solve/shadow.git` with the
 workspace as its work tree holds the same snapshots and refs, so a plain folder
 gets every attempt, the keep net, the scope report, and the replay of edited
 tests; run the commands above with
@@ -387,6 +419,7 @@ repro.rejected          a reproduction the judge ruled misreads the prompt
 keep.txt                which candidate the run kept, and why
 survey.md, cases.md     --fanout inputs; paths/ holds the path checks
 attempts/<x>/check      each direct attempt's own check
+base.index              git index of the base snapshot, the start of every later one
 state.json              durable phase, stage, role, usage, budget, and check state
 result.json             final machine-readable handoff
 tasks.json              manager-curated task ledger
@@ -404,7 +437,6 @@ round-NN/tasks-initial.json
 round-NN/tasks-before.json
 round-NN/proposals/     ideator A and B outputs
 round-NN/*.jsonl        raw pi event streams per attempt
-round-01/direct.md      the direct attempt's summary; direct-check.log, direct-diff.txt
 round-NN/check.log      captured verification output
 round-NN/diff.txt       every change since the run started, with the scope report
 round-NN/scope.txt      each changed file against the Scope
@@ -423,9 +455,12 @@ published or copied into a public repository.
 **Snapshots.** Each state of the workspace is a git tree written through a
 private index, so the project's index, branch and stash are never touched, and
 the diff since the start shows neither the operator's own uncommitted work nor
-a file untracked before the run as the team's. Sensitive paths (`.env*`,
-`*.pem`, `*.key`, `*secret*`, `*credential*`, ...) are excluded from every
-snapshot, so their contents never enter the object store. A role that moves
+a file untracked before the run as the team's. Sensitive paths are excluded from every
+snapshot, so their contents never enter the object store: `.env*`, `*.pem`,
+`*.key`, `*.p12`, `*.pfx`, `id_rsa`, `id_ed25519`, `credentials`, and data files
+(`.json`, `.yaml`, `.toml`, `.ini`, `.txt`, ...) with `secret` or `credential` in
+their name, in any case. A source file such as `secret_utils.py` is snapshotted,
+rolled back and reviewed like any other. A role that moves
 HEAD has it put back. Outside a git repository the shadow repository provides
 the same diffs and snapshots. The run's refs (`refs/team-solve/<run>/`) stay
 until you delete them (see *The keep net*).
@@ -446,9 +481,14 @@ backend and credential checks are the same.
 
 ## Failure behavior
 
-- Missing Anthropic mode or key: immediate preflight error, no model call.
+- Missing Anthropic mode or key, another process that owns the run, or nothing to
+  resume: immediate preflight error in the session, no model call.
 - Role process failure: one retry by default, then a warning; the run goes on
   without that role's output.
+- Provider outage (rate limit, overload, connection failure) after pi's own
+  retries: the role waits 30 s, doubling up to 15 minutes, for as long as the
+  budget lasts, and no retry is used up. An empty credit balance, a reached
+  spending limit or a rejected key ends the run at once with a resumable error.
 - Solver/repair output limit: the partial reasoning and text are saved, Haiku
   summarizes them, and the check still decides whether the work succeeded.
 - Failed check: the manager must continue; `STATUS: DONE` cannot override it.
