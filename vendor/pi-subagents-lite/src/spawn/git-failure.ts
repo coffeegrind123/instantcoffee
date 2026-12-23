@@ -29,12 +29,11 @@
  *   not a repo    execCommand("git", ["rev-parse","--git-common-dir"], "/")
  *                   { code: 128, stdout: "", stderr: "fatal: not a git repository…" }
  *   timed out     execCommand("bash", ["-lc","sleep 5"], …, {timeout: 400})
- *                   { code: 0,   stdout: "", stderr: "", killed: TRUE }
+ *                   { code: 143, stdout: "", stderr: "", killed: TRUE }   (0 before pi 1.6)
  *
- * The last row is why `killed` is tested FIRST. A signalled child exits with a
- * signal and no code, and `execCommand` does `code: code ?? 0` — so a wedged git
- * checked code-first reads as a SUCCESS returning an empty string, and the caller
- * resolves a worktree root to nothing or compares a repository against "".
+ * The last row is why `killed` is tested FIRST. Code-first, a wedged git reads as
+ * GIT_NOT_FOUND (nothing on either stream), and on a pi before 1.6 as a SUCCESS
+ * returning an empty string.
  *
  * A non-zero code with nothing on either stream is a spawn that never produced a
  * process; git itself always says why it failed. Everything else that failed is

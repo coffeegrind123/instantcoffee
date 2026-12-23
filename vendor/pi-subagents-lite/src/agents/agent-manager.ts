@@ -287,7 +287,7 @@ export class AgentManager {
    * so a newly expanded limit starts something.
    */
   setConcurrency(config: ConcurrencyConfig): void {
-    this.slots.setLimits(config, this.agents.values());
+    this.slots.setLimits(config);
     this.drainQueue();
   }
 
@@ -475,6 +475,7 @@ export class AgentManager {
             // parent needs (tests/judge-model.test.ts).
             model: record.execution.session?.model,
             maxTurns: 1,
+            projectTrusted: ctx.isProjectTrusted(),
             signal: deadline.signal,
             onSessionCreated: (session) => {
               judgeSession = session;
@@ -665,11 +666,17 @@ export class AgentManager {
     this.watchdog.start(id);
 
     // Output transcript: agent frontmatter overrides the global setting (default false).
-    const agentConfig = getAgentConfig(type);
+    const agentConfig = getAgentConfig(type, options.worktreePath ?? ctx.cwd);
     const outputTranscript = agentConfig?.outputTranscript ?? getStore().agent.outputTranscript;
     if (outputTranscript) {
-      record.execution.outputLog = new AgentOutputLog(id, prompt, undefined, getStore().agent.outputThinkingBufferSize);
-      record.display.outputFile = record.execution.outputLog.path;
+      // A log that cannot be written is not a reason to fail the delegation.
+      try {
+        const bufferSize = getStore().agent.outputThinkingBufferSize;
+        record.execution.outputLog = new AgentOutputLog(id, prompt, undefined, bufferSize);
+        record.display.outputFile = record.execution.outputLog.path;
+      } catch (err) {
+        console.warn(`[pi-subagents-lite] no output transcript for ${id.slice(0, SHORT_ID_LENGTH)}: ${errorMessage(err)}`);
+      }
     }
 
     // Forge fork, twentieth pass: the same turns, in the operator's own session

@@ -26,11 +26,11 @@ import {
 } from "@earendil-works/pi-tui";
 import type { AgentRecord } from "../../types.js";
 import { SHORT_ID_LENGTH } from "../../types.js";
-import { ConversationViewer } from "../conversation-viewer.js";
+import { createAgentViewer } from "../agent-viewer.ts";
 import { getDisplayName } from "../format.js";
 import { verificationBadgeText } from "../verification-badge.js";
 import { SEPARATOR_ID, buildSelectListTheme, createDelegatingComponent, installSeparatorSkip } from "./helpers.js";
-import { getManager, getStore } from "../../shell.js";
+import { getManager } from "../../shell.js";
 import type { Theme } from "../types.js";
 import { isActiveRecord, isBusyRecord, isVerifyingRecord } from "../../agents/record-activity.ts";
 // Forge fork, fifteenth pass (AF2): the sentences the manager's booleans turn
@@ -51,39 +51,11 @@ const isVerifying = (record: AgentRecord): boolean => isVerifyingRecord(record);
 const isBusy = (record: AgentRecord): boolean => isBusyRecord(record);
 
 async function showConversationViewer(ctx: ExtensionCommandContext, record: AgentRecord): Promise<void> {
-  if (!record.execution?.session) return;
-  const manager = getManager();
+  const session = record.execution?.session;
+  if (!session) return;
 
   await ctx.ui.custom<void>(
-    (tui, theme, kb, done) => {
-      const viewer = new ConversationViewer(
-        tui,
-        record.execution.session!,
-        record,
-        theme,
-        done,
-        () => manager?.abort(record.id, "user"),
-        kb,
-        // AF2: the viewer discarded this boolean, so an operator's typed
-        // follow-up to a settled agent — refused whenever the model's
-        // concurrency slot is held, which at this fork's default of 1 is any
-        // other agent running — vanished with no line anywhere.
-        async (msg: string) => {
-          // Never rejects — the viewer does not await it, and an unhandled
-          // rejection from a UI callback takes the process with it.
-          try {
-            const sent = (await manager?.steer(record.id, msg)) === true;
-            if (sent) return;
-            const report = steerReport(false, record.id.slice(0, SHORT_ID_LENGTH), isActive(record) ? "steer" : "continue");
-            ctx.ui.notify(report.text, report.level);
-          } catch (err) {
-            ctx.ui.notify(`Steer failed for ${record.id.slice(0, SHORT_ID_LENGTH)}: ${String(err)}`, "error");
-          }
-        },
-      );
-      viewer.setModelDisplayStyle(getStore().agent.modelDisplayStyle);
-      return viewer;
-    },
+    (tui, theme, kb, done) => createAgentViewer(ctx, record, session, tui, theme, kb, done),
     { overlay: true },
   );
 }
@@ -96,7 +68,7 @@ async function showTextViewer(
 ): Promise<void> {
   const titleSuffix = kind === "result" ? record.id.slice(0, SHORT_ID_LENGTH) : "Error";
   const textLines = text.split("\n");
-  const displayName = getDisplayName(record.display.type);
+  const displayName = getDisplayName(record.display.type, record.display.worktreePath);
   const chromeLines = 5; // top border + title + sep + footer + bottom border
   const MIN_VIEWPORT = 3;
   const VIEWPORT_HEIGHT_PCT = 70;

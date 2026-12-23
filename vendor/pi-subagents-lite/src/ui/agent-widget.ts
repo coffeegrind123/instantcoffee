@@ -386,14 +386,15 @@ export class AgentWidget {
   private getBlockHeight(agent: AgentRecord): number {
     if (this.isCompact()) return 1;
 
-    if (agent.lifecycle.status === "running") {
-      // Running: activity line always present, metadata line conditional
-      return 2 + (this.hasMetadataLine(agent) ? 1 : 0);
-    }
-
     if (agent.lifecycle.status === "queued") {
       // Queued: no metadata lines (individual rows during nav)
       return 1;
+    }
+
+    // Busy, not "running": an agent being verified is drawn as a running block.
+    if (isBusyRecord(agent)) {
+      // Running: activity line always present, metadata line conditional
+      return 2 + (this.hasMetadataLine(agent) ? 1 : 0);
     }
 
     return 1 + (this.hasMetadataLine(agent) ? 1 : 0);
@@ -426,12 +427,6 @@ export class AgentWidget {
 
   isNavActive(): boolean {
     return this.navActive;
-  }
-
-  /** Current highlight position (0 = main). */
-  highlightedIndex(): number {
-    if (!this.navActive) return 0;
-    return this.resolveNavState().index;
   }
 
   /** Whether the widget has any visible agents (after finished-window filtering). */
@@ -588,7 +583,7 @@ export class AgentWidget {
   }
 
   private renderFinishedLine(a: AgentRecord, theme: Theme, w: number): string {
-    const name = getDisplayName(a.display.type);
+    const name = getDisplayName(a.display.type, a.display.worktreePath);
     const { icon, statusText } = this.finishedIconAndStatus(a.lifecycle, a.error, theme);
 
     const durationMs = (a.lifecycle.completedAt ?? Date.now()) - a.lifecycle.startedAt;
@@ -688,7 +683,7 @@ export class AgentWidget {
     const truncate = (line: string) => truncateToWidth(line, w);
     const blocks: RenderBlock[] = [];
     for (const a of running) {
-      const name = getDisplayName(a.display.type);
+      const name = getDisplayName(a.display.type, a.display.worktreePath);
       const bg = this.getLiveView(a.id);
       const statsLine = this.buildStatsLine(a, theme);
       // A verifying row has no live view to describe — the judge runs in its own
@@ -911,7 +906,7 @@ export class AgentWidget {
     const truncate = (line: string) => truncateToWidth(line, w);
     const blocks: RenderBlock[] = [];
     for (const a of queued) {
-      const name = getDisplayName(a.display.type);
+      const name = getDisplayName(a.display.type, a.display.worktreePath);
       const desc = a.display.description;
       const header = `  ${theme.fg("muted", "◦")} ${theme.fg("dim", name)}  ${theme.fg("dim", desc)}`;
       blocks.push({ header: truncate(header), metadataLines: [] });
@@ -987,7 +982,7 @@ export class AgentWidget {
     let totalCost = 0;
     if (this.showCost) {
       const sessionCost = this.manager.getTotalAgentCost();
-      const runningCost = running.reduce((sum, a) => sum + a.stats.lifetimeUsage.cost, 0);
+      const runningCost = running.reduce((sum, a) => sum + a.stats.lifetimeUsage.cost - (a.execution.talliedCost ?? 0), 0);
       totalCost = sessionCost + runningCost;
     }
 

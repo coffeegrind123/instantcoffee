@@ -80,7 +80,7 @@ A minimal agent with just `name` and `description` gets everything, same as `gen
 | `preload_skills` | `string[]` \| `false` | `false` | Dump full SKILL.md content into the system prompt. Expensive. |
 | `model` | string | inherit parent | `"provider/model-id"`. See [Model Resolution](#model-resolution). |
 | `thinking` | string | inherit parent | `off`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max`. |
-| `max_turns` | number | unlimited | Soft turn limit, then grace turns before hard abort. |
+| `max_turns` | number | 40 | Soft turn limit, then grace turns before hard abort. `0` = unlimited. |
 | `max_tokens` | number | unlimited | Max output tokens per LLM response. |
 | `hidden` | boolean | `false` | Hide from the enum. Still callable by name. |
 | `output_transcript` | boolean | inherit global | Write streaming transcript to `/tmp/pi-agent-outputs/<agentId>.log` (frontmatter overrides). |
@@ -112,7 +112,7 @@ Steer a running agent mid-task to redirect it: `Enter` in the conversation viewe
 
 `worktree_path` accepts a path inside **any git repository on disk**: a linked worktree of the parent's repo, its main checkout, or a different repo entirely. The subagent runs with that directory as its working directory. A path outside any git repo is rejected.
 
-Cross-repo targets are gated by pi's existing trust framework: the target's saved trust decision (nearest ancestor wins) applies, and an undecided target falls back to the global `defaultProjectTrust` setting: anything other than "always" means untrusted. An untrusted target still spawns, but its project resources (`.pi/` settings, extensions, skills, prompts, themes, system prompt files, `.agents/skills`) are ignored, its `.pi/agents` types are not discovered, the extension's project config (`.pi/subagents-lite.json`) is not loaded, and pi surfaces a warning. Same-repo paths are never gated. The `/agents` spawn wizard still lists same-repo worktrees only.
+Cross-repo targets are gated by pi's existing trust framework: the target's saved trust decision (nearest ancestor wins) applies, and an undecided target falls back to the global `defaultProjectTrust` setting: anything other than "always" means untrusted. An untrusted target still spawns, but its project resources (`.pi/` settings, extensions, skills, prompts, themes, system prompt files, `.agents/skills`) are ignored, its `.pi/agents` types are not discovered (a trusted target's are, for that directory only), the extension's project config (`.pi/subagents-lite.json`) is not loaded, and pi surfaces a warning. A same-repo path has the trust of the session that spawns into it, and a helper that of the subagent that spawned it. The `/agents` spawn wizard still lists same-repo worktrees only.
 
 ## System prompt mode
 

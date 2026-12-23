@@ -93,7 +93,7 @@ export function transcriptEnabled(env: NodeJS.ProcessEnv = process.env): boolean
   return env.SUBAGENT_TRANSCRIPT !== "0";
 }
 
-export type TranscriptPhase = "brief" | "turn" | "verify" | "repair" | "done" | "capped";
+export type TranscriptPhase = "brief" | "turn" | "verify" | "repair" | "done";
 
 export interface SubagentEntry {
   /** Full agent id, so a later reader can join across entries. */

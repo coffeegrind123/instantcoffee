@@ -138,7 +138,7 @@ describe("the wiring", () => {
 
   it("…and hands the child's loader an inline factory that registers SubAgent", () => {
     assert.match(RUNNER, /extensionFactories:/);
-    assert.match(RUNNER, /registerNestedAgentTool\(pi, nestedDepth, type, options\.agentId\)/);
+    assert.match(RUNNER, /registerNestedAgentTool\(pi, nestedDepth, type, options\.agentId, effectiveCwd\)/);
   });
 
   it("index.ts no longer pretends to decide it: a child never runs that factory", () => {

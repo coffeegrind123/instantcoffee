@@ -12,6 +12,7 @@
 
 import * as fs from "node:fs";
 import * as path from "node:path";
+import { parseFrontmatter } from "@earendil-works/pi-coding-agent";
 import type { AgentConfig } from "./types.js";
 import { parseThinkingChoice, type ThinkingChoice } from "../models/thinking-resolution.ts";
 
@@ -49,94 +50,40 @@ export interface AgentConfigFromMd {
   source: "user" | "project";
 }
 
-// --- Simple frontmatter parser ---
+// --- Frontmatter ---
+
+const FENCED = /^\uFEFF?---[ \t]*\r?\n([\s\S]*?)\r?\n---[ \t]*(?:\r?\n|$)([\s\S]*)$/;
+
+/** Where one top-level `key:` entry ends and the next begins. */
+const NEXT_ENTRY = /\r?\n(?=[\w-]+[ \t]*:)/;
 
 /**
- * Naive YAML frontmatter splitter.
+ * Split an agent file into its frontmatter and body.
  *
- * Handles triple-dash delimited frontmatter blocks. Does NOT parse nested
- * YAML structures or complex types — only flat key: value pairs and
- * YAML array syntax (lines starting with "- ").
- *
- * Returns { frontmatter: Record<string, unknown>, body: string }.
+ * pi's YAML parser reads each entry by itself, so one that is not YAML — an
+ * unquoted `description: Reviews: security` is the common one — is taken as
+ * plain text and reported, instead of costing the file all its other fields.
  */
-function parseFrontmatter(content: string): { frontmatter: Record<string, unknown>; body: string } {
-  if (!content) {
-    return { frontmatter: {}, body: "" };
-  }
-
-  if (!content.startsWith("---\n") && !content.startsWith("---\r\n")) {
+function splitAgentFile(
+  content: string,
+  onProblem: (message: string) => void,
+): { frontmatter: Record<string, unknown>; body: string } {
+  const match = content.match(FENCED);
+  if (!match) {
     return { frontmatter: {}, body: content };
   }
-
-  // Find closing --- (handle both LF and CRLF line endings)
-  const lfEnd = content.indexOf("\n---\n", 4);
-  const crlfEnd = content.indexOf("\r\n---\r\n", 4);
-  let endIdx: number;
-  let closingLen: number;
-  if (lfEnd !== -1 && (crlfEnd === -1 || lfEnd < crlfEnd)) {
-    endIdx = lfEnd;
-    closingLen = 5; // \n---\n
-  } else if (crlfEnd !== -1) {
-    endIdx = crlfEnd;
-    closingLen = 7; // \r\n---\r\n
-  } else {
-    return { frontmatter: {}, body: content };
-  }
-
-  const fmRaw = content.slice(4, endIdx);
-  const body = content.slice(endIdx + closingLen).trim();
-
   const frontmatter: Record<string, unknown> = {};
-  let currentKey: string | null = null;
-  let currentValues: string[] | null = null;
-
-  for (const line of fmRaw.split("\n")) {
-    const trimmed = line.trim();
-
-    if (!trimmed) continue;
-
-    // Array item (continuation of previous key)
-    if (trimmed.startsWith("- ")) {
-      if (currentKey) {
-        if (!currentValues) currentValues = [];
-        currentValues.push(trimmed.slice(2).trim());
-      }
-      continue;
+  for (const entry of match[1].split(NEXT_ENTRY)) {
+    try {
+      Object.assign(frontmatter, parseFrontmatter(`---\n${entry}\n---`).frontmatter);
+    } catch {
+      const colon = entry.indexOf(":");
+      const key = entry.slice(0, colon).trim();
+      frontmatter[key] = entry.slice(colon + 1).trim();
+      onProblem(`\`${key}\` is not valid YAML and was read as plain text; quote its value`);
     }
-
-    // Flush previous array before processing a new key
-    if (currentKey && currentValues) {
-      frontmatter[currentKey] = currentValues;
-      currentValues = null;
-    }
-
-    const colonIdx = trimmed.indexOf(":");
-    if (colonIdx === -1) {
-      currentKey = trimmed;
-      continue;
-    }
-
-    currentKey = trimmed.slice(0, colonIdx).trim();
-    const rawValue = trimmed.slice(colonIdx + 1).trim();
-
-    if (!rawValue) {
-      // Might be followed by array items
-      currentValues = [];
-      continue;
-    }
-
-    // Strip surrounding quotes if present (YAML convention)
-    frontmatter[currentKey] = rawValue.replace(/^['"]|['"]$/g, "");
-    currentValues = null;
   }
-
-  // Flush trailing array items
-  if (currentKey && currentValues) {
-    frontmatter[currentKey] = currentValues;
-  }
-
-  return { frontmatter, body };
+  return { frontmatter, body: match[2].trim() };
 }
 
 // --- parseExtensions ---
@@ -173,6 +120,11 @@ export function parseExtensions(raw: unknown): boolean | string[] | undefined {
   }
   if (Array.isArray(raw)) {
     return raw.map(String);
+  }
+  // `tools:` with nothing after it is an empty allowlist. A value that is no
+  // list at all is one too: it must not read as "everything".
+  if (typeof raw === "object") {
+    return [];
   }
   return undefined;
 }
@@ -226,18 +178,10 @@ export function parsePreloadSkills(raw: unknown): string[] | false | undefined {
 
 function parseString(frontmatter: Record<string, unknown>, key: string): string | undefined {
   const v = frontmatter[key];
+  if (typeof v === "number" || typeof v === "boolean") {
+    return String(v);
+  }
   return typeof v === "string" && v.length > 0 ? v : undefined;
-}
-
-function parseStringArray(frontmatter: Record<string, unknown>, key: string): string[] | undefined {
-  const v = frontmatter[key];
-  if (Array.isArray(v)) {
-    return v.map(String);
-  }
-  if (typeof v === "string" && v.length > 0) {
-    return splitCommaList(v);
-  }
-  return undefined;
 }
 
 function parseBoolean(frontmatter: Record<string, unknown>, key: string): boolean | undefined {
@@ -263,8 +207,12 @@ function compactDefined<T extends Record<string, unknown>>(obj: T): Partial<T> {
 
 // --- parseAgentFile ---
 
-export function parseAgentFile(content: string, source: "user" | "project"): AgentConfigFromMd {
-  const { frontmatter, body } = parseFrontmatter(content);
+export function parseAgentFile(
+  content: string,
+  source: "user" | "project",
+  onProblem: (message: string) => void = () => {},
+): AgentConfigFromMd {
+  const { frontmatter, body } = splitAgentFile(content, onProblem);
 
   return {
     name: parseString(frontmatter, "name"),
@@ -292,6 +240,17 @@ export function parseAgentFile(content: string, source: "user" | "project"): Age
 
 // --- scanAgentFilesInDir ---
 
+/** Problems already reported: an unknown agent name rescans every directory. */
+const reported = new Set<string>();
+
+function reportOnce(problem: string): void {
+  if (reported.has(problem)) {
+    return;
+  }
+  reported.add(problem);
+  console.warn(`[pi-subagents-lite] agent file ${problem}`);
+}
+
 /** Scan a directory for .md agent files; empty array when the directory doesn't exist. */
 export async function scanAgentFilesInDir(
   dirPath: string,
@@ -311,7 +270,7 @@ export async function scanAgentFilesInDir(
     const filePath = path.join(dirPath, entry.name);
     try {
       const content = await fs.promises.readFile(filePath, "utf-8");
-      const info = parseAgentFile(content, source);
+      const info = parseAgentFile(content, source, (problem) => reportOnce(`${filePath}: ${problem}`));
       if (info.name) {
         agents.push(info);
       }
@@ -367,7 +326,12 @@ function mergeAgentOverrides(result: Map<string, AgentConfig>, agents: AgentConf
     if (!md.name) continue;
     const existing = result.get(md.name);
     if (existing) {
-      result.set(md.name, { ...existing, ...fromMd(md) });
+      const merged = { ...existing, ...fromMd(md) };
+      // "all" lifts the layer below's own tool list, not just its filter.
+      if (md.tools === true) {
+        delete merged.registeredTools;
+      }
+      result.set(md.name, merged);
     } else {
       result.set(md.name, { ...BASE_DEFAULTS, ...fromMd(md) });
     }
@@ -407,7 +371,8 @@ function fromMd(md: AgentConfigFromMd): Partial<AgentConfig> {
     includeContextFiles: md.include_context_files,
     includeSystemPrompt: md.include_system_prompt,
     includeEnvironment: md.include_environment,
-    systemPrompt: md.systemPrompt,
+    // A file with no body sets no prompt, so it keeps the one it overrides.
+    systemPrompt: md.systemPrompt || undefined,
     source: md.source === "project" ? "project" : "global",
   };
   return compactDefined(obj) as Partial<AgentConfig>;

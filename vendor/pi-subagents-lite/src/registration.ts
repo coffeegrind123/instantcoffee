@@ -12,12 +12,13 @@ import { executeAgentStatusTool } from "./agents/agent-status.js";
 import { renderAgentToolCall, renderAgentToolResult, renderSubagentResult } from "./ui/renderer.js";
 import { showAgentsMainMenu } from "./ui/menu/menus.js";
 import { getStore } from "./shell.js";
+import { NESTED_AGENT_TOOL } from "./spawn/build-context.ts";
 import { SUBAGENT_ENTRY_TYPE, type SubagentEntry } from "./agents/transcript-entry.ts";
 import { renderSubagentEntry } from "./ui/renderer.js";
 
 // Provider-side json_schema enforcement; "prefer" falls back gracefully on
 // providers without strict mode (e.g. local Ollama).
-const CONSTRAINED_SAMPLING = { type: "json_schema", strict: "prefer" };
+const CONSTRAINED_SAMPLING = { type: "json_schema", strict: "prefer" } as const;
 
 // --- Agent tool registration — dynamic enum for agent types ---
 
@@ -98,12 +99,13 @@ export function registerNestedAgentTool(
   depth: number,
   callerType: string,
   callerId: string | undefined,
+  cwd: string,
 ): void {
-  const types = getAvailableTypes();
+  const types = getAvailableTypes(cwd);
   const agentType = types.length > 0 ? Type.String({ description: types.join(",") }) : Type.String();
   pi.registerTool({
-    name: "SubAgent",
-    label: "SubAgent",
+    name: NESTED_AGENT_TOOL,
+    label: NESTED_AGENT_TOOL,
     description:
       "Delegate one self-contained piece of your task to a helper agent and wait for its answer. " +
       "Call it several times in one turn to run pieces in parallel. The helper cannot delegate further.",

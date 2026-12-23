@@ -87,7 +87,7 @@ export function shouldSteerAtSoftLimit(maxTurns: number): boolean {
 
 /** The slice of AgentSession the ceiling needs. Duck-typed so this module imports nothing. */
 export interface TurnTrackedSession {
-  subscribe(listener: (event: { type: string }) => void): () => void;
+  subscribe(listener: (event: { type: string; toolResults?: unknown[] }) => void): () => void;
   steer(text: string): Promise<unknown>;
   abort(): Promise<unknown>;
 }
@@ -143,6 +143,11 @@ export function wireTurnTracking(session: TurnTrackedSession, options: TurnTrack
     if (maxTurns == null) return;
     if (!ceilingReached && turnCount >= maxTurns) {
       ceilingReached = true;
+      // A turn without tool results ended the run by answering, on the last turn
+      // it had. Steering would buy another turn whose reply replaces the answer.
+      if (event.toolResults?.length === 0) {
+        return;
+      }
       if (graceTurns <= 0) {
         // No grace turns means no grace turns. The two branches here are `if` /
         // `else if`, so the turn that REACHES the ceiling can never also abort on

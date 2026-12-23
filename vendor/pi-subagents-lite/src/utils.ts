@@ -1,36 +1,14 @@
 /**
- * utils.ts — Security helpers and general utilities.
- *
- * isUnsafeName, isSymlink, and safeReadFile protect against path traversal
- * and symlink attacks in agent/skill name resolution.
+ * utils.ts — General utilities, and isUnsafeName, which keeps path traversal out
+ * of skill names.
  */
 
-import { lstatSync, readFileSync } from "node:fs";
 import type { Model } from "@earendil-works/pi-ai";
 import type { ThinkingLevel } from "./types.js";
 
 /** True if the name has characters outside the whitelist (alphanumeric, hyphen, underscore, dot — no leading dot). */
 export function isUnsafeName(name: string): boolean {
   return !name || name.length > 128 || !/^[a-zA-Z0-9][a-zA-Z0-9._-]*$/.test(name);
-}
-
-/** True if the path is a symlink (defense against symlink attacks). */
-export function isSymlink(filePath: string): boolean {
-  try {
-    return lstatSync(filePath).isSymbolicLink();
-  } catch {
-    return false;
-  }
-}
-
-/** Read a file, rejecting symlinks; undefined if missing, a symlink, or unreadable. */
-export function safeReadFile(filePath: string): string | undefined {
-  try {
-    if (isSymlink(filePath)) return undefined;
-    return readFileSync(filePath, "utf-8");
-  } catch {
-    return undefined;
-  }
 }
 
 export const VALID_THINKING_LEVELS: readonly ThinkingLevel[] = [

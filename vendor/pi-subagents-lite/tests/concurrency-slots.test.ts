@@ -48,11 +48,14 @@ function running(config: { default: number } & Record<string, unknown> = { defau
   return { table, agent, all };
 }
 
+/** The test every spawn makes before it takes a slot. */
+const isFull = (slot: { running: number; limit: number }) => slot.running >= slot.limit;
+
 describe("SlotTable — a config change keeps the in-flight agents", () => {
   it("counts a running agent before anything changes (control)", () => {
     const { table } = running();
     assert.deepEqual(table.slotFor(KEY), { limit: 1, running: 1 });
-    assert.equal(table.isFull(KEY), true);
+    assert.equal(isFull(table.slotFor(KEY)), true);
   });
 
   it("keeps counting it when the default is raised", () => {
@@ -60,7 +63,7 @@ describe("SlotTable — a config change keeps the in-flight agents", () => {
     table.setLimits({ default: 2 }, all);
     assert.equal(table.slotFor(KEY).running, 1, "the agent is still on the provider");
     assert.equal(table.slotFor(KEY).limit, 2, "and the operator's new limit applies");
-    assert.equal(table.isFull(KEY), false, "1 of 2 is room for one more, which is what was asked for");
+    assert.equal(isFull(table.slotFor(KEY)), false, "1 of 2 is room for one more, which is what was asked for");
   });
 
   it("keeps counting it when the limit is re-confirmed unchanged", () => {
@@ -68,14 +71,14 @@ describe("SlotTable — a config change keeps the in-flight agents", () => {
     const { table, all } = running();
     table.setLimits({ default: 1 }, all);
     assert.equal(table.slotFor(KEY).running, 1);
-    assert.equal(table.isFull(KEY), true, "a second spawn must still queue");
+    assert.equal(isFull(table.slotFor(KEY)), true, "a second spawn must still queue");
   });
 
   it("keeps counting it when a per-provider limit takes over", () => {
     const { table, all } = running();
     table.setLimits({ default: 1, providers: { forge: 1 } }, all);
     assert.equal(table.slotFor(KEY).running, 1, "the count follows the agent to its new pool");
-    assert.equal(table.isFull(KEY), true);
+    assert.equal(isFull(table.slotFor(KEY)), true);
   });
 
   it("still lets a per-provider limit take over from an auto-created slot (control)", () => {
@@ -108,7 +111,7 @@ describe("SlotTable — release finds the slot the count is on", () => {
     table.setLimits({ default: 1, providers: { forge: 1 } }, all);
     table.release(agent);
     assert.equal(table.slotFor(KEY).running, 0, "a release that missed would leave the pool full forever");
-    assert.equal(table.isFull(KEY), false);
+    assert.equal(isFull(table.slotFor(KEY)), false);
   });
 
   it("releases cleanly with no config change (control)", () => {
@@ -171,7 +174,7 @@ describe("SlotTable — precedence and limits", () => {
 
     const a = holder(KEY);
     table.reserve(a);
-    assert.equal(table.isFull(KEY), true, "the bound must still be a bound after a partial config");
+    assert.equal(isFull(table.slotFor(KEY)), true, "the bound must still be a bound after a partial config");
   });
 
   it("an unreadable per-model limit keeps the one already in force", () => {

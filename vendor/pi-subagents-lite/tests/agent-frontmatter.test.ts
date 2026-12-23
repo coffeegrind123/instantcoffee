@@ -26,34 +26,11 @@
  * This is S9 one field over — there, `registeredTools: []` read as "not declared"
  * and became the default four. Here the word that means "all of them" on two
  * lines of a frontmatter block meant "a tool called true" on the third.
- *
- * ## Loading
- *
- * `agent-discovery.ts` and `agent-types.ts` reach pi's package only through
- * erased `import type`s, but they use `.js` specifiers for files that are `.ts`
- * on disk, which plain node will not resolve. The hook below maps one to the
- * other for relative specifiers only, and only when the `.ts` file is really
- * there — the same trick `context/testing/probes/_ts-hook.mjs` uses.
  */
 
 import assert from "node:assert/strict";
-import { register } from "node:module";
 import { describe, it } from "node:test";
-
-register(
-  `data:text/javascript,
-   import { existsSync } from "node:fs";
-   import { fileURLToPath } from "node:url";
-   export async function resolve(specifier, context, next) {
-     if (specifier.startsWith(".") && specifier.endsWith(".js")) {
-       try {
-         const r = await next(specifier.slice(0, -3) + ".ts", context);
-         if (existsSync(fileURLToPath(r.url))) return r;
-       } catch {}
-     }
-     return next(specifier, context);
-   }`,
-);
+import "./ts-hook.ts";
 
 const { parseAgentFile, mergeAgents } = await import("../src/agents/agent-discovery.ts");
 const AT = await import("../src/agents/agent-types.ts");
@@ -126,5 +103,64 @@ describe("agent frontmatter — tools: accepts the same words as extensions: and
       const config = parse(line).get("probe")!;
       assert.equal(Array.isArray(config.registeredTools) || config.registeredTools === undefined, true, line);
     }
+  });
+});
+
+describe("agent frontmatter — it is YAML", () => {
+  const problems: string[] = [];
+  const parse = (text: string) => parseAgentFile(text, "user", (problem: string) => problems.push(problem));
+
+  it("quotes and comments are syntax, not part of the value", () => {
+    const md = parse('---\nname: a # the name\ntools: ["read", \'bash\'] # read-only\nmax_turns: 5 # five\n---\nb');
+    assert.equal(md.name, "a");
+    assert.deepEqual(md.tools, ["read", "bash"]);
+    assert.equal(md.max_turns, 5);
+    assert.deepEqual(parse('---\nname: a\ntools:\n  - "read"\n  - bash\n---\nb').tools, ["read", "bash"]);
+  });
+
+  it("a folded description is its text", () => {
+    assert.equal(parse("---\nname: a\ndescription: >-\n  one\n  two\n---\nb").description, "one two");
+  });
+
+  it("the closing fence may end the file or carry a trailing space, and a BOM or CRLF is not content", () => {
+    assert.equal(parse("---\nname: a\n---").name, "a");
+    assert.equal(parse("---\nname: a\n--- \nbody").systemPrompt, "body");
+    assert.equal(parse("\uFEFF---\nname: a\n---\nb").name, "a");
+    const crlf = parse("---\r\nname: a\r\ntools: [read]\r\n---\r\nb");
+    assert.deepEqual([crlf.name, crlf.tools, crlf.systemPrompt], ["a", ["read"], "b"]);
+  });
+
+  it("an entry that is not YAML is read as text and reported, and costs no other field", () => {
+    problems.length = 0;
+    const md = parse('---\nname: a\ndescription: Reviews: security\ntools: ["read"]\n---\nb');
+    assert.equal(md.description, "Reviews: security");
+    assert.deepEqual(md.tools, ["read"]);
+    assert.equal(problems.length, 1);
+    assert.match(problems[0], /description/);
+  });
+
+  it("control — a valid file reports nothing, and `tools:` with no value is still no tools", () => {
+    problems.length = 0;
+    assert.deepEqual(parse("---\nname: a\ntools:\n---\nb").tools, []);
+    assert.deepEqual(problems, []);
+  });
+});
+
+describe("overriding an agent type from a lower layer", () => {
+  const base = new Map([
+    ["Explore", { name: "Explore", description: "d", systemPrompt: "BASE PROMPT", registeredTools: ["read", "grep"] }],
+  ]);
+  const override = (text: string) =>
+    mergeAgents(base as never, [], [], [parseAgentFile(text, "project")]).get("Explore")!;
+
+  it("a file with no body keeps the prompt it does not mention", () => {
+    const merged = override("---\nname: Explore\nmodel: some/model\n---\n");
+    assert.equal(merged.systemPrompt, "BASE PROMPT");
+    assert.equal(merged.model, "some/model");
+  });
+
+  it("`tools: all` lifts the lower layer's tool list", () => {
+    assert.equal(override("---\nname: Explore\ntools: all\n---\nb").registeredTools, undefined);
+    assert.deepEqual(override("---\nname: Explore\n---\nb").registeredTools, ["read", "grep"], "control");
   });
 });

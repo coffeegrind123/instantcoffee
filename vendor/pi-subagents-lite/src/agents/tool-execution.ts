@@ -20,6 +20,7 @@ import { resolveSubagentTrust, createSubagentTrustDeps, untrustedProjectWarning 
 import { isBusyRecord, isVerifyingRecord } from "./record-activity.ts";
 import { parseModelKey, findModelInRegistry, parseThinkingLevel } from "../utils.js";
 import { getPiInstance, getSessionCtx, getStore, getCoordinator, getManager } from "../shell.js";
+import type { SpawnIntent } from "../spawn/spawn-coordinator.js";
 import { resolveThinkingLevel } from "../models/thinking-resolution.ts";
 import { effectiveTools, mayNest } from "../spawn/build-context.ts";
 
@@ -127,7 +128,7 @@ async function resolveWorktree(
 > {
   // Empty/whitespace → omitted: nothing to validate, nothing to gate.
   if (!rawWorktreePath || rawWorktreePath.trim() === "") {
-    return { ok: true, projectTrusted: true };
+    return { ok: true, projectTrusted: ctx.isProjectTrusted() };
   }
   try {
     const parentCwd = getSessionCtx()?.cwd ?? ctx.cwd;
@@ -145,12 +146,13 @@ async function resolveWorktree(
 
     const resolvedPath = validation.resolvedPath!; // non-empty paths always resolve
 
-    // Cross-repo targets are gated by pi's trust framework. Same-repo paths
-    // are never gated; an untrusted target still spawns but with its project
-    // resources ignored and a warning surfaced.
+    // Cross-repo targets are gated by pi's trust framework, same-repo ones by
+    // this session's own trust. An untrusted target still spawns, with its
+    // project resources ignored and a warning surfaced.
     const projectTrusted = resolveSubagentTrust({
       targetPath: resolvedPath,
       sameRepo: validation.sameRepo === true,
+      parentTrusted: ctx.isProjectTrusted(),
       deps: createSubagentTrustDeps(getAgentDir(), parentCwd),
     });
     if (!projectTrusted && ctx.ui?.notify) {
@@ -169,17 +171,17 @@ async function resolveWorktree(
 }
 
 /**
- * Resolve a type name, refreshing the registry from the scan dirs when it is not
- * found. Agents added to the filesystem after startup, or to a worktree's
- * .pi/agents/ directory, become resolvable on the retry.
+ * Resolve a type name, rescanning the agent directories when it is not found:
+ * agents added after startup, and `worktreeDir`'s own .pi/agents, become
+ * resolvable on the retry.
  */
-async function resolveTypeWithDiscovery(type: string, worktreeAgentsDir: string | undefined): Promise<TypeResolution> {
-  let resolution = resolveType(type);
-  if (resolution.kind === "not-found") {
-    await discoverNewAgents(worktreeAgentsDir);
-    resolution = resolveType(type);
+async function resolveTypeWithDiscovery(type: string, worktreeDir: string | undefined): Promise<TypeResolution> {
+  const known = resolveType(type);
+  if (known.kind !== "not-found") {
+    return known;
   }
-  return resolution;
+  await discoverNewAgents(worktreeDir, { disableDefaultAgents: getStore().agent.disableDefaultAgents });
+  return resolveType(type, worktreeDir);
 }
 
 /**
@@ -224,10 +226,13 @@ function canonicalAgentType(requested: string): string | undefined {
   return resolution.kind === "resolved" ? resolution.key : undefined;
 }
 
+function parentModelKey(ctx: ExtensionContext): string {
+  return ctx.model ? `${ctx.model.provider}/${ctx.model.id}` : "";
+}
+
 /** The six-level precedence, for one canonical type. See canonicalAgentType. */
-function resolveSpawnModel(canonicalType: string, ctx: ExtensionContext): string {
-  const parentModelId = ctx.model ? `${ctx.model.provider}/${ctx.model.id}` : "";
-  return getStore().modelFor(canonicalType, parentModelId, getAgentConfig(canonicalType));
+function resolveSpawnModel(canonicalType: string, ctx: ExtensionContext, worktreeDir?: string): string {
+  return getStore().modelFor(canonicalType, parentModelKey(ctx), getAgentConfig(canonicalType, worktreeDir));
 }
 
 /**
@@ -236,11 +241,96 @@ function resolveSpawnModel(canonicalType: string, ctx: ExtensionContext): string
  * in: this value is passed to pi as the explicit level, which would shadow pi's
  * per-model one. The runner resolves per-model and defaultThinking below it.
  */
-function resolveSpawnThinking(canonicalType: string, ctx: ExtensionContext) {
+function resolveSpawnThinking(canonicalType: string, ctx: ExtensionContext, worktreeDir?: string) {
   return resolveThinkingLevel({
-    frontmatter: getAgentConfig(canonicalType)?.thinkingLevel,
+    frontmatter: getAgentConfig(canonicalType, worktreeDir)?.thinkingLevel,
     parentLevel: ctx.thinkingLevel,
   });
+}
+
+type SharedIntent = Omit<SpawnIntent, "projectTrusted" | "runInBackground" | "signal" | "depth">;
+
+/**
+ * Everything a delegation decides about the agent itself, for both tools: the
+ * type, and the model, thinking and limits that follow from it. `worktreeDir`
+ * is the trusted directory whose own agent types may be named.
+ */
+async function resolveSpawnIntent(
+  ctx: ExtensionContext,
+  params: Record<string, unknown>,
+  worktreeDir: string | undefined,
+): Promise<{ ok: true; intent: SharedIntent } | { ok: false; error: string }> {
+  const type = (params.agent as string) || "general-purpose";
+  const resolution = await resolveTypeWithDiscovery(type, worktreeDir);
+  if (resolution.kind === "ambiguous") {
+    // Two or more registered types differ only by case — never a silent pick.
+    const candidates = resolution.candidates.join(", ");
+    return {
+      ok: false,
+      error: `Ambiguous agent type: ${type}. Candidates: ${candidates}. Use the exact registered name.`,
+    };
+  }
+  if (resolution.kind === "not-found") {
+    return { ok: false, error: `Unknown agent type: ${type}` };
+  }
+  const resolvedType = resolution.key;
+  const agentConfig = getAgentConfig(resolvedType, worktreeDir);
+
+  // `hidden` means not offered AND not callable here. The parameter is a plain
+  // string, so the model can name a type it was never offered; the internal
+  // callers (the judge, the /agents wizard) do not come through this function.
+  if (agentConfig?.hidden === true) {
+    return { ok: false, error: `Unknown agent type: ${type}` };
+  }
+
+  // `toolCallListener` writes model and thinking onto the arguments pi hands to
+  // this call. They are the answer only while they are about the type being
+  // spawned: the listener cannot see a type that the discovery above found.
+  const listenerResolvedThisType = params._resolvedAgent === resolvedType;
+  const modelSpec = listenerResolvedThisType
+    ? (params.model as string | undefined)
+    : resolveSpawnModel(resolvedType, ctx, worktreeDir);
+  // The parent's own model needs no lookup. Any other one that is not found is
+  // an error, not a fallback: the parent's model may be the one local slot the
+  // override exists to keep children off.
+  const inheritsModel = !modelSpec || modelSpec === parentModelKey(ctx);
+  const model = inheritsModel ? ctx.model : findModelInRegistry(modelSpec, ctx.modelRegistry, undefined);
+  if (!inheritsModel && !model) {
+    return { ok: false, error: `Model not found for agent type ${resolvedType}: ${modelSpec}` };
+  }
+
+  // Per-model thinking and the operator's default are resolved by the runner.
+  const thinkingLevel = listenerResolvedThisType
+    ? (parseThinkingLevel(params.thinking as string | undefined) ?? resolveSpawnThinking(resolvedType, ctx, worktreeDir))
+    : resolveSpawnThinking(resolvedType, ctx, worktreeDir);
+  const maxTurns = agentConfig?.maxTurns ?? getStore().agent.defaultMaxTurns;
+  const prompt = params.prompt as string;
+
+  return {
+    ok: true,
+    intent: {
+      type: resolvedType,
+      prompt,
+      description:
+        (params.description as string | undefined) || prompt.split("\n")[0].slice(0, 80) || prompt.slice(0, 80),
+      model,
+      modelKey: model ? `${model.provider}/${model.id}` : undefined,
+      maxTurns,
+      maxTokens: agentConfig?.maxTokens,
+      thinkingLevel,
+      graceTurns: getStore().agent.graceTurns,
+      invocation: { modelName: model?.id, thinkingLevel, maxTurns },
+    },
+  };
+}
+
+/** What a caller that waited for its agent gets back. */
+function foregroundResult(record: AgentRecord) {
+  const details = buildAgentDetails(record, { includeStats: true, includeStatus: true });
+  if (record.lifecycle.status === "error") {
+    return errorResult(`Agent failed: ${record.error || "unknown error"}`, details);
+  }
+  return successResult(formatResultContent(record), details);
 }
 
 export async function executeAgentTool(
@@ -250,169 +340,39 @@ export async function executeAgentTool(
   _onUpdate: ((update: any) => void) | undefined,
   ctx: ExtensionContext,
 ): Promise<any> {
-  // Validate worktree_path early — needed for on-demand agent discovery
-  const rawWorktreePath = params.worktree_path as string | undefined;
-  const resolved = await resolveWorktree(ctx, rawWorktreePath);
-  if (!resolved.ok) return errorResult(resolved.error);
-  const validatedWorktreePath = resolved.resolvedPath;
-  const worktreeLabel = resolved.worktreeLabel;
-  const projectTrusted = resolved.projectTrusted;
-
-  const type = (params.agent as string) || "general-purpose";
-  // When worktree_path is set, also scan the target's .pi/agents/ directory, unless
-  // the target is an untrusted cross-repo project (its agent types stay hidden).
-  const targetAgentsDir = projectTrusted && validatedWorktreePath ? `${validatedWorktreePath}/.pi/agents` : undefined;
-  const resolution = await resolveTypeWithDiscovery(type, targetAgentsDir);
-  if (resolution.kind === "ambiguous") {
-    // Two or more registered types differ only by case — never a silent pick.
-    return errorResult(
-      `Ambiguous agent type: ${type}. Candidates: ${resolution.candidates.join(", ")}. Use the exact registered name.`,
-    );
-  }
-  if (resolution.kind === "not-found") {
-    return errorResult(`Unknown agent type: ${type}`);
-  }
-  const resolvedType = resolution.key;
-
-  // Forge fork: `hidden` means not offered AND not callable here.
-  //
-  // `hidden: true` keeps a type out of `getAvailableTypes()`, which is what
-  // builds the `agent` parameter's description — so the model is never told
-  // `__verifier` exists. The parameter is a plain `Type.String()`, though, not an
-  // enum, so nothing stopped the model naming it anyway, and `resolveType` was
-  // deliberately open to hidden names ("they can still be called by name").
-  //
-  // Both intents are kept by gating the MODEL-FACING surface only: the judge
-  // reaches `__verifier` through `runAgent`/`getAgentConfig`, and the /agents
-  // wizard through the coordinator, neither of which comes through here. What is
-  // closed is a parent model spawning the verifier with an arbitrary prompt — one
-  // wasted call on the single llama slot, and a record labelled "verify" in
-  // /agents doing something that is not a verification.
-  if (getAgentConfig(resolvedType)?.hidden === true) {
-    return errorResult(`Unknown agent type: ${type}`);
+  const target = await resolveWorktree(ctx, params.worktree_path as string | undefined);
+  if (!target.ok) {
+    return errorResult(target.error);
   }
 
-  const prompt = params.prompt as string;
-  const description =
-    (params.description as string | undefined) || prompt.split("\n")[0].slice(0, 80) || prompt.slice(0, 80);
-  const runInBackground = params.run_in_background as boolean | undefined;
-  // Forge fork: `max_turns` is not read off `params`.
-  //
-  // The tool declares five parameters — prompt, description, agent,
-  // run_in_background, worktree_path — with `additionalProperties: false`
-  // (registration.ts), so the model cannot send it and the read was always
-  // undefined. It is an upstream vestige from a schema that had it. Keeping a
-  // read that the declaration forbids is S1's shape: the artefact a reader
-  // checks is not what runs. The precedence below is the real one.
-  //
-  // Adding it back to the schema was considered and rejected: `max_turns` is
-  // the ceiling that stops an unbounded child stalling the one-slot machine
-  // (turn-tracking.ts), and it belongs to the agent's own .md or the operator's
-  // config, not to the caller that is about to be blocked on it.
-  const maxTurns = getAgentConfig(resolvedType)?.maxTurns ?? getStore().agent.defaultMaxTurns;
+  // An untrusted target's own agent types stay hidden.
+  const spawn = await resolveSpawnIntent(ctx, params, target.projectTrusted ? target.resolvedPath : undefined);
+  if (!spawn.ok) {
+    return errorResult(spawn.error);
+  }
 
-  // Forge fork, thirteenth pass (AD1): `params.model` IS read, and the twelfth
-  // pass's reasoning for dropping it applied to the wrong sender.
-  //
-  // `model` was removed alongside `max_turns` under one argument — "the schema
-  // is `additionalProperties: false`, so the model cannot send either key and
-  // these reads were always undefined". True of the MODEL, and beside the point:
-  // nothing here came from the model. `toolCallListener` below is a `tool_call`
-  // handler, it runs after validation, and pi hands the SAME object to the
-  // handler and to this function — `prepareToolCall` builds `validatedArgs`,
-  // passes it as `args` to `beforeToolCall`, then calls
-  // `tool.execute(id, prepared.args, …)` with that reference
-  // (pi-agent-core/dist/agent-loop.js:404-443). The listener writes
-  // `input.model = getStore().modelFor(...)` onto it, and `input.thinking` too —
-  // which is why `parseThinkingLevel(params.thinking)` three lines below works.
-  //
-  // With the read gone, `findModelInRegistry(undefined, …)` returned `ctx.model`
-  // unconditionally, so EVERY layer of the documented precedence above the
-  // parent — session per-type, session default, config per-type, config default,
-  // and the agent .md's own `model:` — was resolved, injected, rendered next to
-  // the call by `renderAgentToolCall`, listed as the "effective model" in
-  // `/agents` → models, and then discarded. `agent-runner.ts`'s own fallback
-  // (`options.model ?? findModelInRegistry(agentConfig?.model, …)`) could not
-  // rescue it either, because this always passed a model. The menu wizard was
-  // never changed and still resolves it, so the same delegation ran on a
-  // different model depending on who started it.
-  //
-  // Measured: `context/testing/probes/q1-the-model-override-nobody-applies.mjs`.
-  //
-  // Forge fork, fourteenth pass (AE6): the injected values are used exactly when
-  // the listener resolved the SAME agent this function is about to spawn.
-  //
-  // `_resolvedAgent` is the canonical name `toolCallListener` keyed its
-  // resolution on, and it is absent when the listener could not resolve the name
-  // at all — which is the discovery case. When it matches, the injected values
-  // are the answer and are read here, which is AD1 and stays. When it does not,
-  // they were resolved against a different key or against a registry that did
-  // not yet contain the agent, and the answer is re-derived from the type that is
-  // actually being spawned. See canonicalAgentType above for both cases.
-  const listenerResolvedThisType = params._resolvedAgent === resolvedType;
-  const modelSpec = listenerResolvedThisType
-    ? (params.model as string | undefined)
-    : resolveSpawnModel(resolvedType, ctx);
-  const model = findModelInRegistry(modelSpec, ctx.modelRegistry, ctx.model);
-  const modelKey = model ? `${model.provider}/${model.id}` : undefined;
-
-  // Determine modelName for invocation (always capture for display)
-  const modelName = model?.id;
-
-  // Resolve thinking: the listener's injected value when it is about this type,
-  // else the agent's own frontmatter. Same rule as the model above and for the
-  // same reason — a `thinking` injected against another key would shadow the
-  // frontmatter the discovery retry has just made readable. Per-model and the
-  // operator's default are resolved by the runner (thinking-resolution.ts).
-  const thinkingLevel = listenerResolvedThisType
-    ? (parseThinkingLevel(params.thinking as string | undefined) ?? resolveSpawnThinking(resolvedType, ctx))
-    : resolveSpawnThinking(resolvedType, ctx);
-
-  const coordinator = getCoordinator()!;
   // Background spawns (explicit or forceBackground) never bind to the parent
   // run's interrupt signal — only foreground spawns can be interrupted.
-  const isBackground = runInBackground || getStore().agent.forceBackground;
+  const isBackground = Boolean(params.run_in_background) || getStore().agent.forceBackground;
 
-  const result = await coordinator.spawn(getPiInstance(), ctx, {
-    type: resolvedType,
-    prompt,
-    description,
-    model,
-    modelKey,
-    maxTurns,
-    thinkingLevel,
-    graceTurns: getStore().agent.graceTurns,
-    worktreePath: validatedWorktreePath,
-    worktreeLabel,
-    projectTrusted,
-    invocation: { modelName, thinkingLevel, maxTurns },
+  const { agentId, record } = await getCoordinator()!.spawn(getPiInstance(), ctx, {
+    ...spawn.intent,
+    worktreePath: target.resolvedPath,
+    worktreeLabel: target.worktreeLabel,
+    projectTrusted: target.projectTrusted,
     runInBackground: isBackground,
     signal: isBackground ? undefined : signal,
   });
 
-  const { agentId, record } = result;
-
-  if (isBackground) {
-    const suffix = `Success! You delegated to an agent. A notification will arrive when done - USER: do not poll, don't check status and don't duplicate the delegated work!\n\nAgent ID: ${agentId}`;
-    const label = record.lifecycle.status === "queued" ? "Agent queued" : "Agent running";
-    const details = buildAgentDetails(record);
-    // Forge fork: say it in the details rather than leaving the renderer to
-    // infer it from the text. It inferred it by looking for "running in
-    // background", which this message has never said, so a background spawn
-    // rendered with the same green tick as a finished one — at the moment it
-    // started, with no result behind it.
-    details.background = true;
-    return successResult(`[${label}] ${suffix}`, details);
+  if (!isBackground) {
+    return foregroundResult(record);
   }
 
-  // Foreground: record.execution.promise is already awaited by coordinator.spawn()
-  const details = buildAgentDetails(record, { includeStats: true });
-
-  if (record.lifecycle.status === "error") {
-    return errorResult(`Agent failed: ${record.error || "unknown error"}`, details);
-  }
-
-  return successResult(formatResultContent(record), details);
+  const suffix = `Success! You delegated to an agent. A notification will arrive when done - USER: do not poll, don't check status and don't duplicate the delegated work!\n\nAgent ID: ${agentId}`;
+  const label = record.lifecycle.status === "queued" ? "Agent queued" : "Agent running";
+  // Said in the details rather than left for the renderer to infer from the
+  // text, or a spawn that has only started draws the tick of a finished one.
+  return successResult(`[${label}] ${suffix}`, { ...buildAgentDetails(record), background: true });
 }
 
 // --- SubAgent: a subagent's own delegation (Forge fork) ---
@@ -442,64 +402,41 @@ export async function executeNestedAgentTool(
     return errorResult("SubAgent is unavailable: the operator's session has no subagent coordinator.");
   }
 
-  const prompt = params.prompt as string;
-  if (!prompt) {
+  if (!params.prompt) {
     return errorResult("SubAgent needs a prompt.");
   }
 
-  const type = (params.agent as string) || "general-purpose";
-  const resolution = await resolveTypeWithDiscovery(type, undefined);
-  if (resolution.kind === "ambiguous") {
-    return errorResult(
-      `Ambiguous agent type: ${type}. Candidates: ${resolution.candidates.join(", ")}. Use the exact registered name.`,
-    );
+  // The child's own directory: a worktree child may name that worktree's types.
+  const worktreeDir = ctx.isProjectTrusted() ? ctx.cwd : undefined;
+  const spawn = await resolveSpawnIntent(ctx, params, worktreeDir);
+  if (!spawn.ok) {
+    return errorResult(spawn.error);
   }
-  if (resolution.kind === "not-found" || getAgentConfig(resolution.key)?.hidden === true) {
-    return errorResult(`Unknown agent type: ${type}`);
-  }
-  const resolvedType = resolution.key;
+  const { intent } = spawn;
 
   if (
     !mayNest(
-      effectiveTools(getAgentConfig(callerType)?.tools, getToolNamesForType(callerType)),
-      effectiveTools(getAgentConfig(resolvedType)?.tools, getToolNamesForType(resolvedType)),
+      effectiveTools(getAgentConfig(callerType, ctx.cwd)?.tools, getToolNamesForType(callerType, ctx.cwd)),
+      effectiveTools(getAgentConfig(intent.type, worktreeDir)?.tools, getToolNamesForType(intent.type, worktreeDir)),
     )
   ) {
     return errorResult(
-      `A read-only ${callerType} may only spawn read-only agent types; ${resolvedType} can edit files.`,
+      `A read-only ${callerType} may only spawn read-only agent types; ${intent.type} can edit files.`,
     );
   }
 
   // Marked as a helper of its caller in every listing (widget, AgentStatus,
   // completion cards) — all of them read the description.
-  const own =
-    (params.description as string | undefined) || prompt.split("\n")[0].slice(0, 80) || prompt.slice(0, 80);
-  const description = `\u21b3 ${callerId ? `[${callerId.slice(0, SHORT_ID_LENGTH)}] ` : ""}${own}`;
-  const maxTurns = getAgentConfig(resolvedType)?.maxTurns ?? getStore().agent.defaultMaxTurns;
-  const model = findModelInRegistry(resolveSpawnModel(resolvedType, ctx), ctx.modelRegistry, ctx.model);
-  const modelKey = model ? `${model.provider}/${model.id}` : undefined;
-  const thinkingLevel = resolveSpawnThinking(resolvedType, ctx);
-
+  const caller = callerId ? `[${callerId.slice(0, SHORT_ID_LENGTH)}] ` : "";
   const { record } = await coordinator.spawn(getPiInstance(), ctx, {
-    type: resolvedType,
-    prompt,
-    description,
-    model,
-    modelKey,
-    maxTurns,
-    thinkingLevel,
-    graceTurns: getStore().agent.graceTurns,
-    invocation: { modelName: model?.id, thinkingLevel, maxTurns },
+    ...intent,
+    description: `\u21b3 ${caller}${intent.description}`,
+    projectTrusted: ctx.isProjectTrusted(),
     runInBackground: false,
     signal,
     depth: callerDepth + 1,
   });
-
-  const details = buildAgentDetails(record, { includeStats: true });
-  if (record.lifecycle.status === "error") {
-    return errorResult(`Agent failed: ${record.error || "unknown error"}`, details);
-  }
-  return successResult(formatResultContent(record), details);
+  return foregroundResult(record);
 }
 
 // --- Running agents list helper (used by executeStopAgentTool) ---

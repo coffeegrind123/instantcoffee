@@ -15,25 +15,10 @@
 
 import assert from "node:assert/strict";
 import { mkdtempSync, mkdirSync, writeFileSync } from "node:fs";
-import { register } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, it } from "node:test";
-
-register(
-  `data:text/javascript,
-   import { existsSync } from "node:fs";
-   import { fileURLToPath } from "node:url";
-   export async function resolve(specifier, context, next) {
-     if (specifier.startsWith(".") && specifier.endsWith(".js")) {
-       try {
-         const r = await next(specifier.slice(0, -3) + ".ts", context);
-         if (existsSync(fileURLToPath(r.url))) return r;
-       } catch {}
-     }
-     return next(specifier, context);
-   }`,
-);
+import "./ts-hook.ts";
 
 const AT = await import("../src/agents/agent-types.ts");
 

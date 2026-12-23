@@ -20,26 +20,11 @@
  */
 
 import assert from "node:assert/strict";
-import { register } from "node:module";
 import { describe, it } from "node:test";
+import "./ts-hook.ts";
 
 // agent-discovery.ts and agent-types.ts use `.js` specifiers for files that are
 // `.ts` on disk. Same inline hook as agent-frontmatter.test.ts.
-register(
-  `data:text/javascript,
-   import { existsSync } from "node:fs";
-   import { fileURLToPath } from "node:url";
-   export async function resolve(specifier, context, next) {
-     if (specifier.startsWith(".") && specifier.endsWith(".js")) {
-       try {
-         const r = await next(specifier.slice(0, -3) + ".ts", context);
-         if (existsSync(fileURLToPath(r.url))) return r;
-       } catch {}
-     }
-     return next(specifier, context);
-   }`,
-);
-
 const { parseExcludeList } = await import("../src/agents/agent-discovery.ts");
 const { resolveVisibleTools } = await import("../src/agents/agent-types.ts");
 

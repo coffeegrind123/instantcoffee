@@ -102,12 +102,6 @@ export class SlotTable {
     return created;
   }
 
-  /** True when a spawn for this model key would have to queue. */
-  isFull(modelKey: string): boolean {
-    const slot = this.slotFor(modelKey);
-    return slot.running >= slot.limit;
-  }
-
   /** Take a slot for this holder. A holder with no model key never takes one. */
   reserve(holder: SlotHolder): void {
     const modelKey = holder.execution.modelKey;
@@ -135,8 +129,7 @@ export class SlotTable {
   /**
    * Apply a new configuration, then rebuild every running count from `holders`.
    *
-   * `holders` is every record the manager knows about; the ones that are not
-   * holding a slot are skipped. `holdsSlot` is the authority rather than
+   * Holders that hold no slot are skipped. `holdsSlot` is the authority rather than
    * `status === "running"`, because the slot is held right through the
    * verification window, where the status has already gone terminal — counting
    * by status would free the slot early and let a queued subagent start while
@@ -147,7 +140,7 @@ export class SlotTable {
     //
     // A partial config — one written by hand, or by a caller that only meant to
     // set `models` — leaves `default` undefined, and `slotFor()` then does
-    // `Math.max(1, undefined)` = NaN. `isFull()` compares `running >= NaN`,
+    // `Math.max(1, undefined)` = NaN. The callers compare `running >= NaN`,
     // which is FALSE for every value, so every spawn starts immediately: the
     // limit does not become large, it stops existing. On a one-slot llama server
     // that is the exact state `default: 1` was measured into existence to
@@ -226,6 +219,11 @@ function safeLimit(limit: number | undefined, fallback: number): number {
  */
 export class DepthSlotTables {
   private tables = new Map<number, SlotTable>();
+  /**
+   * Every record holding a slot, kept here rather than asked for: a record can
+   * be cleared from the manager while its stopped run still occupies the slot.
+   */
+  private holders = new Set<SlotHolder>();
   private config: ConcurrencyConfig | undefined;
   private fallbackDefault: number;
 
@@ -247,21 +245,21 @@ export class DepthSlotTables {
     return this.table(depth).slotFor(modelKey);
   }
 
-  isFull(modelKey: string, depth = 1): boolean {
-    return this.table(depth).isFull(modelKey);
-  }
-
   reserve(holder: SlotHolder): void {
     this.table(depthOf(holder)).reserve(holder);
+    if (holder.execution.holdsSlot) {
+      this.holders.add(holder);
+    }
   }
 
   release(holder: SlotHolder): void {
     this.table(depthOf(holder)).release(holder);
+    this.holders.delete(holder);
   }
 
-  setLimits(config: ConcurrencyConfig, holders: Iterable<SlotHolder>): void {
+  setLimits(config: ConcurrencyConfig): void {
     this.config = config;
-    const all = [...holders];
+    const all = [...this.holders];
     for (const [depth, table] of this.tables) {
       table.setLimits(config, all.filter((h) => depthOf(h) === depth));
     }

@@ -3,8 +3,8 @@
  *
  * Cross-repo targets are gated by pi's existing trust framework, using pi's
  * exported building blocks only (never reimplemented, never reading trust.json
- * directly). Same-repo targets and targets without trust-requiring project
- * resources are never gated. An undecided target falls back to the global
+ * directly). A same-repo target has the parent session's trust, and a target
+ * without trust-requiring project resources is never gated. An undecided target falls back to the global
  * `defaultProjectTrust` setting; anything other than "always" means untrusted.
  *
  * The SDK building blocks are injected as deps so the branching logic stays
@@ -47,24 +47,28 @@ export function createSubagentTrustDeps(agentDir: string, parentCwd: string): Su
 /**
  * Resolve whether a spawn into `targetPath` loads the target's project
  * resources. Returns true = trusted (load resources), false = untrusted
- * cross-repo target (the caller ignores its resources and surfaces a
- * warning). Same-repo targets are never gated; cross-repo targets are gated
- * only when they carry trust-requiring resources.
+ * target (the caller ignores its resources and surfaces a warning). A same-repo
+ * target is as trusted as the parent session; cross-repo targets are gated only
+ * when they carry trust-requiring resources.
  */
 export function resolveSubagentTrust(opts: {
   targetPath: string;
   /** False when the parent and target live in different git repos (or the parent is in none). */
   sameRepo: boolean;
+  /** The parent session's own trust decision. */
+  parentTrusted: boolean;
   deps: SubagentTrustDeps;
 }): boolean {
-  if (opts.sameRepo) return true;
+  if (opts.sameRepo) {
+    return opts.parentTrusted;
+  }
   if (!opts.deps.hasTrustRequiringProjectResources(opts.targetPath)) return true;
   const decision = opts.deps.getTrustDecision(opts.targetPath);
   if (decision !== null) return decision;
   return opts.deps.getDefaultProjectTrust() === "always";
 }
 
-/** Warning surfaced when a spawn proceeds into an untrusted cross-repo target. */
+/** Warning surfaced when a spawn proceeds into an untrusted target. */
 export function untrustedProjectWarning(targetPath: string): string {
   return `Target project at ${targetPath} is not trusted: its project resources (.pi/ settings, extensions, skills, prompts, themes, system prompt files, .agents/skills) will be ignored for this subagent`;
 }

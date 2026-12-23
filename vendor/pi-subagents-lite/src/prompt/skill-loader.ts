@@ -58,7 +58,7 @@
 
 import { readFileSync, realpathSync, readdirSync } from "node:fs";
 import { homedir } from "node:os";
-import { join, resolve } from "node:path";
+import { join, resolve, sep } from "node:path";
 import { loadSkills, loadSkillsFromDir, type Skill } from "@earendil-works/pi-coding-agent";
 import { agentDir } from "../agent-dir.ts";
 import { isUnsafeName } from "../utils.js";
@@ -80,10 +80,10 @@ export interface SkillMeta {
 }
 
 /** Load all skills in precedence order, deduped by canonical path and name (first match wins). */
-export function loadAllSkills(cwd: string): Skill[] {
+export function loadAllSkills(cwd: string, projectTrusted: boolean): Skill[] {
   const resolvedCwd = resolve(cwd);
 
-  const ancestorsSkills = loadAncestorAgentsSkills(resolvedCwd);
+  const ancestorsSkills = projectTrusted ? loadAncestorAgentsSkills(resolvedCwd) : [];
 
   const homeAgentsResult = loadSkillsFromDir({
     dir: join(homedir(), ".agents", "skills"),
@@ -101,11 +101,17 @@ export function loadAllSkills(cwd: string): Skill[] {
 
   // Merge in precedence order: ancestors first, then home, then defaults.
   // First match wins by name and by canonical path.
+  // loadSkills takes no trust setting, so its project half is dropped here.
+  const projectSkillsDir = join(resolvedCwd, ".pi", "skills") + sep;
+  const defaultSkills = projectTrusted
+    ? defaultsResult.skills
+    : defaultsResult.skills.filter((skill) => !skill.filePath.startsWith(projectSkillsDir));
+
   const nameSet = new Set<string>();
   const realPathSet = new Set<string>();
   const result: Skill[] = [];
 
-  for (const skill of [...ancestorsSkills, ...homeAgentsSkills, ...defaultsResult.skills]) {
+  for (const skill of [...ancestorsSkills, ...homeAgentsSkills, ...defaultSkills]) {
     const realPath = canonicalizePath(skill.filePath);
     if (realPathSet.has(realPath) || nameSet.has(skill.name)) continue;
     nameSet.add(skill.name);
@@ -181,8 +187,8 @@ function canonicalizePath(filePath: string): string {
   }
 }
 
-export function preloadSkills(skillNames: string[], cwd: string): PreloadedSkill[] {
-  const skills = loadAllSkills(cwd);
+export function preloadSkills(skillNames: string[], cwd: string, projectTrusted: boolean): PreloadedSkill[] {
+  const skills = loadAllSkills(cwd, projectTrusted);
   return skillNames.map((name) => {
     if (isUnsafeName(name)) {
       return { name, description: "", content: `(Skill "${name}" skipped: name contains path traversal characters)` };
@@ -211,8 +217,8 @@ export function preloadSkills(skillNames: string[], cwd: string): PreloadedSkill
  * Load skill metadata only (name, description, location) without full content.
  * Used for the skills whitelist — agent can read full content on-demand.
  */
-export function loadSkillMeta(skillNames: string[], cwd: string): SkillMeta[] {
-  const skills = loadAllSkills(cwd);
+export function loadSkillMeta(skillNames: string[], cwd: string, projectTrusted: boolean): SkillMeta[] {
+  const skills = loadAllSkills(cwd, projectTrusted);
   return skillNames.map((name) => {
     const match = skills.find((s) => s.name === name);
     if (!match) {

@@ -83,9 +83,9 @@ describe("the Agent tool's parameters", () => {
     // scan. Two keys, one precedence, and the injected value is the answer only
     // when they are the same key.
     assert.match(execution, /const listenerResolvedThisType = params\._resolvedAgent === resolvedType;/);
-    assert.match(execution, /listenerResolvedThisType\s*\?\s*\(params\.model as string \| undefined\)\s*:\s*resolveSpawnModel\(resolvedType, ctx\)/);
+    assert.match(execution, /listenerResolvedThisType\s*\?\s*\(params\.model as string \| undefined\)\s*:\s*resolveSpawnModel\(resolvedType, ctx, worktreeDir\)/);
     assert.match(execution, /const thinkingLevel = listenerResolvedThisType/);
-    assert.match(execution, /:\s*resolveSpawnThinking\(resolvedType, ctx\);/);
+    assert.match(execution, /:\s*resolveSpawnThinking\(resolvedType, ctx, worktreeDir\);/);
   });
 
   it("control — the listener is what puts them there, keyed on the CANONICAL name", () => {
@@ -116,8 +116,8 @@ describe("the Agent tool's parameters", () => {
     // the call and the value the spawn runs on cannot be computed differently.
     // That is the whole repair: AD1 made resolution load-bearing, and two callers
     // resolving it separately is how it drifted again.
-    assert.match(execution, /function resolveSpawnModel\(canonicalType: string, ctx: ExtensionContext\): string \{/);
-    assert.match(execution, /return getStore\(\)\.modelFor\(canonicalType, parentModelId, getAgentConfig\(canonicalType\)\);/);
+    assert.equal(execution.match(/getStore\(\)\.modelFor\(/g)?.length, 1);
+    assert.match(execution, /function resolveSpawnModel\(canonicalType: string, ctx: ExtensionContext, worktreeDir\?: string\): string \{/);
     assert.match(execution, /function canonicalAgentType\(requested: string\)/);
     assert.match(execution, /resolution\.kind === "resolved" \? resolution\.key : undefined/);
   });
@@ -136,7 +136,7 @@ describe("the Agent tool's parameters", () => {
   it("refuses a hidden agent type", () => {
     assert.match(
       execution,
-      /getAgentConfig\(resolvedType\)\?\.hidden === true/,
+      /const agentConfig = getAgentConfig\(resolvedType, worktreeDir\);[\s\S]*?if \(agentConfig\?\.hidden === true\)/,
       "hidden must mean not offered AND not callable through the model-facing tool",
     );
   });

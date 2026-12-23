@@ -231,15 +231,6 @@ export function createConfigIO(projectDir?: string): ConfigIO {
 }
 
 /**
- * Read config from disk (global file only). Merges loaded values over
- * defaults so the result is always a complete SubagentsConfig. Used outside
- * the store (events.ts); the store loads both layers via ConfigIO.
- */
-export function loadConfig(): SubagentsConfig {
-  return mergeDefaults(readGlobalLayer().raw);
-}
-
-/**
  * Merge the two raw layers into one raw config: project keys win, absent keys
  * inherit from global. Project agent keys that are not model keys are dropped
  * (they were warned about at load). Concurrency merges per entry: default

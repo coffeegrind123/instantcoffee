@@ -208,6 +208,6 @@ describe("the store's resets go through the seed", () => {
   });
 
   it("clearing one override goes through withoutOverride", () => {
-    assert.ok((STORE.match(/withoutOverride\(/g) ?? []).length >= 2);
+    assert.match(STORE, /this\.sessionOverrides = withoutOverride\(/);
   });
 });

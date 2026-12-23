@@ -293,7 +293,7 @@ export class ConversationViewer implements Component {
 
     // Header
     lines.push(hrTop);
-    const name = getDisplayName(this.record.display.type);
+    const name = getDisplayName(this.record.display.type, this.record.display.worktreePath);
 
     const status = this.record.lifecycle.status;
     const { icon, color } = STATUS_ICON[status];

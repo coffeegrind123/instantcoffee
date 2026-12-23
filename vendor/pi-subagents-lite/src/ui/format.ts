@@ -52,7 +52,9 @@ export function formatSessionTokens(
 
 /** Format turn count with optional max limit. Shows max when >= 80% of limit. */
 function formatTurns(turnCount: number, maxTurns: number | null | undefined, theme: Theme): string {
-  if (maxTurns == null) return `${turnCount}⟳ `;
+  if (!maxTurns) {
+    return `${turnCount}⟳ `;
+  }
   const ratio = turnCount / maxTurns;
   const text = ratio >= 0.8 ? `${turnCount}≤${maxTurns}⟳ ` : `${turnCount}⟳ `;
   if (ratio >= 1) return theme.fg("error", text);
@@ -138,9 +140,9 @@ export function buildStatsParts(
 }
 
 /** Get display name for any agent type (built-in or custom). */
-export function getDisplayName(type: SubagentType): string {
-  const config = getAgentConfig(type);
-  return config?.displayName ?? config?.name ?? "Agent";
+export function getDisplayName(type: SubagentType, worktreeDir?: string): string {
+  const config = getAgentConfig(type, worktreeDir);
+  return config?.displayName ?? config?.name ?? (type || "Agent");
 }
 
 /** Tool name to human-readable action for activity descriptions. */

@@ -18,6 +18,7 @@ import { SettingsListWrapper } from "./wrappers/settings-list.js";
 import { PARENT_THINKING_CHOICE, type ThinkingChoice } from "../../models/thinking-resolution.ts";
 import type { Theme } from "../types.js";
 import { DEFAULT_GRACE_TURNS, DEFAULT_WATCHDOG_TIMEOUT_MINUTES } from "../../config/config-io.js";
+import { DEFAULT_MAX_TURNS } from "../../agents/turn-tracking.ts";
 import { VALID_THINKING_LEVELS } from "../../utils.js";
 import { getStore } from "../../shell.js";
 
@@ -92,7 +93,7 @@ export async function showSpawnOptionsMenu(ctx: ExtensionCommandContext): Promis
           const layer = target as "global" | "project";
           return createNumericSubmenu(
             ctx,
-            { min: 1 },
+            { min: 0 },
             (parsed) => {
               store.mutate.agent.setDefaultMaxTurns(parsed, layer);
               ctx.ui.notify(`Default max turns set to ${parsed} (${layer})`, "info");
@@ -109,7 +110,9 @@ export async function showSpawnOptionsMenu(ctx: ExtensionCommandContext): Promis
           ctx.ui.notify(`Default max turns cleared (${target})`, "info");
         },
       }),
-      description: "Soft turn limit; agent is steered here, then hard-aborts after grace turns. Blank = unlimited.",
+      description:
+        "Soft turn limit; agent is steered here, then hard-aborts after grace turns. " +
+        `Blank = ${DEFAULT_MAX_TURNS}, 0 = unlimited.`,
     },
     {
       id: "defaultThinking",

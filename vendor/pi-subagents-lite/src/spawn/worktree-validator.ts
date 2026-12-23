@@ -168,9 +168,8 @@ export async function validateWorktreePath(
       cwd: realPath,
       timeout: GIT_EXEC_TIMEOUT_MS,
     });
-    // `code !== 0` is not the test: a killed git reports code 0 with no output
-    // (a signalled child exits with no code and execCommand does `code ?? 0`),
-    // so a timed-out probe would read as a success returning "". Fall back to
+    // `code !== 0` is not the test: before pi 1.6 a killed git reported code 0
+    // with no output, a success returning "". Fall back to
     // the real path on any failure; the root is a display detail, not a gate.
     if (classifyGitFailure(result)) {
       worktreeRoot = realPath;

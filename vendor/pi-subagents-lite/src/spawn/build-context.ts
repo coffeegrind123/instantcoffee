@@ -17,6 +17,9 @@ export interface BuildContext {
   type: string;
 }
 
+/** The delegation tool a child gets. Its call lasts as long as the helper does. */
+export const NESTED_AGENT_TOOL = "SubAgent";
+
 /** The deepest nesting this fork supports: the operator's children, and theirs. */
 export const MAX_SUPPORTED_DEPTH = 2;
 

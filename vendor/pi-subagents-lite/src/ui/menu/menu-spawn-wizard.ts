@@ -13,9 +13,10 @@ import { SettingsList, SelectList, type SettingItem } from "@earendil-works/pi-t
 import { getSupportedThinkingLevels, clampThinkingLevel } from "@earendil-works/pi-ai";
 import { PARENT_THINKING_CHOICE, resolveThinkingLevel, type ThinkingChoice } from "../../models/thinking-resolution.ts";
 import type { Theme } from "../types.js";
-import { getAgentConfig, getAvailableTypes, discoverNewAgents } from "../../agents/agent-types.js";
+import { getAgentConfig, getAvailableTypes } from "../../agents/agent-types.js";
 import { findModelInRegistry } from "../../utils.js";
 import { SEPARATOR_ID, buildSettingsListTheme, buildSelectListTheme, createSearchableSelect } from "./helpers.js";
+import { DEFAULT_MAX_TURNS } from "../../agents/turn-tracking.ts";
 import { DEFAULT_GRACE_TURNS } from "../../config/config-io.js";
 import { createModelSelectSubmenu } from "./submenus/model-select.js";
 import { createNumericSubmenu, createInputSubmenu } from "./submenus/numeric-input.js";
@@ -77,12 +78,8 @@ function truncatePath(p: string): string {
  * Fetch worktrees via `git worktree list --porcelain`.
  * Returns null if git is unavailable or the command fails.
  *
- * Forge fork, seventeenth pass (AH3): `classifyGitFailure`, not `result.code`.
- * The sentence above is the claim that was false — `pi.exec` resolves a child it
- * killed on the timeout with `code: code ?? 0` and an empty stdout, so a wedged
- * git parsed as an EMPTY LIST and the operator was shown "no worktrees" for a
- * probe that never answered. `null` is the value that renders as "git
- * unavailable", and it is the value a timeout has to produce.
+ * `classifyGitFailure`, not `result.code`: before pi 1.6 a git killed on the
+ * timeout reported code 0 and an empty stdout, which parsed as an EMPTY LIST.
  */
 async function listWorktrees(cwd: string): Promise<WorktreeEntry[] | null> {
   try {
@@ -289,10 +286,6 @@ export async function showSpawnAgentMenu(ctx: ExtensionCommandContext, modelOpti
           }
 
           const doSpawn = async () => {
-            if (currentWorktreePath) {
-              await discoverNewAgents(`${currentWorktreePath}/.pi/agents`);
-            }
-
             const widget = getWidget();
             if (widget) {
               widget.setUICtx(ctx.ui as unknown as import("../agent-widget.js").UICtx);
@@ -313,6 +306,8 @@ export async function showSpawnAgentMenu(ctx: ExtensionCommandContext, modelOpti
                 graceTurns,
                 worktreePath: currentWorktreePath,
                 worktreeLabel: currentWorktreePath ? currentWorktreeLabel : undefined,
+                // The picker lists this repo's own worktrees, so the session's trust covers them.
+                projectTrusted: session!.isProjectTrusted(),
                 invocation: {
                   modelName: model?.id,
                   thinkingLevel: thinking,
@@ -434,6 +429,7 @@ export async function showSpawnAgentMenu(ctx: ExtensionCommandContext, modelOpti
         description: "Maximum tokens the agent can consume",
         submenu: createNumericSubmenu(
           ctx,
+          {},
           (parsed) => {
             currentMaxTokens = parsed;
           },
@@ -446,9 +442,10 @@ export async function showSpawnAgentMenu(ctx: ExtensionCommandContext, modelOpti
         id: "maxTurns",
         label: "Max turns",
         currentValue: fmtNum(currentMaxTurns),
-        description: "Maximum conversation turns before hard stop",
+        description: `Maximum conversation turns before hard stop. Not set = ${DEFAULT_MAX_TURNS}.`,
         submenu: createNumericSubmenu(
           ctx,
+          {},
           (parsed) => {
             currentMaxTurns = parsed;
           },
@@ -505,6 +502,12 @@ export async function showSpawnAgentMenu(ctx: ExtensionCommandContext, modelOpti
           break;
         case "prompt":
           prompt = newValue;
+          break;
+        case "description":
+          currentDescription = newValue;
+          break;
+        case "worktree":
+          currentWorktreeLabel = newValue;
           break;
       }
       // Rebuild items so displayed values stay in sync after any change

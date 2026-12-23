@@ -122,11 +122,11 @@ export interface SpawnConfig extends RunTunables {
   worktreePath?: string;
   worktreeLabel?: string;
   /**
-   * Whether the subagent session treats the target project as trusted.
-   * Absent/true = load project resources; false = ignore them (untrusted
-   * cross-repo target, resolved by the trust gate).
+   * Whether the subagent session treats its project as trusted; false ignores
+   * the project's resources. Required, so that no spawn path can forget it and
+   * run an untrusted project's extensions.
    */
-  projectTrusted?: boolean;
+  projectTrusted: boolean;
   invocation?: AgentInvocation;
   /**
    * Forge fork: nesting depth. 1 = spawned by the operator's session (every

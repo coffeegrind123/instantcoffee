@@ -6,6 +6,7 @@
  * Hidden agents are kept registered but excluded from spawning.
  */
 
+import path from "node:path";
 import { scanAgentFilesInDir, mergeAgents } from "./agent-discovery.js";
 import { declaredRegisteredTools } from "./declared-resources.ts";
 import { DEFAULT_AGENTS } from "./default-agents.js";
@@ -32,6 +33,13 @@ export const DEFAULT_ACTIVE_TOOL_NAMES: readonly string[] = ["read", "bash", "ed
 const agents = new Map<string, AgentConfig>();
 
 /**
+ * Types from a worktree_path target's own `.pi/agents`, keyed by that
+ * directory. Apart from `agents`, because two repos may each have a `reviewer`
+ * and neither one's may answer for the other or for the operator's project.
+ */
+const worktreeAgents = new Map<string, Map<string, AgentConfig>>();
+
+/**
  * Directories to scan for agent .md files at startup and on-demand.
  * Set by setAgentScanDirs() during session_start.
  */
@@ -47,6 +55,7 @@ export interface RegisterAgentsOptions {
 /** Register agents: defaults overlaid by user agents; hidden agents stay registered but unspawnable. */
 export function registerAgents(userAgents: Map<string, AgentConfig>, options?: RegisterAgentsOptions): void {
   agents.clear();
+  worktreeAgents.clear();
 
   if (!options?.disableDefaultAgents) {
     for (const [name, config] of DEFAULT_AGENTS) {
@@ -81,36 +90,26 @@ export async function scanAndMerge(options?: { disableDefaultAgents?: boolean })
   return mergeAgents(defaults, [...userAgents, ...modeAgents], sharedAgents, projectAgents);
 }
 /**
- * Register newly discovered agents not already in the registry.
- * @param worktreeDir - Absolute path to a worktree's .pi/agents/; its agents use
- *   "project" source attribution and follow the parent project's uniqueness rules.
+ * Register agents added since startup, and rescan a worktree's own types.
+ * @param worktreeDir - The worktree itself; its `.pi/agents` types are
+ *   resolvable only with this directory as the scope.
  */
 export async function discoverNewAgents(
-  worktreeDir?: string,
-  options?: { disableDefaultAgents?: boolean },
-): Promise<number> {
+  worktreeDir: string | undefined,
+  options: { disableDefaultAgents: boolean },
+): Promise<void> {
   const merged = await scanAndMerge(options);
 
-  let count = 0;
   for (const [name, config] of merged) {
     if (!agents.has(name)) {
       agents.set(name, config);
-      count++;
     }
   }
 
   if (worktreeDir) {
-    const worktreeAgents = await scanAgentFilesInDir(worktreeDir, "project");
-    const wtMerged = mergeAgents(new Map(), [], [], worktreeAgents);
-    for (const [name, config] of wtMerged) {
-      if (!agents.has(name)) {
-        agents.set(name, config);
-        count++;
-      }
-    }
+    const own = await scanAgentFilesInDir(path.join(worktreeDir, ".pi", "agents"), "project");
+    worktreeAgents.set(worktreeDir, mergeAgents(new Map(), [], [], own));
   }
-
-  return count;
 }
 
 /**
@@ -133,13 +132,29 @@ export async function discoverNewAgents(
 export type TypeResolution =
   { kind: "resolved"; key: string } | { kind: "ambiguous"; candidates: string[] } | { kind: "not-found" };
 
-/** Resolve a type name: the exact registered name wins, then a single case-insensitive match; otherwise ambiguous or not-found. */
-export function resolveType(name: string): TypeResolution {
-  if (!name) return { kind: "not-found" };
-  if (agents.has(name)) return { kind: "resolved", key: name };
+/**
+ * Resolve a type name: the exact registered name wins, then a single
+ * case-insensitive match; otherwise ambiguous or not-found. `worktreeDir` adds
+ * that worktree's own types, behind the registered ones.
+ */
+export function resolveType(name: string, worktreeDir?: string): TypeResolution {
+  const registered = resolveIn(agents, name);
+  if (registered.kind !== "not-found" || !worktreeDir) {
+    return registered;
+  }
+  return resolveIn(worktreeAgents.get(worktreeDir) ?? new Map(), name);
+}
+
+function resolveIn(registry: Map<string, AgentConfig>, name: string): TypeResolution {
+  if (!name) {
+    return { kind: "not-found" };
+  }
+  if (registry.has(name)) {
+    return { kind: "resolved", key: name };
+  }
   const lower = name.toLowerCase();
   const candidates: string[] = [];
-  for (const key of agents.keys()) {
+  for (const key of registry.keys()) {
     if (key.toLowerCase() === lower) candidates.push(key);
   }
   if (candidates.length === 1) return { kind: "resolved", key: candidates[0] };
@@ -148,14 +163,18 @@ export function resolveType(name: string): TypeResolution {
 }
 
 /** Get the agent config for a type (case-insensitive). */
-export function getAgentConfig(name: string): AgentConfig | undefined {
-  const resolution = resolveType(name);
-  return resolution.kind === "resolved" ? agents.get(resolution.key) : undefined;
+export function getAgentConfig(name: string, worktreeDir?: string): AgentConfig | undefined {
+  const resolution = resolveType(name, worktreeDir);
+  if (resolution.kind !== "resolved") {
+    return undefined;
+  }
+  return agents.get(resolution.key) ?? worktreeAgents.get(worktreeDir ?? "")?.get(resolution.key);
 }
 
 /** Get all visible type names (for spawning and tool descriptions). */
-export function getAvailableTypes(): string[] {
-  return [...agents.entries()].filter(([_, config]) => config.hidden !== true).map(([name]) => name);
+export function getAvailableTypes(worktreeDir?: string): string[] {
+  const all = new Map([...(worktreeAgents.get(worktreeDir ?? "") ?? []), ...agents]);
+  return [...all].filter(([_, config]) => config.hidden !== true).map(([name]) => name);
 }
 
 /** Get all type names including hidden (for UI listing). */
@@ -321,6 +340,27 @@ export function resolveSessionAllowedTools(opts: {
 }
 
 /**
+ * What pi must never register in the session, late arrivals included.
+ *
+ * resolveVisibleTools filters the active set once, but pi re-activates every
+ * allowlisted tool each time an extension registers one afterwards, which its
+ * MCP extension does on connect. So an exclusion has to be pi's own.
+ */
+export function resolveSessionExcludedTools(opts: {
+  tools?: true | string[] | false;
+  excludeTools?: true | string[];
+  extToolMap?: Map<string, string[]>;
+}): string[] {
+  if (Array.isArray(opts.tools) || !opts.excludeTools) {
+    return [...EXCLUDED_TOOL_NAMES];
+  }
+  if (opts.excludeTools === true) {
+    return ["*"];
+  }
+  return [...EXCLUDED_TOOL_NAMES, ...resolveToolEntries(opts.excludeTools, opts.extToolMap)];
+}
+
+/**
  * Registered-tool list for a type: the config's registeredTools, or the
  * default active set when the config declares none. Type resolution is
  * case-insensitive.
@@ -339,8 +379,8 @@ export function resolveSessionAllowedTools(opts: {
  * and can therefore be tested — this one cannot, since it pulls in
  * `agent-discovery.js` through a specifier plain node will not resolve.
  */
-export function getToolNamesForType(type: string): string[] {
-  return declaredRegisteredTools(getAgentConfig(type)) ?? [...DEFAULT_ACTIVE_TOOL_NAMES];
+export function getToolNamesForType(type: string, worktreeDir?: string): string[] {
+  return declaredRegisteredTools(getAgentConfig(type, worktreeDir)) ?? [...DEFAULT_ACTIVE_TOOL_NAMES];
 }
 
 export interface ResolvedAgentConfig {
@@ -371,8 +411,8 @@ function applyGlobalDefaults(
 }
 
 /** Find the first non-hidden config: resolved type, then general-purpose, then undefined. */
-function findActiveConfig(type: string): AgentConfig | undefined {
-  const config = getAgentConfig(type);
+function findActiveConfig(type: string, worktreeDir: string | undefined): AgentConfig | undefined {
+  const config = getAgentConfig(type, worktreeDir);
   if (config?.hidden !== true) return config;
   return agents.get("general-purpose");
 }
@@ -382,8 +422,9 @@ export function getConfig(
   type: string,
   loadSkillsImplicitly: boolean = true,
   loadExtensionsImplicitly: boolean = true,
+  worktreeDir?: string,
 ): ResolvedAgentConfig {
-  const config = findActiveConfig(type);
+  const config = findActiveConfig(type, worktreeDir);
   if (config) {
     const { skills, extensions, ...rest } = config;
     const defaults = applyGlobalDefaults(skills, extensions, loadSkillsImplicitly, loadExtensionsImplicitly);

@@ -23,6 +23,7 @@ import {
   getConfig,
   getToolNamesForType,
   resolveSessionAllowedTools,
+  resolveSessionExcludedTools,
   resolveVisibleTools,
 } from "./agent-types.js";
 import type { AgentUsage } from "./usage.js";
@@ -103,11 +104,6 @@ function resolvePackageShortName(extPath: string): string | undefined {
   }
 }
 
-/** Clear the package name cache. Exposed for test isolation. */
-export function resetPackageNameCache() {
-  packageNameCache.clear();
-}
-
 // The turn ceiling and the soft-limit steer live in `turn-tracking.ts`, which
 // imports nothing and is therefore testable under the plain node the suite runs
 // on. An agent file can still raise the ceiling, and `max_turns: 0` still means
@@ -122,11 +118,8 @@ interface RunOptions extends RunTunables, RunCallbacks {
   /** Manager-assigned id; suffixes session name to disambiguate parallel spawns (e.g. `Explore#a1b2c3d4`). */
   agentId?: string;
   cwd?: string;
-  /**
-   * Trust state for the target project. False = ignore the target's project
-   * resources (untrusted cross-repo target). Absent/true = load them.
-   */
-  projectTrusted?: boolean;
+  /** Trust state for the target project. False = ignore its project resources. */
+  projectTrusted: boolean;
   /** Parent abort signal — when aborted, the subagent is also stopped. */
   signal?: AbortSignal;
 }
@@ -206,14 +199,17 @@ function getFinalModelError(session: AgentSession): string | undefined {
  * unwatched. That is not a hypothetical: this function runs at the top of
  * `runTurnLoop`, and everything before it in `runAgentImpl` — `reloadAndMap()`
  * calling every extension factory, `createAgentSession()`, `bindExtensions()`,
- * `setActiveToolsByName()` — is seconds of work on a 9p mount, with one factory
- * (`vendor/rtk-pi`) shelling out to a subprocess inside it.
+ * `setActiveToolsByName()` — is seconds of work on a 9p mount.
  *
  * Aborting the session here instead would be worse than doing nothing: the
  * `abort()` would be consumed before `session.prompt()` was ever called, and the
  * run would go ahead anyway with the operator's stop spent. `runTurnLoop` refuses
  * to start the prompt instead. See AB4 in
  * `context/design/subagents-loop-verifier-signals.md`.
+ *
+ * An abort during pi's own preparation of the prompt (`input` handlers, auth) is
+ * lost the same way: no run is active yet, so `session.abort()` does nothing.
+ * It is repeated at `agent_start`, before the first request goes out.
  */
 function forwardAbortSignal(session: AgentSession, signal?: AbortSignal): () => void {
   if (!signal) return () => {};
@@ -225,7 +221,15 @@ function forwardAbortSignal(session: AgentSession, signal?: AbortSignal): () => 
     void session.abort().catch(() => {});
   };
   signal.addEventListener("abort", onAbort, { once: true });
-  return () => signal.removeEventListener("abort", onAbort);
+  const unsubscribe = session.subscribe((event) => {
+    if (event.type === "agent_start" && signal.aborted) {
+      onAbort();
+    }
+  });
+  return () => {
+    signal.removeEventListener("abort", onAbort);
+    unsubscribe();
+  };
 }
 
 /**
@@ -340,13 +344,9 @@ function extractExtensionName(extPath: string): string {
  * Forge fork, seventeenth pass (AH3): the verdict goes through
  * `classifyGitFailure`, not through `result.code`.
  *
- * `pi.exec` is `execCommand` (pi `core/exec.js`), which never rejects and which
- * resolves a child it killed on the timeout with `code: code ?? 0` — a signalled
- * child exits with a signal and no code. So `result.code === 0` is TRUE for a
- * wedged git, and this returned `""` rather than `null`: `detectEnv` below then
- * told the child it was not in a git repository and gave it no branch, on a
- * host where git is fine and merely slow. `GIT_EXEC_TIMEOUT_MS` against a 9p
- * mount is not a hypothetical.
+ * `pi.exec` never rejects, and before pi 1.6 it reported a child it had killed
+ * on the timeout as code 0, so a wedged git read as an empty success. The
+ * classifier tests `killed` first, which holds on either version.
  *
  * `git-failure.ts` states the rule with the measured table behind it, and its
  * header says it is "AA2 one package over". This was one of the three call sites
@@ -444,18 +444,19 @@ function buildPrompt(
   config: ReturnType<typeof getConfig>,
   cwd: string,
   env: EnvInfo | undefined,
-  systemPromptMode: SystemPromptMode = "replace",
+  systemPromptMode: SystemPromptMode,
   resolverExtras: Pick<PromptExtras, "parentSystemPrompt" | "customSystemPrompt" | "contextFiles"> = {},
+  projectTrusted: boolean,
 ): string {
   const extras: PromptExtras = { ...resolverExtras };
   if (Array.isArray(agentConfig?.preloadSkills)) {
-    extras.skillBlocks = preloadSkills(agentConfig.preloadSkills, cwd);
+    extras.skillBlocks = preloadSkills(agentConfig.preloadSkills, cwd, projectTrusted);
   }
   // Same precedence as createResourceLoader: the agent's own `skills` wins over
   // getConfig()'s, which substitutes general-purpose's for a hidden type.
   const { skills } = declaredResources(agentConfig, config);
   if (Array.isArray(skills)) {
-    extras.skillMetas = loadSkillMeta(skills, cwd);
+    extras.skillMetas = loadSkillMeta(skills, cwd, projectTrusted);
   }
   if (agentConfig) {
     return buildAgentPrompt(agentConfig, cwd, env, extras, systemPromptMode);
@@ -475,6 +476,21 @@ function buildExtToolMap(extensions: Array<{ path: string; tools: Map<string, un
     if (tools.length > 0) map.set(name, [...new Set([...(map.get(name) ?? []), ...tools])]);
   }
   return map;
+}
+
+const NESTED_EXTENSION = "subagent-nested";
+const BROWSER_EXTENSION = "browser-mcp";
+
+/**
+ * Whether the runner itself handed this extension over, so that no whitelist
+ * can name it: the delegation tool, and pi's mcp and codemode when the browser
+ * they connect is on the list.
+ */
+function isHandedOver(extPath: string, allowed: Set<string>): boolean {
+  if (extPath === `<inline:${NESTED_EXTENSION}>`) {
+    return true;
+  }
+  return extPath.startsWith("builtin:") && allowed.has(BROWSER_EXTENSION);
 }
 
 /** Filter extensions by name; invert=true removes matches (blacklist), false keeps them (whitelist). */
@@ -524,7 +540,14 @@ export function buildExtOverride(
         return (slashIdx !== -1 ? ext.slice(0, slashIdx) : ext).toLowerCase();
       }),
     );
-    return filterOverride(allowedNames, false, notify);
+    const byName = filterOverride(allowedNames, false, notify);
+    return (result: any) => {
+      const named = byName(result);
+      const extensions = result.extensions.filter(
+        (ext: { path: string }) => named.extensions.includes(ext) || isHandedOver(ext.path, allowedNames),
+      );
+      return { ...named, extensions };
+    };
   }
 
   if (excludeExtensions) {
@@ -581,11 +604,9 @@ function createResourceLoader(
     // `resource-loader.js:315` reads `noExtensions ? cliEnabledExtensions :
     // merge(...)`, and the additional paths ARE the cli set. So an agent that
     // declares no extensions (the `__verifier` judge does) still loaded and
-    // bound every path in this list. That is not free: rtk's factory runs
-    // `rtk --version` as a subprocess on load, so a judge call — one per
-    // verified answer, on the slot the parent is waiting on — was paying for a
-    // process spawn and a fistful of event handlers it can never use. Worse,
-    // one of those paths is `vendor/pi-loop-mode`, whose handlers run against
+    // bound every path in this list, so a judge call — one per verified answer,
+    // on the slot the parent is waiting on — was paying for a fistful of event
+    // handlers it can never use. Worse, one of those paths was `vendor/pi-loop-mode`, whose handlers run against
     // the OPERATOR's loop state (see that package's FORK.md) — so a judge was
     // driving the operator's loop as well as costing a subprocess.
     //
@@ -647,7 +668,7 @@ async function initSession(
     model,
     tools: [
       ...resolveSessionAllowedTools({
-        registeredTools: getToolNamesForType(type),
+        registeredTools: getToolNamesForType(type, cwd),
         tools: agentConfig?.tools,
         extToolMap,
       }),
@@ -655,6 +676,11 @@ async function initSession(
       // list is fixed; an agent that declares its own tools keeps exactly those.
       ...(Array.isArray(agentConfig?.tools) || agentConfig?.tools === false ? [] : childBrowserToolNames()),
     ],
+    excludeTools: resolveSessionExcludedTools({
+      tools: agentConfig?.tools,
+      excludeTools: agentConfig?.excludeTools,
+      extToolMap,
+    }),
     resourceLoader: loader,
   };
   if (thinkingLevel) sessionOpts.thinkingLevel = thinkingLevel;
@@ -662,8 +688,8 @@ async function initSession(
   const session = result.session;
   patchRetryClassifier(session);
 
-  // Inject max_tokens into provider payloads; spawn-time value wins over agent config.
-  const maxTokens = options.maxTokens ?? agentConfig?.maxTokens;
+  // Inject max_tokens into provider payloads.
+  const { maxTokens } = options;
   // The field and location pi itself uses for this model's API. A literal
   // `max_tokens` here sent BOTH fields to a provider pi addresses with
   // `max_completion_tokens` (forge among them). See max-tokens-field.ts.
@@ -864,8 +890,14 @@ async function runAgentImpl(
   options: RunOptions,
 ): Promise<RunResult> {
   const store = getStore();
-  const config = getConfig(type, store.agent.loadSkillsImplicitly, store.agent.loadExtensionsImplicitly);
-  const agentConfig = getAgentConfig(type);
+  const effectiveCwd = options.cwd ?? ctx.cwd;
+  const config = getConfig(
+    type,
+    store.agent.loadSkillsImplicitly,
+    store.agent.loadExtensionsImplicitly,
+    effectiveCwd,
+  );
+  const agentConfig = getAgentConfig(type, effectiveCwd);
 
   // Buffer warnings during setup to avoid inserting custom_message entries
   // between tool_use and tool_result in the session tree (causes Anthropic 400).
@@ -881,8 +913,6 @@ async function runAgentImpl(
     bufferNotify(`agent "${type}": both extensions and exclude_extensions set — extensions (whitelist) wins`);
   }
 
-  const effectiveCwd = options.cwd ?? ctx.cwd;
-
   // AN6: the try opens HERE, above the setup, not just around the run. Four of
   // the five writers above and below are setup checks, and a setup that throws —
   // an agent file that names an extension that will not load, a resource loader
@@ -896,7 +926,7 @@ async function runAgentImpl(
     // resource loader (project extensions/skills/prompts/themes/system prompt
     // files) and the session context (ctx.isProjectTrusted).
     const settingsManager = SettingsManager.create(effectiveCwd, getAgentDir(), {
-      projectTrusted: options.projectTrusted !== false,
+      projectTrusted: options.projectTrusted,
     });
 
     const { mode, includeEnvironment, extras: promptExtras } = resolveSystemPromptSources(
@@ -912,7 +942,16 @@ async function runAgentImpl(
     // the prompt is actually going to say so.
     const env = includeEnvironment ? await detectEnv(options.pi, effectiveCwd) : undefined;
 
-    const systemPrompt = buildPrompt(type, agentConfig, config, effectiveCwd, env, mode, promptExtras);
+    const systemPrompt = buildPrompt(
+      type,
+      agentConfig,
+      config,
+      effectiveCwd,
+      env,
+      mode,
+      promptExtras,
+      options.projectTrusted,
+    );
     // Forge fork: may this child delegate? Decided from the spawn's own depth
     // (none = not a spawn, i.e. the judge: never). See build-context.ts.
     const nestedDepth = nestedDepthFor({ depth: options.depth ?? Infinity, type }, maxDepth());
@@ -920,9 +959,9 @@ async function runAgentImpl(
       nestedDepth === null
         ? undefined
         : {
-            name: "subagent-nested",
+            name: NESTED_EXTENSION,
             hidden: true,
-            factory: (pi: ExtensionAPI) => registerNestedAgentTool(pi, nestedDepth, type, options.agentId),
+            factory: (pi: ExtensionAPI) => registerNestedAgentTool(pi, nestedDepth, type, options.agentId, effectiveCwd),
           };
     const { loader, reloadAndMap } = createResourceLoader(
       config,
@@ -946,10 +985,7 @@ async function runAgentImpl(
         bufferNotify,
       ),
     );
-      return await runSessionPrompt(session, prompt, {
-        ...options,
-        maxTurns: options.maxTurns ?? agentConfig?.maxTurns,
-      });
+    return await runSessionPrompt(session, prompt, options);
   } finally {
     // AN6: a `finally`, so the run that FAILED — which is the run most likely to
     // have been caused by the misconfiguration these lines describe — still says

@@ -47,7 +47,7 @@ export function createOutputFilePath(agentId: string, baseDir?: string): string 
 
 export function writeInitialEntry(path: string, prompt: string): void {
   const line = `${timestamp()} [USER] ${prompt}\n`;
-  writeFileSync(path, line, "utf-8");
+  writeFileSync(path, line, { encoding: "utf-8", mode: 0o600 });
 }
 
 /** Best-effort append that never throws. */
@@ -260,22 +260,23 @@ export type OutputSink = (content: string) => void;
  * `startIndex` is where in `session.messages` this subscription begins, and it
  * is a parameter because there are now two kinds of attach.
  *
- * Forge fork, twenty-first pass (AL1). The default of 1 is the FIRST attach —
- * `onSessionCreated`, where index 0 is the prompt the caller has already
- * written as its opening line. `AgentOutputLog` only ever attaches there, so
- * for the life of this file the constant was right.
+ * Omitted is the FIRST attach — `onSessionCreated`, on an empty session. The
+ * first user message is then the prompt the caller has already written as its
+ * opening line, so it is skipped; by role, because pi puts a system message
+ * ahead of it.
  *
  * The transcript added a SECOND attach: `continueSettledAgent` builds a fresh
  * `AgentTranscript` for a follow-up and subscribes it to the child's EXISTING
  * session, which by then holds every message of the settled run. A new
- * subscription anchored at 1 replays all of them on its first flush — so the
+ * subscription anchored at the start replays all of them on its first flush — so the
  * entry labelled *turn 1* of the follow-up held the beginning of the previous
  * run, and `MAX_LINES` then dropped the answer that follow-up was actually
  * about. The bound made the replay look like a truncated answer rather than
  * like a replay, which is why it reads as a transcript problem and is not one.
  *
- * The compaction re-anchor below still resets to 1, and correctly: pi rebuilds
- * the array, so index 0 is the new summary and everything after it is new.
+ * A compaction rebuilds the array as a summary followed by the recent messages
+ * pi kept, the same objects as before. The re-anchor below therefore restarts
+ * from 0 and skips what has already been written.
  */
 export function streamAgentOutput(
   session: AgentSession,
@@ -283,15 +284,26 @@ export function streamAgentOutput(
   stats?: OutputFinalStats,
   bufferSize: number = 0,
   onTurnFlush?: () => void,
-  startIndex: number = 1,
+  startIndex?: number,
 ): () => void {
-  let writtenCount = Math.max(0, startIndex);
+  let writtenCount = Math.max(0, startIndex ?? 0);
+  let promptPending = startIndex === undefined;
+  const written = new WeakSet<object>();
   const thinking = new ThinkingStreamer(sink, bufferSize);
 
   const flush = () => {
     const messages = session.messages;
     while (writtenCount < messages.length) {
       const msg = messages[writtenCount];
+      writtenCount++;
+      if (written.has(msg)) {
+        continue;
+      }
+      written.add(msg);
+      if (promptPending && msg.role === "user") {
+        promptPending = false;
+        continue;
+      }
       if (msg.role === "assistant") {
         const lines = formatMessageLine(msg.content as any, thinking.blocksStreamed);
         if (lines) sink(lines);
@@ -308,7 +320,6 @@ export function streamAgentOutput(
         );
         if (lines) sink(lines);
       }
-      writtenCount++;
     }
   };
 
@@ -330,7 +341,7 @@ export function streamAgentOutput(
     // synchronously would skip the first post-compaction message.
     if (event.type === "compaction_end" && !event.aborted && event.result) {
       queueMicrotask(() => {
-        writtenCount = 1;
+        writtenCount = 0;
       });
     }
 

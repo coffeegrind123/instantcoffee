@@ -152,11 +152,6 @@ export class NudgeSchedule {
     return batch;
   }
 
-  /** Ids still queued, for a teardown that has to report them. */
-  queued(): string[] {
-    return [...this.pending];
-  }
-
   /**
    * Session teardown: drop the batch (its ids are reported by the caller) and
    * disarm.

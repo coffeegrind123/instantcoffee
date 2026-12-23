@@ -171,27 +171,21 @@ describe("AF2 — the wiring", () => {
     assert.match(body, /bulkReport\(verb, applied, targets\.length\)/);
   });
 
-  it("both viewers report a steer the agent refused", () => {
-    for (const [name, source] of [
-      ["menu-running-agents.ts", menu],
-      ["events.ts", events],
-    ] as const) {
-      assert.match(source, /steerReport\(/, `${name} must read the boolean`);
-      assert.match(source, /await manager\?\.steer\(record\.id, msg\)/, `${name} must await it`);
+  it("both ways into the viewer use the one that reports a refused steer", () => {
+    for (const source of [menu, events]) {
+      assert.match(source, /createAgentViewer\(ctx, record, session, tui, theme, kb, done\)/);
+      assert.doesNotMatch(source, /new ConversationViewer\(/);
     }
   });
 
-  it("and the callback cannot take the process down with it", () => {
+  it("which awaits the answer, and cannot take the process down with it", () => {
     // The viewer calls `this.onSteer?.(message)` without awaiting, so a
-    // rejection would surface as an unhandled rejection — which node treats as
-    // fatal. Both callbacks catch their own.
-    for (const source of [menu, events]) {
-      const at = source.indexOf("async (msg: string) => {");
-      assert.ok(at > 0);
-      const body = source.slice(at, at + 900);
-      assert.match(body, /try \{/);
-      assert.match(body, /\} catch \(err\) \{/);
-    }
+    // rejection would surface as an unhandled rejection, which node treats as
+    // fatal.
+    const viewer = readFileSync(new URL("../src/ui/agent-viewer.ts", import.meta.url), "utf8");
+    const steer = viewer.slice(viewer.indexOf("const steer = async"), viewer.indexOf("const stop ="));
+    assert.match(steer, /try \{[\s\S]*await manager\?\.steer\(record\.id, message\)[\s\S]*steerReport\(false,/);
+    assert.match(steer, /\} catch \(err\) \{/);
   });
 });
 

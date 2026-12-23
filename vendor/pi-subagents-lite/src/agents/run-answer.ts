@@ -19,11 +19,13 @@ export interface AnswerTrackedSession {
 }
 
 /** The slice of AgentSessionEvent this reads. */
-export type AnswerEvent =
-  | { type: "message_start" }
-  | { type: "message_update"; assistantMessageEvent: { type: string; delta?: string } }
-  | { type: "message_end"; message: { role: string; content: unknown } }
-  | { type: string };
+export interface AnswerEvent {
+  type: string;
+  /** On `message_update`. */
+  assistantMessageEvent?: { type: string; delta?: string };
+  /** On `message_end`. */
+  message?: { role: string; content?: unknown };
+}
 
 /**
  * What this run said, per MESSAGE, in order.
@@ -72,7 +74,7 @@ export function collectResponseText(
    * drift, and it scopes the fallback to this run by construction rather than by
    * arithmetic. See Z1.
    */
-  const messages: { role: string; content: unknown }[] = [];
+  const messages: { role: string; content?: unknown }[] = [];
   const flush = () => {
     if (text.trim()) answers.push(text);
     text = "";
@@ -81,12 +83,12 @@ export function collectResponseText(
     if (event.type === "message_start") {
       flush();
     }
-    if (event.type === "message_update" && event.assistantMessageEvent.type === "text_delta") {
+    if (event.type === "message_update" && event.assistantMessageEvent?.type === "text_delta") {
       const delta = String(event.assistantMessageEvent.delta ?? "");
       text += delta;
       onTextDelta?.(delta, text);
     }
-    if (event.type === "message_end" && event.message.role === "assistant") {
+    if (event.type === "message_end" && event.message?.role === "assistant") {
       messages.push(event.message);
     }
   });

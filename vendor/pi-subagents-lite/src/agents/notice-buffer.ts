@@ -56,7 +56,7 @@ export const NOTICE_PREFIX = "[pi-subagents-lite]";
 
 /** The half of `ExtensionContext` a flush needs. Duck-typed so this imports nothing. */
 export interface NoticeTarget {
-  ui?: { notify?: (message: string, level: string) => void };
+  ui?: { notify?: (message: string, level: "warning") => void };
 }
 
 /**

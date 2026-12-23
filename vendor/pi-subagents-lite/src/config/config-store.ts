@@ -128,7 +128,6 @@ export class ConfigStore {
   // launcher's mode seed (mode-seed.ts). Empty unless SUBAGENT_MODE_CONFIG is set.
   private sessionOverrides: SessionModelOverrides = readModeSeed().overrides;
   private sessionConcurrencyLayer: RawConcurrency = readModeSeed().concurrency;
-  private sessionShowCost: boolean | undefined;
   private widget?: AgentWidget;
   private manager?: AgentManager;
   /** Previous tool-expansion state, for ctrl+o compact sync. */
@@ -172,10 +171,6 @@ export class ConfigStore {
     return this.globalLayerStatus === "malformed" ? { error: this.globalLayerError } : undefined;
   }
 
-  get hasSessionShowCost(): boolean {
-    return this.sessionShowCost !== undefined;
-  }
-
   get agent(): ResolvedAgentSettings {
     const a = this.config.agent;
     const widgetMaxLines = a.widgetMaxLines!; // guaranteed by the defaults merge
@@ -184,7 +179,7 @@ export class ConfigStore {
     return {
       defaultModel: a.default ?? null,
       forceBackground: a.forceBackground === true,
-      showCost: this.sessionShowCost ?? a.showCost === true,
+      showCost: a.showCost === true,
       graceTurns: a.graceTurns ?? 6,
       widgetMaxLines,
       widgetMaxLinesCompact,
@@ -289,9 +284,6 @@ export class ConfigStore {
 
   readonly mutate = {
     agent: {
-      setDefaultModel: (value: string | null, target: ConfigTarget = "global"): void => {
-        this.setAgentModelKey("default", value, target);
-      },
       setModelOverride: (type: string, value: string | null, target: ConfigTarget = "global"): void => {
         this.setAgentModelKey(type, value, target);
       },
@@ -319,7 +311,6 @@ export class ConfigStore {
       setForceBackground: (enabled: boolean) => this.setAgentLayerEntry("forceBackground", enabled, "global"),
       setShowCost: (enabled: boolean): void => {
         this.globalAgent().showCost = enabled;
-        this.sessionShowCost = undefined;
         this.commitGlobal();
         this.widget?.setShowCost(enabled);
         this.syncWidgetStatsVisibility();
@@ -456,30 +447,6 @@ export class ConfigStore {
         );
       },
     },
-    session: {
-      /** Not persisted; key "default" sets the session-wide default. */
-      setOverride: (type: string, model: string): void => {
-        this.sessionOverrides[type] = model;
-      },
-      clearOverride: (type: string): void => {
-        this.sessionOverrides = withoutOverride(this.sessionOverrides, type, readModeSeed().overrides);
-      },
-      clearAll: (): void => {
-        this.sessionOverrides = readModeSeed().overrides;
-      },
-      /** Not persisted. */
-      setShowCost: (enabled: boolean): void => {
-        this.sessionShowCost = enabled;
-        this.widget?.setShowCost(enabled);
-        this.syncWidgetStatsVisibility();
-      },
-      /** Revert to config value. */
-      clearShowCost: (): void => {
-        this.sessionShowCost = undefined;
-        this.widget?.setShowCost(this.config.agent.showCost === true);
-        this.syncWidgetStatsVisibility();
-      },
-    },
   };
 
   // ── ctrl+o compact sync (absorbs syncCompactFromToolsExpanded) ──
@@ -522,7 +489,6 @@ export class ConfigStore {
     }
     this.sessionOverrides = seed.overrides;
     this.sessionConcurrencyLayer = seed.concurrency;
-    this.sessionShowCost = undefined;
     this.lastToolsExpanded = undefined;
     this.syncAllDeps();
   }

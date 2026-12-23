@@ -78,11 +78,8 @@ async function handleAgentBriefing(ctx: ExtensionCommandContext): Promise<void> 
   lines.push("| Parameter | Description |");
   lines.push("|-----------|-------------|");
   lines.push("| `prompt` | The task for the agent (required) |");
-  lines.push("| `description` | One-line summary of what the agent should do (required) |");
+  lines.push("| `description` | One-line summary of what the agent should do (default: the first line of the prompt) |");
   lines.push("| `agent` | Which agent type to use (default: general-purpose) |");
-  lines.push(
-    "| `thinking` | Optional thinking mode override (e.g., `off`, `minimal`, `low`, `medium`, `high`, `xhigh`) |",
-  );
   lines.push(
     "| `run_in_background` | When `true`, result is auto-delivered — do NOT poll. Continue working while waiting. |",
   );

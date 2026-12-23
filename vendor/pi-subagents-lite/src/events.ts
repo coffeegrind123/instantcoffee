@@ -7,13 +7,11 @@ import { matchesKey, isKeyRelease } from "@earendil-works/pi-tui";
 import { registerAgents, setAgentScanDirs, scanAndMerge } from "./agents/agent-types.js";
 import { AgentManager } from "./agents/agent-manager.js";
 import { AgentWidget, type UICtx } from "./ui/agent-widget.js";
-import { ConversationViewer } from "./ui/conversation-viewer.js";
+import { createAgentViewer } from "./ui/agent-viewer.ts";
 import { SpawnCoordinator } from "./spawn/spawn-coordinator.js";
 import { toolCallListener } from "./agents/tool-execution.js";
 import { isBusyRecord } from "./agents/record-activity.ts";
-import { steerReport } from "./ui/action-report.ts";
 import { registerAgentTool } from "./registration.js";
-import { SHORT_ID_LENGTH } from "./types.js";
 import {
   getManager,
   getWidget,
@@ -116,52 +114,17 @@ export async function loadConfigAndRegisterAgents(ctx: ExtensionContext): Promis
 
 /** Open the viewer overlay; the viewerOpen flag prevents nav deactivation while open. */
 async function openViewer(ctx: ExtensionContext, record: AgentRecord | null): Promise<void> {
-  if (!record) return;
-  if (!record.execution?.session) return;
+  const session = record?.execution?.session;
+  if (!record || !session) return;
   const widget = getWidget();
   if (!widget) return;
-  const manager = getManager();
 
   try {
     widget.setViewerOpen(true);
 
-    await ctx.ui.custom<void>((tui, theme, kb, done) => {
-      const viewer = new ConversationViewer(
-        tui,
-        record.execution.session!,
-        record,
-        theme,
-        done,
-        () => manager?.abort(record.id, "user"),
-        kb,
-        // Forge fork, fifteenth pass (AF2): `steer()` answers with a boolean and
-        // this discarded it. `continueSettledAgent` refuses when the record is
-        // still settling, has no session, is streaming, or the model's
-        // concurrency slot is full — and at this fork's default of 1 that last
-        // one is every continuation attempted while any other agent runs. The
-        // operator typed a follow-up into the composer, the composer closed, and
-        // nothing happened, anywhere, in silence. The `/agents` menu's own steer
-        // has always reported it; see src/ui/action-report.ts.
-        async (msg: string) => {
-          // Never rejects: the viewer calls this without awaiting, and node
-          // turns an unhandled rejection from a UI callback into a dead process.
-          try {
-            const sent = (await manager?.steer(record.id, msg)) === true;
-            if (sent) return;
-            const report = steerReport(
-              false,
-              record.id.slice(0, SHORT_ID_LENGTH),
-              isBusyRecord(record) ? "steer" : "continue",
-            );
-            ctx.ui.notify(report.text, report.level);
-          } catch (err) {
-            ctx.ui.notify(`Steer failed for ${record.id.slice(0, SHORT_ID_LENGTH)}: ${String(err)}`, "error");
-          }
-        },
-      );
-      viewer.setModelDisplayStyle(getStore().agent.modelDisplayStyle);
-      return viewer;
-    });
+    await ctx.ui.custom<void>((tui, theme, kb, done) =>
+      createAgentViewer(ctx, record, session, tui, theme, kb, done),
+    );
   } finally {
     widget.setViewerOpen(false);
   }

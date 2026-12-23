@@ -34,7 +34,7 @@ export function agentNameLabel(
   theme: Theme,
   modelDisplayStyle: "id" | "name" = "id",
 ): string {
-  const typeName = getDisplayName((d.type as string) || "");
+  const typeName = getDisplayName((d.type as string) || "", d.worktreePath as string | undefined);
   const modelLabel = resolveModelLabel(
     modelDisplayStyle,
     d.modelName as string | undefined,
@@ -79,6 +79,11 @@ export function renderAgentToolCall(args: Record<string, unknown>, theme: Theme)
   return new Text(text, 0, 0);
 }
 
+/** The run failed or was cut short, whichever way its result was delivered. */
+function isCutShort(d: Record<string, unknown> | undefined): boolean {
+  return d?.status === "error" || d?.status === "aborted" || d?.status === "stopped";
+}
+
 export function renderAgentToolResult(
   result: { content: Array<{ type: string; text?: string }>; details?: Record<string, unknown>; isError?: boolean },
   options: { expanded?: boolean },
@@ -89,7 +94,7 @@ export function renderAgentToolResult(
   const { expanded } = options;
   const text = result.content[0]?.type === "text" ? (result.content[0].text ?? "") : "";
   const d = result.details;
-  const icon = result.isError ? theme.fg("error", "✗") : theme.fg("success", "✓");
+  const icon = result.isError || isCutShort(d) ? theme.fg("error", "✗") : theme.fg("success", "✓");
   const desc = (d?.description as string) || "";
 
   if (d && d.turnCount != null) {
@@ -145,8 +150,7 @@ export function renderSubagentResult(
   inner.addChild(new Spacer(1));
 
   if (d && d.turnCount != null) {
-    const isError = d.status === "error" || d.status === "aborted" || d.status === "stopped";
-    const icon = isError ? theme.fg("error", "✗") : theme.fg("success", "✓");
+    const icon = isCutShort(d) ? theme.fg("error", "✗") : theme.fg("success", "✓");
 
     const namePart = agentNameLabel(d, theme, modelDisplayStyle);
     const statsLine = buildStatsLine(d, theme, showCost);
@@ -219,7 +223,6 @@ const PHASE_LABEL: Record<SubagentEntry["phase"], string> = {
   verify: "check",
   repair: "repair",
   done: "done",
-  capped: "capped",
 };
 
 /**

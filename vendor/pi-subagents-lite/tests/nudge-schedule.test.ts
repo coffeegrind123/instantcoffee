@@ -66,7 +66,7 @@ describe("AM5 — a background delegation that settles after the session has gon
 
     // AI1: these are reported by `reportDrop("session-ending", …)`.
     assert.deepEqual(nudges.retire().sort(), ["queued-1", "queued-2"]);
-    assert.deepEqual(nudges.queued(), [], "and the batch is empty afterwards");
+    assert.deepEqual(nudges.drain(), [], "and the batch is empty afterwards");
   });
 
   it("is still a ONE-shot: a second settlement of the same record does not owe twice", () => {

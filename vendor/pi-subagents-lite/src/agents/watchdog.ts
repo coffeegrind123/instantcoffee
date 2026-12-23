@@ -9,6 +9,7 @@
  * Pure and clock-injectable: no timers, no I/O, no config access — the
  * thresholds and the running-status predicate are passed in per check.
  */
+import { NESTED_AGENT_TOOL } from "../spawn/build-context.ts";
 import type { ToolActivity, WatchdogStopDetail } from "../types.js";
 
 /** Start info for one in-flight tool call, keyed by SDK toolCallId. */
@@ -25,8 +26,12 @@ interface WatchdogAgentState {
 export class Watchdog {
   private agents = new Map<string, WatchdogAgentState>();
 
+  private readonly now: () => number;
+
   /** Clock, injectable for tests. Defaults to wall-clock time. */
-  constructor(private now: () => number = Date.now) {}
+  constructor(now: () => number = Date.now) {
+    this.now = now;
+  }
 
   /** Begin watching an agent (called when it starts running). The idle clock starts here. */
   start(agentId: string): void {
@@ -77,6 +82,9 @@ export class Watchdog {
    *
    * Tool checks win over idle: a tool call past its timeout is reported as a
    * tool kill so the reason carries the tool name and elapsed duration.
+   *
+   * An agent waiting for its own helper is neither stuck nor idle: the helper
+   * is watched itself, and its queueing time is not the waiter's fault.
    * State for agents that are no longer running is dropped (self-healing if a
    * completion path ever forgets to stop watching).
    */
@@ -96,6 +104,9 @@ export class Watchdog {
 
       if (toolTimeoutMs > 0) {
         for (const info of state.toolCalls.values()) {
+          if (info.toolName === NESTED_AGENT_TOOL) {
+            continue;
+          }
           const elapsedMs = now - info.startedAt;
           if (elapsedMs >= toolTimeoutMs) {
             decisions.set(agentId, { kind: "tool", toolName: info.toolName, elapsedMs });
@@ -105,7 +116,8 @@ export class Watchdog {
         if (decisions.has(agentId)) continue;
       }
 
-      if (idleTimeoutMs > 0) {
+      const awaitingHelper = [...state.toolCalls.values()].some((info) => info.toolName === NESTED_AGENT_TOOL);
+      if (idleTimeoutMs > 0 && !awaitingHelper) {
         const elapsedMs = now - state.lastActivityAt;
         if (elapsedMs >= idleTimeoutMs) {
           decisions.set(agentId, { kind: "idle", elapsedMs });

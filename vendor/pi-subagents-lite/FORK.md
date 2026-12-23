@@ -207,10 +207,7 @@ browser is pi's built-in MCP, which a child only gets from factories it is
 handed: `child-builtins.ts` hands `mcp` + `codemode`, `subagent-denylist.ts` adds
 `browser-mcp.ts` and `browser-guard.ts`, both only when `BROWSER_MCP_NATIVE=1`.)
 
-— no `prinny`, no `loop`, no `Agent` (so no recursive subagents), and a second
-probe confirmed `rtk` was absent by running `git status --short` unrewritten.
-
-Two consequences, pulling in opposite directions:
+— no `prinny`, no `loop`, no `Agent` (so no recursive subagents). Consequences:
 
 - **prinny must never be there**, and a layout accident is not a guarantee.
   Someone moves the channel under `.pi/extensions/` and a subagent — which the
@@ -222,19 +219,16 @@ Two consequences, pulling in opposite directions:
 
   It has to key on **path**. `extractExtensionName()` reduces
   `vendor/prinny-channel/extensions/index.ts` to `index` — the same name loop
-  and rtk get — and `resolvePackageShortName()` only returns a name when
+  gets — and `resolvePackageShortName()` only returns a name when
   `pi.extensions` lists the entry *file*, while prinny's lists the directory. So
-  `excludeExtensions: ["prinny"]` matches nothing and `["index"]` removes all
-  three. The test suite pins that as a control.
+  `excludeExtensions: ["prinny"]` matches nothing and `["index"]` removes
+  both. The test suite pins that as a control.
 
-- **rtk should be there**, and is put back by default through
-  `additionalExtensionPaths`, because a child running `bash` uncompressed is
-  the session that can least afford it — its whole value is coming back small.
-  It has no module-level state, so a second instance in a child is genuinely
-  independent. `SUBAGENT_EXTRA_EXTENSIONS` replaces the list; denied paths are
+- **nothing else is handed over.** The list is empty unless the parent has the
+  browser natively. `SUBAGENT_EXTRA_EXTENSIONS` replaces it; denied paths are
   filtered out of it too, so it cannot be used to smuggle the channel back in.
 
-- **loop was there too, and was removed.** The intent was right — a bounded,
+- **loop was there, and was removed.** The intent was right — a bounded,
   goal-shaped loop grinding in a window that is not the operator's is the best
   version of delegation on one slot — but `vendor/pi-loop-mode` keeps its entire
   loop in module scope, and a child binds *the same module* with its own event
@@ -1634,8 +1628,7 @@ passes ONE object —
 
 — so the handler's write IS `params.model`. The proof was already in the file:
 three lines below, `parseThinkingLevel(params.thinking as string | undefined)`
-reads a value the same handler wrote onto the same object, and it works. This is
-the same mechanism `vendor/rtk-pi` rewrites a bash command on.
+reads a value the same handler wrote onto the same object, and it works.
 
 Blast radius: every spawn the model starts. Including the agent `.md` frontmatter,
 because `agent-runner.ts`'s own fallback is
@@ -3332,3 +3325,47 @@ cleared from the accumulators at `*_end` was on screen nowhere until
 the last accumulator boundary and draws it ahead of the accumulators, until
 `message_end`. A copy, because providers mutate one partial in place. Test:
 `tests/viewer-streaming.test.ts` (real pi `Agent`, scripted stream).
+
+## Trust, tool lists and lost answers; a live harness (pi 1.11.0, 2026-12-23)
+
+Most of what follows had passed every source pin, so `tests/live-harness.ts`
+now drives the real manager, runner and `createAgentSession` against a scripted
+server on 127.0.0.1 and looks at what a child is sent.
+
+**Trust.** A child without `worktree_path`, a helper of an untrusted child, a
+same-repo target and the wizard all loaded an untrusted project's extensions,
+because an absent `projectTrusted` meant trusted. It is required now: the
+session's own trust, or the calling child's. Skills named in frontmatter follow
+it too.
+
+**Tool lists.** `exclude_tools` is passed to pi (`excludeTools`): filtering the
+active set once was undone by the next tool any extension registered, which the
+MCP extension does on connect. An `extensions:` whitelist no longer drops
+`SubAgent`, nor pi's mcp and codemode when it names `browser-mcp`.
+
+**Answers.** A run that answers on its last allowed turn has finished; it is not
+steered, cut off or labelled partial. A stop that lands while pi is preparing
+the prompt is repeated at `agent_start`. The watchdog does not count waiting for
+a `SubAgent` helper as a hung tool or as idling.
+
+**Slots.** `DepthSlotTables` keeps its own holders, so clearing a stopped agent
+that is still unwinding cannot lose or double-free its slot.
+
+**Models and types.** An override that names an unknown model is an error, not a
+silent run on the parent's. A worktree's own agent types resolve only for that
+worktree, so /agents no longer lists them. Discovery respects
+`disableDefaultAgents`.
+
+**Frontmatter** is read by pi's YAML parser, one entry at a time. An entry that is
+not YAML is taken as text and reported with the file's name. An override without
+a body keeps the prompt it overrides; `tools: all` lifts an inherited list.
+
+**Output.** A compaction no longer writes the kept messages twice; a log that
+cannot be created does not fail the spawn, and logs are 0600. A continued
+agent's cost is counted once. The wizard spawns with what it shows, and a
+cleared limit is cleared. A foreground run that was cut off draws ✗. The
+max-turns setting accepts 0 (unlimited); blank is 40.
+
+**Structure.** `resolveSpawnIntent` and `foregroundResult` serve both `Agent` and
+`SubAgent`; `ui/agent-viewer.ts` serves both ways into the viewer. The default
+extra-extension list is empty.
