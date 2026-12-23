@@ -64,11 +64,12 @@ function makeHost(percent = 20) {
 
   return {
     notices,
-    async toolResult(opts: { text: string; isError: boolean; callId?: string }) {
+    async toolResult(opts: { text: string; isError: boolean; callId?: string; parentToolCallId?: string }) {
       const event = {
         toolName: "bash",
         toolCallId: opts.callId ?? "call-1",
         isError: opts.isError,
+        ...(opts.parentToolCallId ? { parentToolCallId: opts.parentToolCallId } : {}),
         content: [{ type: "text", text: opts.text }],
       };
       let result: unknown;
@@ -90,6 +91,12 @@ describe("AF6 — a failing command's output is capped like any other", () => {
       `expected the cap to shrink ${FAILING_SUITE.length} chars, kept ${text.length}`,
     );
     assert.match(text, /\[output capped at 85% context: \d+ chars/);
+  });
+
+  it("leaves a codemode script's own call whole", async () => {
+    const host = makeHost(84.5);
+    assert.equal(await host.toolResult({ text: FAILING_SUITE, isError: false, parentToolCallId: "script" }), undefined);
+    assert.ok(await host.toolResult({ text: FAILING_SUITE, isError: false }), "control: what the script returns is capped");
   });
 
   it("keeps the end, which is where an error says what went wrong", async () => {

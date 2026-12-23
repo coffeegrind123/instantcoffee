@@ -226,6 +226,10 @@ export default function (pi: ExtensionAPI) {
     try {
       const content = (event as { content?: unknown }).content;
       if (!Array.isArray(content) || content.length === 0) return undefined;
+      // A codemode script's own call: the script reads it, not the model, and a
+      // cut result loses the structured value the script was promised. What the
+      // script returns passes here itself.
+      if ((event as { parentToolCallId?: string }).parentToolCallId) return undefined;
       // Forge fork, fifteenth pass (AF6): an error result is NOT exempt, and the
       // sentence that used to be here — "an error is short and is the one thing
       // worth reading in full" — was a guess about pi's bash tool that its
@@ -327,13 +331,9 @@ export default function (pi: ExtensionAPI) {
 
   // --- 4. Say when pi has FINISHED compacting (AM2). --------------------------
   //
-  // Three events, because `session_compact` is not enough on its own: pi emits
-  // it only on the success path, so a compaction the operator cancelled with Esc
-  // (`interactive-mode.js:2703` → `session.abortCompaction()`) or one whose
-  // summariser failed has no closing extension event at all. Left at that, the
-  // hold would run to STALE_MS — five minutes of an unattended loop deferring
-  // every turn because one compaction was cancelled, which is worse than the
-  // collision the lock prevents.
+  // `session_compact` is emitted only on success. A cancelled or failed one ends
+  // in `session_compact_failed`; without it a cancelled `/compact` held the lock
+  // until the next run, or STALE_MS.
   //
   // `agent_start` and `agent_settled` are both strictly after any compaction pi
   // can run: the post-run one completes inside `_runAgentPrompt`'s `while`
@@ -342,6 +342,9 @@ export default function (pi: ExtensionAPI) {
   // cannot outlive the session that took it — the lock is process-global and the
   // session is not.
   pi.on("session_compact", async () => {
+    releasePiCompaction();
+  });
+  pi.on("session_compact_failed", async () => {
     releasePiCompaction();
   });
   pi.on("agent_start", async () => {

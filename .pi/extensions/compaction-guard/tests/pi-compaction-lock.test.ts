@@ -34,7 +34,7 @@ import assert from "node:assert/strict";
 import { beforeEach, describe, it } from "node:test";
 
 import guard from "../index.ts";
-import { PI_OWNER, beginCompaction, resetCompactionLock } from "../src/compaction-lock.ts";
+import { compactionInFlight, PI_OWNER, beginCompaction, resetCompactionLock } from "../src/compaction-lock.ts";
 // A READER's copy, deliberately: this is what `emitIndividualNudge` calls.
 import { compactionInFlight as readerSees } from "../../../../vendor/pi-subagents-lite/src/spawn/compaction-lock.ts";
 import { LOOP_OWNER, beginCompaction as loopTakes, endCompaction as loopReleases } from "../../../../vendor/pi-loop-mode/src/compaction-lock.ts";
@@ -105,6 +105,14 @@ describe("AM2 — pi's own compaction takes the lock", () => {
   beforeEach(() => {
     resetCompactionLock();
     setSpawnDepth(undefined);
+  });
+
+  it("a compaction that failed or was cancelled lets go at once", async () => {
+    const session = makeHost();
+    await session.beforeCompact();
+    assert.equal(compactionInFlight()?.owner, PI_OWNER, "control: held while pi compacts");
+    await session.fire("session_compact_failed", { reason: "manual", aborted: true });
+    assert.equal(compactionInFlight(), undefined);
   });
 
   it("is free before anything compacts", async () => {
