@@ -283,7 +283,7 @@ RUN set -eux; \
     tar xzf "$tmp/ovis.tgz" -C /opt/ovis --no-same-owner; \
     rm -rf "$tmp"; \
     /opt/ovis/bin/herdr --version; \
-    /opt/ovis/ovis-server --help; \
+    /opt/ovis/ovis-server --help 2>&1 | grep -q "^usage: ovis-server"; \
     test -s /opt/ovis/integrations/pi-ask.js; \
     agent="$(mktemp -d)"; mkdir -p "$agent/extensions"; \
     PI_CODING_AGENT_DIR="$agent" /opt/ovis/bin/herdr integration install pi; \
